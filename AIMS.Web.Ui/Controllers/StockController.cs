@@ -104,14 +104,32 @@ public class StockController : Controller
                 .ToList();
         }
 
-        var accessibleBatchIds = (await GetAccessibleBatchesAsync()).Select(x => x.ProductBatchId).ToHashSet();
+        var accessibleBatches = await GetAccessibleBatchesAsync();
+        var accessibleBatchIds = accessibleBatches.Select(x => x.ProductBatchId).ToHashSet();
         var lines = await _changeLineFacade.GetStockChangeLinesAsync();
-        var permittedDocumentIds = lines
+        var visibleLines = lines.Where(x => changes.Any(ch => ch.DocumentId == x.DocumentId)).ToList();
+        var permittedDocumentIds = visibleLines
             .GroupBy(x => x.DocumentId)
             .Where(group => group.All(line => accessibleBatchIds.Contains(line.ProductBatchId)))
             .Select(group => group.Key)
             .ToHashSet();
         changes = changes.Where(x => permittedDocumentIds.Contains(x.DocumentId)).ToList();
+
+        var warehouseNames = (await GetAccessibleWarehousesAsync())
+            .ToDictionary(x => x.WarehouseId, x => x.Name);
+        var batchWarehouseIds = accessibleBatches.ToDictionary(x => x.ProductBatchId, x => x.WarehouseId);
+        ViewBag.WarehouseByDocument = visibleLines
+            .Where(x => batchWarehouseIds.ContainsKey(x.ProductBatchId))
+            .GroupBy(x => x.DocumentId)
+            .ToDictionary(
+                group => group.Key,
+                group =>
+                {
+                    var warehouseIds = group.Select(x => batchWarehouseIds[x.ProductBatchId]).Distinct().ToList();
+                    return warehouseIds.Count == 1 && warehouseNames.TryGetValue(warehouseIds[0], out var name)
+                        ? name
+                        : "Multiple warehouses";
+                });
         ViewBag.Documents = documents;
         ViewBag.LineCounts = lines.Where(x => changes.Any(c => c.DocumentId == x.DocumentId))
             .GroupBy(x => x.DocumentId).ToDictionary(x => x.Key, x => x.Count());
@@ -322,6 +340,15 @@ public class StockController : Controller
             ModelState.AddModelError(nameof(model.Lines), "Add at least one adjustment line.");
             return;
         }
+
+        var lineWarehouseIds = model.Lines
+            .Select(line => batches.FirstOrDefault(batch => batch.ProductBatchId == line.ProductBatchId))
+            .Where(batch => batch != null)
+            .Select(batch => batch!.WarehouseId)
+            .Distinct()
+            .ToList();
+        if (lineWarehouseIds.Count > 1)
+            ModelState.AddModelError(nameof(model.Lines), "A single stock adjustment must contain batches from one warehouse only.");
 
         foreach (var line in model.Lines)
         {
