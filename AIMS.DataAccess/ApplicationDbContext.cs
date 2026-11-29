@@ -1011,6 +1011,14 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, Identi
             .IsUnique()
             .HasFilter("[IsPrimary] = 1");
 
+        modelBuilder.Entity<WarehouseUserAssignment>()
+            .Property(x => x.IsPrimary)
+            .HasDefaultValue(false);
+
+        modelBuilder.Entity<WarehouseUserAssignment>()
+            .Property(x => x.AssignedUtc)
+            .HasDefaultValueSql("SYSUTCDATETIME()");
+
         modelBuilder.Entity<ProductBatch>()
             .HasOne<Warehouse>()
             .WithMany()
