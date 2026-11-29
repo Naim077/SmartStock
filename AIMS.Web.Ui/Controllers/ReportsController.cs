@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace AIMS.Web.Ui.Controllers;
 
-[Authorize]
+[Authorize(Roles = "Owner,Manager")]
 public class ReportsController : Controller
 {
     private readonly IProductFacade _productFacade;
