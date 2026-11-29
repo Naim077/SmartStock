@@ -62,6 +62,7 @@ The tracked tree contains no test project and no `.github/workflows` pipeline. C
 
 ### Authorization hardening
 
+- Public self-registration is limited to the initial Owner bootstrap. The user-existence check and Identity/profile/Owner-role creation run in a serializable database transaction; subsequent employee accounts must be created by the Owner through user administration.
 - Added an MVC fallback authorization policy. New endpoints now require authentication unless explicitly marked `[AllowAnonymous]`.
 - Applied role restrictions to dashboard, customer, supplier, purchase, sales, stock, reports, settings, audit-log, user-administration, AI-assistant, and smart-reorder controllers.
 - Restricted product catalogue access to the four operational roles and its Create screen to Owner/Manager.
@@ -75,6 +76,8 @@ The tracked tree contains no test project and no `.github/workflows` pipeline. C
 - Line discounts are validated against the server-side selling price.
 
 ## Role and workflow decisions
+
+The public Register endpoint is now intended only for first-time Owner bootstrap. Once an Identity user exists, Register redirects to Login; subsequent users are created by the Owner through Users administration. Existing accounts created by earlier versions should be reviewed for valid roles before rollout.
 
 The role matrix is documented in [AUTHORIZATION_MATRIX.md](AUTHORIZATION_MATRIX.md). Storekeeper access to purchases is intentionally not granted yet: the existing Purchase controller has no goods-receipt operation, so granting access would expose purchase-order creation rather than the intended receiving workflow.
 
