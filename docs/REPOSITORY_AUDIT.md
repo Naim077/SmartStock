@@ -62,7 +62,7 @@ The tracked tree contains no test project and no `.github/workflows` pipeline. C
 
 ### Authorization hardening
 
-- Public self-registration is limited to the initial Owner bootstrap. The user-existence check and Identity/profile/Owner-role creation run in a serializable database transaction; subsequent employee accounts must be created by the Owner through user administration.
+- Public self-registration is limited to the initial Owner bootstrap. The user-existence check and Identity/profile/Owner-role creation run in a serializable database transaction; subsequent employee accounts must be created by the Owner through user administration. User administration also prevents deactivating or demoting the last active Owner.
 - Added an MVC fallback authorization policy. New endpoints now require authentication unless explicitly marked `[AllowAnonymous]`.
 - Applied role restrictions to dashboard, customer, supplier, purchase, sales, stock, reports, settings, audit-log, user-administration, AI-assistant, and smart-reorder controllers.
 - Restricted product catalogue access to the four operational roles and its Create screen to Owner/Manager.
