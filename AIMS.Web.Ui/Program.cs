@@ -7,6 +7,13 @@ var builder = WebApplication.CreateBuilder(args);
 // Add services to the container.
 builder.Services.AddControllersWithViews();
 
+// Require authentication by default. Public endpoints must opt out explicitly
+// with [AllowAnonymous], preventing new MVC endpoints from being exposed by mistake.
+builder.Services.AddAuthorization(options =>
+{
+    options.FallbackPolicy = options.DefaultPolicy;
+});
+
 // AIMS DataAccess + Facade + ApplicationDbContext
 builder.Services.AddAIMSFacade(builder.Configuration);
 
