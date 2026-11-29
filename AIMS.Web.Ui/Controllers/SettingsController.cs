@@ -6,7 +6,7 @@ using System.Security.Claims;
 
 namespace AIMS.Web.Ui.Controllers;
 
-[Authorize]
+[Authorize(Roles = "Owner")]
 public class SettingsController : Controller
 {
     private readonly IBusinessSettingsFacade _settingsFacade;
