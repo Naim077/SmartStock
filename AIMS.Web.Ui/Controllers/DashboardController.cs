@@ -8,9 +8,9 @@ namespace AIMS.Web.Ui.Controllers;
 [Authorize(Roles="Owner,Manager,Sales Staff,Storekeeper")]
 public class DashboardController:Controller{
  private readonly IProductFacade _products;private readonly IProductStockBalanceFacade _stock;private readonly ISaleFacade _sales;
- private readonly IPurchaseOrderFacade _purchases;private readonly IDocumentFacade _documents;private readonly IWarehouseFacade _warehouses;private readonly IBusinessSettingsFacade _settings;
- public DashboardController(IProductFacade products,IProductStockBalanceFacade stock,ISaleFacade sales,IPurchaseOrderFacade purchases,IDocumentFacade documents,IWarehouseFacade warehouses,IBusinessSettingsFacade settings){
-  _products=products;_stock=stock;_sales=sales;_purchases=purchases;_documents=documents;_warehouses=warehouses;_settings=settings;
+ private readonly IPurchaseOrderFacade _purchases;private readonly IDocumentFacade _documents;private readonly IPostingFacade _postings;private readonly IWarehouseFacade _warehouses;private readonly IBusinessSettingsFacade _settings;
+ public DashboardController(IProductFacade products,IProductStockBalanceFacade stock,ISaleFacade sales,IPurchaseOrderFacade purchases,IDocumentFacade documents,IPostingFacade postings,IWarehouseFacade warehouses,IBusinessSettingsFacade settings){
+  _products=products;_stock=stock;_sales=sales;_purchases=purchases;_documents=documents;_postings=postings;_warehouses=warehouses;_settings=settings;
  }
  [HttpGet] public async Task<IActionResult> Index(){
   var settings=(await _settings.GetBusinessSettingsesAsync()).FirstOrDefault();var zone=Zone(settings?.TimeZoneId);
@@ -23,7 +23,8 @@ public class DashboardController:Controller{
   var docs=await _documents.GetDocumentsAsync();var sales=(await _sales.GetSalesAsync()).Where(x=>ids.Contains(x.WarehouseId)).ToList();
   var saleDocs=docs.Where(x=>x.DocumentKind.Equals("Sale",StringComparison.OrdinalIgnoreCase)||x.DocumentKind.Equals("SalesInvoice",StringComparison.OrdinalIgnoreCase)).ToDictionary(x=>x.DocumentId);
   var today=TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow,zone).Date;
-  var todaySales=sales.Where(x=>saleDocs.TryGetValue(x.DocumentId,out var d)&&Posted(d.Status)&&ToLocal(d.CreatedUtc,zone).Date==today).ToList();
+  var todayPostedDocumentIds=(await _postings.GetPostingsAsync()).Where(x=>ToLocal(x.PostedUtc,zone).Date==today).Select(x=>x.DocumentId).ToHashSet();
+  var todaySales=sales.Where(x=>todayPostedDocumentIds.Contains(x.DocumentId)&&saleDocs.TryGetValue(x.DocumentId,out var d)&&Posted(d.Status)).ToList();
   var po=(await _purchases.GetPurchaseOrdersAsync()).Where(x=>ids.Contains(x.WarehouseId)).ToList();
   var poDocs=docs.Where(x=>x.DocumentKind.Equals("PurchaseOrder",StringComparison.OrdinalIgnoreCase)).ToDictionary(x=>x.DocumentId);
   var open=po.Where(x=>poDocs.TryGetValue(x.DocumentId,out var d)&&(d.Status.Equals("Draft",StringComparison.OrdinalIgnoreCase)||d.Status.Equals("Approved",StringComparison.OrdinalIgnoreCase)||d.Status.Equals("PartiallyReceived",StringComparison.OrdinalIgnoreCase))).ToList();

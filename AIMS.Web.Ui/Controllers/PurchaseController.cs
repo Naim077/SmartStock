@@ -297,6 +297,8 @@ namespace AIMS.Web.Ui.Controllers
             if (id != model.DocumentId)
                 return BadRequest();
 
+            model.Lines ??= new List<AIMS.Web.Ui.Models.PurchaseOrderEntryLineViewModel>();
+
             var document = await _documentFacade.GetDocumentByIdAsync(id);
             var purchaseOrder = await _purchaseOrderFacade.GetPurchaseOrderByIdAsync(id);
             if (document == null || purchaseOrder == null ||
