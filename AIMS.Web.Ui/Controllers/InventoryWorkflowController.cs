@@ -160,7 +160,7 @@ public sealed class InventoryWorkflowController : Controller
             where r.OriginalSaleId==sale.DocumentId&&d.Status=="Posted"&&aids.Contains(l.OriginalAllocationId)
             group l by l.OriginalAllocationId into g select new{Id=g.Key,Qty=g.Sum(x=>x.Quantity)}).ToDictionaryAsync(x=>x.Id,x=>x.Qty);
         var saleLines=await db.SaleLines.Where(x=>x.DocumentId==sale.DocumentId).ToDictionaryAsync(x=>x.LineId);
-        if(allocations.Count!=entries.Count||entries.Any(x=>x.Quantity>allocations.GetValueOrDefault(x.OriginalAllocationId)?.Quantity-returned.GetValueOrDefault(x.OriginalAllocationId)))
+        if(allocations.Count!=entries.Count||entries.Any(x=>!allocations.TryGetValue(x.OriginalAllocationId,out var allocation)||x.Quantity>allocation.Quantity-returned.GetValueOrDefault(x.OriginalAllocationId)))
         {await tx.RollbackAsync();TempData["ErrorMessage"]="Return quantities must be within the unreturned quantity of the original sale allocations.";return RedirectToAction(nameof(Sales));}
         var doc=new Document{DocumentKind="SalesReturn",Status="Draft",CurrentVersionNo=1,CurrencyCode=sdoc.CurrencyCode,CreatedByUserId=actor,CreatedUtc=DateTime.UtcNow};
         db.Documents.Add(doc);await db.SaveChangesAsync();db.SalesReturns.Add(new SalesReturn{DocumentId=doc.DocumentId,OriginalSaleId=sale.DocumentId,ReturnMode="Stock",Reason=m.Reason.Trim()});
@@ -170,7 +170,7 @@ public sealed class InventoryWorkflowController : Controller
             var a=allocations[x.OriginalAllocationId];if(!saleLines.TryGetValue(a.SaleLineId,out var sl)){await tx.RollbackAsync();return BadRequest("Original sale line missing.");}
             var dl=new DocumentLine{DocumentId=doc.DocumentId,LineNumber=n++,ProductId=a.ProductId};db.DocumentLines.Add(dl);await db.SaveChangesAsync();
             db.SalesReturnLines.Add(new SalesReturnLine{LineId=dl.LineId,DocumentId=doc.DocumentId,ProductId=a.ProductId,OriginalSaleId=sale.DocumentId,OriginalAllocationId=a.AllocationId,
-                Quantity=x.Quantity,Disposition=x.Disposition,CreditAmount=Money(sl.NetAmount/sl.Quantity*x.Quantity),RestockValue=Money(a.InventoryValue/a.Quantity*x.Quantity)});
+                Quantity=x.Quantity,Disposition=x.Disposition,CreditAmount=sl.Quantity>0?Money(sl.NetAmount/sl.Quantity*x.Quantity):0,RestockValue=Money(a.InventoryValue/a.Quantity*x.Quantity)});
         }
         await db.SaveChangesAsync();await tx.CommitAsync();TempData["SuccessMessage"]="Return saved as a draft. It restores stock only after posting.";return RedirectToAction(nameof(Returns));
     }
