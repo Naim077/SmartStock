@@ -2152,6 +2152,9 @@ namespace AIMS.DataAccess.Migrations
 
             modelBuilder.Entity("AIMS.Entities.StockChangeLine", b =>
                 {
+                    b.Property<long?>("DestinationProductBatchId")
+                        .HasColumnType("bigint");
+
                     b.Property<long>("LineId")
                         .HasColumnType("bigint");
 
