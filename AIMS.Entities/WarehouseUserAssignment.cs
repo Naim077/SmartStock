@@ -5,6 +5,7 @@ namespace AIMS.Entities;
 
 [Table("WarehouseUserAssignment", Schema = "ss")]
 [PrimaryKey(nameof(WarehouseId), nameof(UserId))]
+[Index(nameof(UserId), nameof(WarehouseId))]
 [Index(nameof(UserId), IsUnique = true, Filter = "[IsPrimary] = 1")]
 public class WarehouseUserAssignment
 {
