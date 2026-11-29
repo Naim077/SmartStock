@@ -42,7 +42,7 @@ The checked-in JavaScript describes itself as a local preview/sample-data implem
 ### 3. Several operational workflows are incomplete
 
 - **Products:** `ProductController` currently exposes only Index and Create view actions; it has no persistent CRUD actions.
-- **Purchases:** `PurchaseController` lists orders and creates draft purchase orders. It has no approval or goods-receipt action. The create workflow persists its header and lines through multiple facade calls without an explicit encompassing transaction, so a mid-operation failure can leave a partial order.
+- **Purchases:** `PurchaseController` lists orders and creates draft purchase orders. It has no approval or goods-receipt action. The branch now wraps the multi-save draft-creation sequence in one database transaction to prevent a partial order if a save fails; the full receipt and approval workflows are still missing.
 - **Sales:** `SalesController` creates, edits, and deletes draft sales. It does not provide the posting/fulfillment, stock deduction, cancellation, or return workflow described in the product requirements.
 - **Stock adjustments:** `StockController` creates, edits, lists, and deletes draft adjustments. It does not provide the required approval/rejection and atomic inventory-posting workflow.
 - **AI assistant:** `AiAssistantController` currently handles chat-history display/deletion only; its view is told that integration is not configured.
