@@ -11,6 +11,7 @@ public class Sale
     [Key]
     public long DocumentId { get; set; }
     public long CustomerId { get; set; }
+    public long WarehouseId { get; set; }
     [Column(TypeName = "nvarchar(max)")]
     public string CustomerNameSnapshot { get; set; } = null!;
     [Column(TypeName = "decimal(18, 2)")]
