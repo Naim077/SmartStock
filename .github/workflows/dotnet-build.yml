@@ -1,0 +1,24 @@
+name: .NET build
+
+on:
+  pull_request:
+    branches: [ master ]
+  push:
+    branches: [ master, "codex/**" ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore AIMS.slnx
+
+      - name: Build
+        run: dotnet build AIMS.slnx --configuration Release --no-restore
