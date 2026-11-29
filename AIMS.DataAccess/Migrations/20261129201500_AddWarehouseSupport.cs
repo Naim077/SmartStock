@@ -87,8 +87,8 @@ public partial class AddWarehouseSupport : Migration
                     FOREIGN KEY ([UserId]) REFERENCES [ss].[UserProfile] ([UserId])
             );
 
-            CREATE INDEX [IX_WarehouseUserAssignment_UserId]
-                ON [ss].[WarehouseUserAssignment] ([UserId]);
+            CREATE INDEX [IX_WarehouseUserAssignment_UserId_WarehouseId]
+                ON [ss].[WarehouseUserAssignment] ([UserId], [WarehouseId]);
 
             CREATE UNIQUE INDEX [IX_WarehouseUserAssignment_UserId_Primary]
                 ON [ss].[WarehouseUserAssignment] ([UserId])
