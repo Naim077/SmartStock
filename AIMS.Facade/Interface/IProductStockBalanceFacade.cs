@@ -7,9 +7,9 @@ namespace AIMS.Facade.Interface
     public interface IProductStockBalanceFacade
     {
         Task<List<ProductStockBalance>> GetProductStockBalancesAsync();
-        Task<ProductStockBalance?> GetProductStockBalanceByIdAsync(long productId);
+        Task<ProductStockBalance?> GetProductStockBalanceByIdAsync(long warehouseId, long productId);
         Task AddProductStockBalanceAsync(ProductStockBalance productStockBalance);
         Task<bool> UpdateProductStockBalanceAsync(ProductStockBalance productStockBalance);
-        Task<bool> DeleteProductStockBalanceAsync(long productId);
+        Task<bool> DeleteProductStockBalanceAsync(long warehouseId, long productId);
     }
 }
