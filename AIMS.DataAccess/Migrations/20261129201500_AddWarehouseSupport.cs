@@ -125,6 +125,27 @@ public partial class AddWarehouseSupport : Migration
             DROP INDEX [IX_PurchaseOrder_WarehouseId] ON [ss].[PurchaseOrder];
             DROP INDEX [IX_Sale_WarehouseId] ON [ss].[Sale];
 
+            -- Downgrading to the old single-balance-per-product schema requires
+            -- consolidating any quantities that were split across warehouses.
+            SELECT
+                [ProductId],
+                SUM([Quantity]) AS [Quantity],
+                SUM([InventoryValue]) AS [InventoryValue],
+                MAX([MovementVersion]) AS [MovementVersion]
+            INTO #ProductStockBalanceAggregate
+            FROM [ss].[ProductStockBalance]
+            GROUP BY [ProductId];
+
+            DELETE FROM [ss].[ProductStockBalance];
+
+            INSERT INTO [ss].[ProductStockBalance]
+                ([WarehouseId], [ProductId], [Quantity], [InventoryValue], [MovementVersion], [LastPostingId])
+            SELECT
+                1, [ProductId], [Quantity], [InventoryValue], [MovementVersion], NULL
+            FROM #ProductStockBalanceAggregate;
+
+            DROP TABLE #ProductStockBalanceAggregate;
+
             ALTER TABLE [ss].[ProductStockBalance] DROP CONSTRAINT [PK_ProductStockBalance];
             ALTER TABLE [ss].[ProductStockBalance]
                 ADD CONSTRAINT [PK_ProductStockBalance] PRIMARY KEY ([ProductId]);
