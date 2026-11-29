@@ -82,6 +82,22 @@ public sealed class InventoryPostingService : IInventoryPostingService
             _db.IdempotencyRequests.Add(request);
             await _db.SaveChangesAsync();
 
+            var versionExists = await _db.DocumentVersions.AnyAsync(x =>
+                x.DocumentId == documentId && x.VersionNo == document.CurrentVersionNo);
+            if (!versionExists)
+            {
+                var json = JsonSerializer.Serialize(new { document.DocumentId, document.DocumentKind,
+                    document.DocumentNo, document.Status, document.CurrentVersionNo, document.CurrencyCode,
+                    document.CreatedByUserId, document.CreatedUtc });
+                _db.DocumentVersions.Add(new DocumentVersion
+                {
+                    DocumentId = documentId, VersionNo = document.CurrentVersionNo,
+                    PayloadHash = SHA256.HashData(Encoding.UTF8.GetBytes(json)), SnapshotJson = json,
+                    CapturedByUserId = actorId, CapturedUtc = DateTime.UtcNow
+                });
+                await _db.SaveChangesAsync();
+            }
+
             var posting = new Posting
             {
                 DocumentId = documentId,
