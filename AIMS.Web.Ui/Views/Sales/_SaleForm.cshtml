@@ -3,12 +3,20 @@
 @{
     var customers = (IEnumerable<Customer>)ViewBag.Customers;
     var products = (IEnumerable<Product>)ViewBag.Products;
+    var warehouses = (IEnumerable<Warehouse>)ViewBag.Warehouses;
 }
 <form asp-controller="Sales" asp-action="@ViewBag.FormAction" asp-route-id="@(Model.DocumentId > 0 ? Model.DocumentId : (long?)null)" method="post" class="card" style="padding:24px">
     @Html.AntiForgeryToken()
     <input asp-for="DocumentId" type="hidden" />
     <div asp-validation-summary="ModelOnly" class="text-danger"></div>
     <div class="form-grid">
+        <label>Warehouse
+            <select asp-for="WarehouseId" class="form-control" required>
+                <option value="">Select an assigned warehouse</option>
+                @foreach (var warehouse in warehouses) { <option value="@warehouse.WarehouseId">@warehouse.Name (@warehouse.Code)</option> }
+            </select>
+            <span asp-validation-for="WarehouseId" class="text-danger"></span>
+        </label>
         <label>Customer
             <select asp-for="CustomerId" class="form-control" required>
                 <option value="">Select an active customer</option>
