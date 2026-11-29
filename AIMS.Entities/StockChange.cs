@@ -16,4 +16,6 @@ public class StockChange
     public string Reason { get; set; } = null!;
     [Column(TypeName = "nvarchar(max)")]
     public string? EvidenceReference { get; set; }
+    public long? WarehouseId { get; set; }
+    public long? DestinationWarehouseId { get; set; }
 }

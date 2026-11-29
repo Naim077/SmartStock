@@ -939,6 +939,9 @@ namespace AIMS.DataAccess.Migrations
                     b.Property<decimal>("PayableAmount")
                         .HasColumnType("decimal(18, 2)");
 
+                    b.Property<long?>("DestinationProductBatchId")
+                        .HasColumnType("bigint");
+
                     b.Property<long>("ProductBatchId")
                         .HasColumnType("bigint");
 
@@ -1013,7 +1016,7 @@ namespace AIMS.DataAccess.Migrations
 
                     b.Property<string>("Operation")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasColumnType("nvarchar(200)");
 
                     b.Property<byte[]>("PayloadHash")
                         .IsRequired()
@@ -1032,6 +1035,9 @@ namespace AIMS.DataAccess.Migrations
                     b.HasKey("RequestId");
 
                     b.HasIndex("ActorUserId");
+
+                    b.HasIndex("ActorUserId", "Operation", "RequestKey")
+                        .IsUnique();
 
                     b.ToTable("IdempotencyRequest", "ss");
                 });
@@ -1471,7 +1477,8 @@ namespace AIMS.DataAccess.Migrations
 
                     b.HasIndex("RequestId");
 
-                    b.HasIndex("DocumentId", "VersionNo");
+                    b.HasIndex("DocumentId", "VersionNo")
+                        .IsUnique();
 
                     b.ToTable("Posting", "ss");
                 });
@@ -2127,6 +2134,12 @@ namespace AIMS.DataAccess.Migrations
 
                     b.Property<string>("EvidenceReference")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<long?>("DestinationWarehouseId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("WarehouseId")
+                        .HasColumnType("bigint");
 
                     b.Property<string>("Reason")
                         .IsRequired()
@@ -3394,11 +3407,31 @@ namespace AIMS.DataAccess.Migrations
 
             modelBuilder.Entity("AIMS.Entities.StockChange", b =>
                 {
+                    b.HasOne("AIMS.Entities.Warehouse", null)
+                        .WithMany()
+                        .HasForeignKey("WarehouseId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("AIMS.Entities.Warehouse", null)
+                        .WithMany()
+                        .HasForeignKey("DestinationWarehouseId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("AIMS.Entities.Document", null)
                         .WithMany()
                         .HasForeignKey("DocumentId")
+                        .HasPrincipalKey("DocumentId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("AIMS.Entities.StockChangeLine", b =>
+                {
+                    b.HasOne("AIMS.Entities.ProductBatch", null)
+                        .WithMany()
+                        .HasForeignKey("DestinationProductBatchId", "ProductId")
+                        .HasPrincipalKey("ProductBatchId", "ProductId")
+                        .OnDelete(DeleteBehavior.NoAction);
                 });
 
             modelBuilder.Entity("AIMS.Entities.StockChangeLine", b =>

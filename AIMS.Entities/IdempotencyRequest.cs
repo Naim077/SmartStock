@@ -12,7 +12,7 @@ public class IdempotencyRequest
     [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
     public long RequestId { get; set; }
     public Guid ActorUserId { get; set; }
-    [Column(TypeName = "nvarchar(max)")]
+    [Column(TypeName = "nvarchar(200)")]
     public string Operation { get; set; } = null!;
     public Guid RequestKey { get; set; }
     public byte[] PayloadHash { get; set; } = null!;

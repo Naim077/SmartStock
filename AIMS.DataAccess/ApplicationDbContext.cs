@@ -468,6 +468,35 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, Identi
             .HasPrincipalKey("PostingId", "DocumentId")
             .OnDelete(DeleteBehavior.NoAction);
 
+        // Warehouse-scoped stock transfer document endpoints.
+        modelBuilder.Entity<StockChange>()
+            .HasOne<Warehouse>()
+            .WithMany()
+            .HasForeignKey(x => x.WarehouseId)
+            .OnDelete(DeleteBehavior.NoAction);
+
+        modelBuilder.Entity<StockChange>()
+            .HasOne<Warehouse>()
+            .WithMany()
+            .HasForeignKey(x => x.DestinationWarehouseId)
+            .OnDelete(DeleteBehavior.NoAction);
+
+        modelBuilder.Entity<StockChangeLine>()
+            .HasOne<ProductBatch>()
+            .WithMany()
+            .HasForeignKey(x => new { x.DestinationProductBatchId, x.ProductId })
+            .HasPrincipalKey(x => new { x.ProductBatchId, x.ProductId })
+            .OnDelete(DeleteBehavior.NoAction);
+
+        // A document version may only be posted once, and retries use one idempotency key.
+        modelBuilder.Entity<Posting>()
+            .HasIndex(x => new { x.DocumentId, x.VersionNo })
+            .IsUnique();
+
+        modelBuilder.Entity<IdempotencyRequest>()
+            .HasIndex(x => new { x.ActorUserId, x.Operation, x.RequestKey })
+            .IsUnique();
+
         // FK_Request_User
         modelBuilder.Entity<IdempotencyRequest>()
             .HasOne<UserProfile>()
