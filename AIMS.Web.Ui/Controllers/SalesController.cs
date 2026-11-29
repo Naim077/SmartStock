@@ -97,6 +97,7 @@ public class SalesController : Controller
         var products = await _productFacade.GetProductsAsync();
         var productLookup = products.Where(x => x.IsActive).ToDictionary(x => x.ProductId);
         ValidateSelectedProducts(model, productLookup);
+        ApplyServerPricesAndValidate(model, productLookup);
 
         if (!ModelState.IsValid || customer == null)
         {
@@ -130,7 +131,7 @@ public class SalesController : Controller
                 CustomerId = customer.CustomerId,
                 CustomerNameSnapshot = customer.Name,
                 InvoiceDiscountAmount = 0,
-                TotalAmount = CalculateTotal(model)
+                TotalAmount = CalculateTotal(model, productLookup)
             };
             await _saleFacade.AddSaleAsync(sale);
 
@@ -195,6 +196,7 @@ public class SalesController : Controller
         var products = await _productFacade.GetProductsAsync();
         var productLookup = products.Where(x => x.IsActive).ToDictionary(x => x.ProductId);
         ValidateSelectedProducts(model, productLookup);
+        ApplyServerPricesAndValidate(model, productLookup);
 
         if (!ModelState.IsValid || customer == null)
         {
@@ -208,7 +210,7 @@ public class SalesController : Controller
             sale.CustomerId = customer.CustomerId;
             sale.CustomerNameSnapshot = customer.Name;
             sale.InvoiceDiscountAmount = 0;
-            sale.TotalAmount = CalculateTotal(model);
+            sale.TotalAmount = CalculateTotal(model, productLookup);
             await _saleFacade.UpdateSaleAsync(sale);
 
             await DeleteSaleLines(id);
@@ -272,9 +274,8 @@ public class SalesController : Controller
             return;
         }
 
-        if (model.Lines.Any(x => x.Quantity <= 0 || x.UnitPrice < 0 || x.DiscountAmount < 0 ||
-                                 x.DiscountAmount > x.Quantity * x.UnitPrice))
-            ModelState.AddModelError(nameof(model.Lines), "Quantities, prices and line discounts must be valid. A discount cannot exceed its line amount.");
+        if (model.Lines.Any(x => x.Quantity <= 0 || x.DiscountAmount < 0))
+            ModelState.AddModelError(nameof(model.Lines), "Quantities must be positive and line discounts cannot be negative.");
     }
 
     private void ValidateSelectedProducts(SaleEntryViewModel model, Dictionary<long, Product> products)
@@ -284,8 +285,34 @@ public class SalesController : Controller
                 ModelState.AddModelError(nameof(model.Lines), $"Product {line.ProductId} is not active or does not exist.");
     }
 
-    private static decimal CalculateTotal(SaleEntryViewModel model) =>
-        model.Lines.Sum(x => (x.Quantity * x.UnitPrice) - x.DiscountAmount);
+    // Never trust the unit price posted by the browser. Refresh it from the
+    // current product record and validate discounts against that server value.
+    private void ApplyServerPricesAndValidate(
+        SaleEntryViewModel model,
+        IReadOnlyDictionary<long, Product> products)
+    {
+        foreach (var line in model.Lines ?? new())
+        {
+            if (!products.TryGetValue(line.ProductId, out var product))
+                continue;
+
+            if (product.SellingUnitPrice < 0)
+            {
+                ModelState.AddModelError(nameof(model.Lines), $"Product {product.Name} has an invalid selling price.");
+                continue;
+            }
+
+            line.UnitPrice = product.SellingUnitPrice;
+
+            if (line.DiscountAmount > line.Quantity * product.SellingUnitPrice)
+                ModelState.AddModelError(nameof(model.Lines), $"The discount for {product.Name} cannot exceed the line amount.");
+        }
+    }
+
+    private static decimal CalculateTotal(
+        SaleEntryViewModel model,
+        IReadOnlyDictionary<long, Product> products) =>
+        model.Lines.Sum(x => (x.Quantity * products[x.ProductId].SellingUnitPrice) - x.DiscountAmount);
 
     private async Task LoadSaleFormData()
     {
@@ -309,7 +336,8 @@ public class SalesController : Controller
             };
             await _documentLineFacade.AddDocumentLineAsync(documentLine);
 
-            var gross = line.Quantity * line.UnitPrice;
+            var serverUnitPrice = product.SellingUnitPrice;
+            var gross = line.Quantity * serverUnitPrice;
             var net = gross - line.DiscountAmount;
             var saleLine = new SaleLine
             {
@@ -319,7 +347,7 @@ public class SalesController : Controller
                 ProductNameSnapshot = product.Name,
                 UnitSnapshot = product.BaseUnit,
                 Quantity = line.Quantity,
-                UnitPrice = line.UnitPrice,
+                UnitPrice = serverUnitPrice,
                 GrossAmount = gross,
                 ExplicitDiscountAmount = line.DiscountAmount,
                 InvoiceDiscountAllocation = 0,
