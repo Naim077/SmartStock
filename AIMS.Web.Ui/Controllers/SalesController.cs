@@ -9,7 +9,7 @@ using System.Security.Claims;
 
 namespace AIMS.Web.Ui.Controllers;
 
-[Authorize]
+[Authorize(Roles = "Owner,Manager,Sales Staff")]
 public class SalesController : Controller
 {
     private readonly ISaleFacade _saleFacade;
