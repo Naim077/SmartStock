@@ -6,6 +6,7 @@
     var docs = (Dictionary<long, Document>)ViewBag.Documents;
     var lineCounts = (Dictionary<long, int>)ViewBag.LineCounts;
     var statuses = (IEnumerable<string>)ViewBag.Statuses;
+    var warehouseNames = ViewBag.WarehouseNames as Dictionary<long, string> ?? new Dictionary<long, string>();
 }
 <main class="main-content" id="main-content">
     <section class="page-heading">
@@ -29,12 +30,12 @@
             </form>
         </div>
         <div class="table-wrap"><table class="data-table">
-            <thead><tr><th>Invoice</th><th>Customer</th><th>Items</th><th>Status</th><th>Total</th><th>Created</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Invoice</th><th>Customer</th><th>Warehouse</th><th>Items</th><th>Status</th><th>Total</th><th>Created</th><th>Actions</th></tr></thead>
             <tbody>
-            @if (!Model.Any()) { <tr><td colspan="7">No sales records found.</td></tr> }
+            @if (!Model.Any()) { <tr><td colspan="8">No sales records found.</td></tr> }
             @foreach (var sale in Model) {
                 var doc = docs[sale.DocumentId];
-                <tr><td>@(doc.DocumentNo ?? $"SALE-{sale.DocumentId}")</td><td>@sale.CustomerNameSnapshot</td>
+                <tr><td>@(doc.DocumentNo ?? $"SALE-{sale.DocumentId}")</td><td>@sale.CustomerNameSnapshot</td><td>@(warehouseNames.TryGetValue(sale.WarehouseId, out var warehouseName) ? warehouseName : "—")</td>
                     <td>@(lineCounts.TryGetValue(sale.DocumentId, out var count) ? count : 0)</td>
                     <td>@doc.Status</td><td>BDT @sale.TotalAmount.ToString("N2")</td><td>@doc.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
                     <td>
