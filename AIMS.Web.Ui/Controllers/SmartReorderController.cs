@@ -5,7 +5,7 @@ using System.Security.Claims;
 
 namespace AIMS.Web.Ui.Controllers;
 
-[Authorize]
+[Authorize(Roles = "Owner,Manager")]
 public class SmartReorderController : Controller
 {
     private readonly IReorderSuggestionFacade _suggestionFacade;
