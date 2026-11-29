@@ -1,3 +1,4 @@
+@using Microsoft.AspNetCore.Mvc.Rendering
 @model AIMS.Web.Ui.Models.UserFormViewModel
 @{
     var roles = (IEnumerable<string>)ViewBag.RoleList;
@@ -29,6 +30,11 @@
             </select>
         </label>
         <label><input asp-for="IsActive" /> Active account</label>
+        <label class="form-grid-full">Assigned warehouses
+            <select asp-for="WarehouseIds" asp-items="@(new MultiSelectList((IEnumerable<AIMS.Entities.Warehouse>)ViewBag.WarehouseList, "WarehouseId", "Name"))" class="form-control" multiple size="5"></select>
+            <span asp-validation-for="WarehouseIds" class="text-danger"></span>
+            <small class="page-description">Managers, Sales Staff and Storekeepers must be assigned at least one active warehouse. Owners automatically have business-wide access.</small>
+        </label>
     </div>
     <p class="page-description">Account deletion is replaced with deactivation to preserve historical transaction and audit references.</p>
     <div class="page-actions" style="margin-top:20px">
