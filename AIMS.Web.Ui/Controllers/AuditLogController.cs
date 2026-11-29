@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace AIMS.Web.Ui.Controllers;
 
-[Authorize]
+[Authorize(Roles = "Owner")]
 public class AuditLogController : Controller
 {
     private readonly IAuditLogFacade _auditLogFacade;
