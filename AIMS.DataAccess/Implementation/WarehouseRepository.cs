@@ -48,6 +48,12 @@ public class WarehouseRepository : IWarehouseRepository
             .Select(x => x.WarehouseId)
             .ToListAsync();
 
+    public Task<List<Guid>> GetAssignedUserIdsForWarehouseAsync(long warehouseId) =>
+        _db.WarehouseUserAssignments
+            .Where(x => x.WarehouseId == warehouseId)
+            .Select(x => x.UserId)
+            .ToListAsync();
+
     public async Task<bool> ReplaceAssignmentsForUserAsync(
         Guid userId,
         IReadOnlyCollection<long> warehouseIds,
