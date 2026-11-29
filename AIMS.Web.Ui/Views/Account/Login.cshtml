@@ -50,6 +50,11 @@
             <h2>Sign in to SmartStock.</h2>
             <p>Enter your account details to access your inventory workspace.</p>
 
+            @if (TempData["InfoMessage"] is string infoMessage)
+            {
+                <p class="register-prompt" role="status">@infoMessage</p>
+            }
+
             <form asp-controller="Account" asp-action="Login" asp-route-returnUrl="@ViewData["ReturnUrl"]" method="post" novalidate>
                 @Html.AntiForgeryToken()
                 <div asp-validation-summary="ModelOnly" class="validation-summary" role="alert"></div>
@@ -96,7 +101,14 @@
                 <span>Your account is protected with secure sign-in.</span>
             </div>
 
-            <p class="register-prompt">New to SmartStock? <a asp-controller="Account" asp-action="Register">Create an account</a></p>
+            @if (ViewBag.CanSelfRegister == true)
+            {
+                <p class="register-prompt">New to SmartStock? <a asp-controller="Account" asp-action="Register">Create the first Owner account</a></p>
+            }
+            else
+            {
+                <p class="register-prompt">Need an account? Contact your SmartStock Owner to create one for you.</p>
+            }
             <p class="form-footer">© @DateTime.UtcNow.Year SmartStock. All rights reserved.</p>
         </div>
     </main>
