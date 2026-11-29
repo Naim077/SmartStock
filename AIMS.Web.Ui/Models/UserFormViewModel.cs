@@ -18,4 +18,6 @@ public class UserFormViewModel
     public string? Role { get; set; }
 
     public bool IsActive { get; set; } = true;
+
+    public List<long> WarehouseIds { get; set; } = new();
 }
