@@ -43,7 +43,7 @@
                         <option value="">Select warehouse</option>
                         @foreach (var warehouse in warehouses)
                         {
-                            <option value="@warehouse.WarehouseId" selected="@(warehouse == warehouses.FirstOrDefault())">@warehouse.Name (@warehouse.Code)</option>
+                            <option value="@warehouse.WarehouseId" selected="@(warehouse.WarehouseId == (long)ViewBag.DefaultWarehouseId)">@warehouse.Name (@warehouse.Code)</option>
                         }
                     </select>
                     <span class="create-field-error">@Html.ValidationMessage("warehouseId")</span>
