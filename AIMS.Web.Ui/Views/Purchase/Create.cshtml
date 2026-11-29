@@ -5,6 +5,7 @@
 
     var suppliers = ViewBag.Suppliers as List<Supplier> ?? new List<Supplier>();
     var products = ViewBag.Products as List<Product> ?? new List<Product>();
+    var warehouses = ViewBag.Warehouses as List<Warehouse> ?? new List<Warehouse>();
 }
 
 <link rel="stylesheet" href="~/css/Purchase/Purchase.css" asp-append-version="true" />
@@ -36,6 +37,17 @@
             </div>
 
             <div class="create-form-grid">
+                <div class="create-field">
+                    <label for="warehouseId">Receiving warehouse <span>*</span></label>
+                    <select id="warehouseId" name="warehouseId" required>
+                        <option value="">Select warehouse</option>
+                        @foreach (var warehouse in warehouses)
+                        {
+                            <option value="@warehouse.WarehouseId" selected="@(warehouse == warehouses.FirstOrDefault())">@warehouse.Name (@warehouse.Code)</option>
+                        }
+                    </select>
+                    <span class="create-field-error">@Html.ValidationMessage("warehouseId")</span>
+                </div>
                 <div class="create-field">
                     <label for="supplierId">Supplier <span>*</span></label>
                     <select id="supplierId" name="supplierId" required>
