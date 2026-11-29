@@ -8,6 +8,7 @@
         ?? new Dictionary<long, Document>();
     var purchaseLines = ViewBag.PurchaseLines as Dictionary<long, List<PurchaseOrderLine>>
         ?? new Dictionary<long, List<PurchaseOrderLine>>();
+    var warehouseNames = ViewBag.WarehouseNames as Dictionary<long, string> ?? new Dictionary<long, string>();
 
     string search = ViewBag.Search as string ?? "";
     string selectedStatus = ViewBag.SelectedStatus as string ?? "All";
@@ -89,6 +90,7 @@
                     <tr>
                         <th>PO NUMBER</th>
                         <th>SUPPLIER</th>
+                        <th>WAREHOUSE</th>
                         <th>ORDER DATE</th>
                         <th>EXPECTED DATE</th>
                         <th>ITEMS</th>
@@ -99,7 +101,7 @@
                     @if (Model.Count == 0)
                     {
                         <tr>
-                            <td colspan="6">
+                            <td colspan="7">
                                 <div class="purchase-empty">
                                     <i class="bi bi-inbox"></i>
                                     <strong>No purchase orders found</strong>
@@ -127,6 +129,7 @@
                                         <small class="purchase-subtext">@po.SupplierAddressSnapshot</small>
                                     }
                                 </td>
+                                <td>@(warehouseNames.TryGetValue(po.WarehouseId, out var warehouseName) ? warehouseName : "—")</td>
                                 <td>@document.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
                                 <td>@(po.ExpectedDate?.ToString("dd MMM yyyy") ?? "—")</td>
                                 <td>@itemCount</td>
