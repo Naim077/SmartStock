@@ -1,24 +1,35 @@
 ﻿@*
     For more information on enabling MVC for empty projects, visit https://go.microsoft.com/fwlink/?LinkID=397860
 *@
+@using System.Security.Claims
+@inject AIMS.Facade.Interface.IBusinessSettingsFacade BusinessSettingsFacade
+@inject AIMS.Facade.Interface.IUserProfileFacade UserProfileFacade
 @{
+    var layoutSettings = (await BusinessSettingsFacade.GetBusinessSettingsesAsync()).FirstOrDefault();
+    var businessName = string.IsNullOrWhiteSpace(layoutSettings?.BusinessName) ? "SmartStock" : layoutSettings.BusinessName;
+    var layoutUserId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+    var layoutProfile = Guid.TryParse(layoutUserId, out var parsedUserId)
+        ? await UserProfileFacade.GetUserProfileByIdAsync(parsedUserId)
+        : null;
+    var displayName = string.IsNullOrWhiteSpace(layoutProfile?.DisplayName)
+        ? (User.Identity?.Name ?? "Signed-in user")
+        : layoutProfile.DisplayName;
+    var initials = string.Concat(displayName.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+        .Take(2).Select(part => part.Substring(0, 1).ToUpperInvariant()));
+    var currentRole = User.Claims.FirstOrDefault(x => x.Type == ClaimTypes.Role)?.Value ?? "User";
 }
 <!doctype html>
 <html lang="en" data-theme="light">
 <head>
     <meta charset="utf-8">
-    <meta name="description" content="SmartStock inventory admin dashboard with browser-local demo interactions.">
+    <meta name="description" content="SmartStock database-backed inventory management workspace.">
     <meta name="color-scheme" content="light dark">
-    <title>Overview | SmartStock</title>
+    <title>@(ViewData["Title"] ?? "SmartStock") | @businessName</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2032%2032%27%3E%3Crect%20width%3D%2732%27%20height%3D%2732%27%20rx%3D%278%27%20fill%3D%27%23244b34%27%2F%3E%3Cpath%20d%3D%27m16%206%2010%206-10%206-10-6Zm-10%2011%2010%206%2010-6%27%20stroke%3D%27%23cee1bc%27%20fill%3D%27none%27%20stroke-width%3D%272%27%2F%3E%3C%2Fsvg%3E">
     <link rel="stylesheet" href="~/css/styles.css">
-    <script src="app.js" defer>
-    </script>
-    <script src="dashboard.js" defer>
-    </script>
 </head>
-<body data-page="index">
-    <!-- Standalone static HTML. Shared presentation: styles.css; local demo enhancements: app.js. -->
+<body>
+    <!-- Shared application shell. Page content is rendered from server-side database models. -->
     <a class="skip-link" href="#main-content">Skip to main content</a>
     <svg class="svg-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <defs>
@@ -224,7 +235,7 @@
     </svg>
     <noscript>
         <nav class="noscript-notice" aria-label="Static page navigation">
-            <strong>Static preview</strong>
+            <strong>Application navigation</strong>
             <details>
                 <summary>Browse all pages</summary>
                 <div class="nojs-links">
@@ -244,7 +255,7 @@
                     <a asp-controller="Account" asp-action="Login">Welcome</a>
                 </div>
             </details>
-            <small>Enable JavaScript for filters, dialogs and browser-local changes.</small>
+            <small>Application records are loaded from the database.</small>
         </nav>
     </noscript>
     <div class="app-shell">
@@ -277,6 +288,15 @@
                         </svg>
                         <span>Products</span>
                     </a>
+                    @if (User.IsInRole("Owner") || User.IsInRole("Manager"))
+                    {
+                        <a class="nav-link" asp-controller="Category" asp-action="Index">
+                            <svg class="icon" aria-hidden="true">
+                                <use href="#i-layers"></use>
+                            </svg>
+                            <span>Categories</span>
+                        </a>
+                    }
                     @if (User.IsInRole("Owner"))
                     {
                         <a class="nav-link" asp-controller="Warehouse" asp-action="Index">
@@ -292,7 +312,7 @@
                             </use>
                         </svg>
                         <span>Stock overview</span>
-                        <span class="nav-badge" data-low-count aria-label="Products needing attention">5</span>
+                        
                     </a>
                     <a class="nav-link" asp-controller="Purchase" asp-action="Index">
                         <svg class="icon" aria-hidden="true">
@@ -345,7 +365,7 @@
                             </use>
                         </svg>
                         <span>AI Assistant</span>
-                        <span class="nav-new">DEMO</span>
+                        
                     </a>
                 </div>
                 <div class="nav-group">
@@ -374,14 +394,7 @@
                 </div>
             </nav>
             <div class="sidebar-bottom">
-                <div class="demo-indicator">Local demo workspace</div>
-                <button class="nav-link" id="help-button" type="button" style="width:100%;border:0;background:transparent;text-align:left">
-                    <svg class="icon" aria-hidden="true">
-                        <use href="#i-help">
-                        </use>
-                    </svg>
-                    <span>Workspace guide</span>
-                </button>
+                
                 <form asp-controller="Account" asp-action="Logout" method="post">
                     @Html.AntiForgeryToken()
                     <button class="nav-link" type="submit" style="width:100%;border:0;background:transparent;text-align:left">
@@ -389,7 +402,7 @@
                             <use href="#i-logout">
                             </use>
                         </svg>
-                        <span>Leave preview</span>
+                        <span>Sign out</span>
                     </button>
                 </form>
             </div>
@@ -397,38 +410,36 @@
         <div class="workspace">
             <header class="topbar">
                 <div class="breadcrumb">
-                    <span data-business-name>Evergreen Trading</span>
+                    <span>@businessName</span>
                     <svg class="icon" aria-hidden="true">
                         <use href="#i-chevron-right">
                         </use>
                     </svg>
-                    <strong>Overview</strong>
+                    <strong>@(ViewData["Title"] ?? "Dashboard")</strong>
                 </div>
-                <form class="global-search" id="global-search-form" role="search">
+                <form asp-controller="Product" asp-action="Index" method="get" class="global-search" role="search">
                     <label class="sr-only" for="global-search">Search products by name or SKU</label>
                     <svg class="icon" aria-hidden="true">
                         <use href="#i-search">
                         </use>
                     </svg>
-                    <input type="search" id="global-search" placeholder="Search products, SKU..." autocomplete="off">
+                    <input type="search" name="search" id="global-search" placeholder="Search products, SKU..." autocomplete="off">
                     <kbd aria-hidden="true">/</kbd>
                 </form>
                 <div class="topbar-actions">
-                    <button type="button" class="icon-button notification-button" id="notification-button" aria-label="View stock notifications">
+                    <a asp-controller="Stock" asp-action="Index" class="icon-button notification-button" aria-label="Open stock overview">
                         <svg class="icon" aria-hidden="true">
-                            <use href="#i-bell">
-                            </use>
+                            <use href="#i-bell"></use>
                         </svg>
-                        <span class="notification-count" data-alert-count>6</span>
-                    </button>
+                    </a>
                     <span class="topbar-divider">
                     </span>
                     <details class="profile-menu">
-                        <summary class="profile-link" aria-label="Owner profile menu">
-                            <span class="avatar" data-owner-initials>AR</span>
+                        <summary class="profile-link" aria-label="User profile menu">
+                            <span class="avatar">@initials</span>
                             <span class="profile-details">
-                                <span class="profile-name" data-owner-name>Ava Rahman</span>
-                                <span class="profile-role">Owner &middot; Preview</span>
+                                <span class="profile-name">@displayName</span>
+                                <span class="profile-role">@currentRole</span>
                             </span>
                             <svg class="icon" aria-hidden="true">
                                 <use href="#i-chevron-down">
@@ -436,13 +447,13 @@
                             </svg>
                         </summary>
                         <div class="profile-dropdown">
-                            <a asp-controller="Dashboard" asp-action="Index">
+                            <a asp-controller="Settings" asp-action="Index">
                                 <svg class="icon" aria-hidden="true">
                                     <use href="#i-settings">
                                     </use>
                                 </svg>Workspace settings
                             </a>
-                            <a asp-controller="Dashboard" asp-action="Index">
+                            <a asp-controller="Users" asp-action="Index">
                                 <svg class="icon" aria-hidden="true">
                                     <use href="#i-users">
                                     </use>
@@ -464,10 +475,10 @@
    @RenderBody()
 <footer class="workspace-footer">
     <span>
-        <strong data-business-name>Evergreen Trading</strong> &middot; Single-store workspace
+        <strong>@businessName</strong> &middot; Inventory management workspace
     </span>
     <span>
-        Browser-local preview &middot; <a asp-controller="Settings" asp-action="Index">Business settings</a>
+        Database-backed workspace &middot; <a asp-controller="Settings" asp-action="Index">Business settings</a>
     </span>
 </footer>
 </div>

@@ -256,6 +256,189 @@ namespace AIMS.Web.Ui.Controllers
             return RedirectToAction(nameof(Index));
         }
 
+        [HttpGet]
+        public async Task<IActionResult> Edit(long id)
+        {
+            var document = await _documentFacade.GetDocumentByIdAsync(id);
+            var purchaseOrder = await _purchaseOrderFacade.GetPurchaseOrderByIdAsync(id);
+            if (document == null || purchaseOrder == null ||
+                !document.DocumentKind.Equals("PurchaseOrder", StringComparison.OrdinalIgnoreCase) ||
+                !document.Status.Equals("Draft", StringComparison.OrdinalIgnoreCase))
+                return NotFound();
+
+            if (!(await GetAccessibleWarehousesAsync()).Any(x => x.WarehouseId == purchaseOrder.WarehouseId))
+                return Forbid();
+
+            var lines = (await _purchaseOrderLineFacade.GetPurchaseOrderLinesAsync())
+                .Where(x => x.DocumentId == id)
+                .OrderBy(x => x.LineId)
+                .Select(x => new AIMS.Web.Ui.Models.PurchaseOrderEntryLineViewModel
+                {
+                    ProductId = x.ProductId,
+                    Quantity = x.OrderedQuantity,
+                    UnitCost = x.UnitCost
+                }).ToList();
+
+            await LoadPurchaseFormData();
+            return View(new AIMS.Web.Ui.Models.PurchaseOrderEntryViewModel
+            {
+                DocumentId = id,
+                SupplierId = purchaseOrder.SupplierId,
+                WarehouseId = purchaseOrder.WarehouseId,
+                ExpectedDate = purchaseOrder.ExpectedDate,
+                Lines = lines
+            });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Edit(long id, AIMS.Web.Ui.Models.PurchaseOrderEntryViewModel model)
+        {
+            if (id != model.DocumentId)
+                return BadRequest();
+
+            var document = await _documentFacade.GetDocumentByIdAsync(id);
+            var purchaseOrder = await _purchaseOrderFacade.GetPurchaseOrderByIdAsync(id);
+            if (document == null || purchaseOrder == null ||
+                !document.DocumentKind.Equals("PurchaseOrder", StringComparison.OrdinalIgnoreCase) ||
+                !document.Status.Equals("Draft", StringComparison.OrdinalIgnoreCase))
+                return NotFound();
+
+            if (!(await GetAccessibleWarehousesAsync()).Any(x => x.WarehouseId == purchaseOrder.WarehouseId))
+                return Forbid();
+
+            await LoadPurchaseFormData();
+
+            if (model.Lines == null || model.Lines.Count == 0)
+                ModelState.AddModelError(nameof(model.Lines), "Add at least one product line.");
+
+            if (model.Lines != null && model.Lines.GroupBy(x => x.ProductId).Any(x => x.Count() > 1))
+                ModelState.AddModelError(nameof(model.Lines), "A product can appear only once in a purchase order.");
+
+            var warehouses = await GetAccessibleWarehousesAsync();
+            var selectedWarehouse = warehouses.FirstOrDefault(x => x.WarehouseId == model.WarehouseId);
+            if (selectedWarehouse == null)
+                ModelState.AddModelError(nameof(model.WarehouseId), "Select a warehouse assigned to your account.");
+
+            var supplier = await _supplierFacade.GetSupplierByIdAsync(model.SupplierId);
+            if (supplier == null || !supplier.IsActive)
+                ModelState.AddModelError(nameof(model.SupplierId), "Select an active supplier.");
+
+            var products = await _productFacade.GetProductsAsync();
+            var requestedIds = (model.Lines ?? new()).Select(x => x.ProductId).Distinct().ToHashSet();
+            var selectedProducts = products.Where(x => requestedIds.Contains(x.ProductId) && x.IsActive)
+                .ToDictionary(x => x.ProductId);
+
+            if (requestedIds.Any(x => !selectedProducts.ContainsKey(x)))
+                ModelState.AddModelError(nameof(model.Lines), "One or more selected products are inactive or unavailable.");
+
+            if (!ModelState.IsValid || supplier == null || selectedWarehouse == null)
+                return View(model);
+
+            await using var transaction = await _db.Database.BeginTransactionAsync();
+            try
+            {
+                purchaseOrder.SupplierId = supplier.SupplierId;
+                purchaseOrder.WarehouseId = selectedWarehouse.WarehouseId;
+                purchaseOrder.ExpectedDate = model.ExpectedDate?.Date;
+                purchaseOrder.SupplierNameSnapshot = supplier.Name;
+                purchaseOrder.SupplierAddressSnapshot = supplier.Address;
+                purchaseOrder.PaymentTermsDaysSnapshot = supplier.PaymentTermsDays;
+                await _purchaseOrderFacade.UpdatePurchaseOrderAsync(purchaseOrder);
+
+                var oldPurchaseLines = (await _purchaseOrderLineFacade.GetPurchaseOrderLinesAsync())
+                    .Where(x => x.DocumentId == id).ToList();
+                foreach (var line in oldPurchaseLines)
+                    await _purchaseOrderLineFacade.DeletePurchaseOrderLineAsync(line.LineId);
+
+                var oldDocumentLines = (await _documentLineFacade.GetDocumentLinesAsync())
+                    .Where(x => x.DocumentId == id).ToList();
+                foreach (var line in oldDocumentLines)
+                    await _documentLineFacade.DeleteDocumentLineAsync(line.LineId);
+
+                short lineNumber = 1;
+                foreach (var entry in model.Lines)
+                {
+                    var product = selectedProducts[entry.ProductId];
+                    var documentLine = new DocumentLine
+                    {
+                        DocumentId = id,
+                        LineNumber = lineNumber++,
+                        ProductId = product.ProductId
+                    };
+                    await _documentLineFacade.AddDocumentLineAsync(documentLine);
+                    await _purchaseOrderLineFacade.AddPurchaseOrderLineAsync(new PurchaseOrderLine
+                    {
+                        LineId = documentLine.LineId,
+                        DocumentId = id,
+                        ProductId = product.ProductId,
+                        ProductNameSnapshot = product.Name,
+                        UnitSnapshot = product.BaseUnit,
+                        OrderedQuantity = entry.Quantity,
+                        UnitCost = entry.UnitCost,
+                        NetReceivedQuantity = 0,
+                        ClosedQuantity = 0
+                    });
+                }
+
+                await transaction.CommitAsync();
+                TempData["SuccessMessage"] = "Draft purchase order updated successfully. Inventory was not changed.";
+                return RedirectToAction(nameof(Index));
+            }
+            catch (Exception exception)
+            {
+                await transaction.RollbackAsync();
+                _logger.LogError(exception, "Failed to update draft purchase order {DocumentId}.", id);
+                ModelState.AddModelError(string.Empty, "The purchase order could not be updated. No inventory was changed.");
+                return View(model);
+            }
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Delete(long id)
+        {
+            var document = await _documentFacade.GetDocumentByIdAsync(id);
+            var purchaseOrder = await _purchaseOrderFacade.GetPurchaseOrderByIdAsync(id);
+            if (document == null || purchaseOrder == null ||
+                !document.DocumentKind.Equals("PurchaseOrder", StringComparison.OrdinalIgnoreCase) ||
+                !document.Status.Equals("Draft", StringComparison.OrdinalIgnoreCase))
+            {
+                TempData["ErrorMessage"] = "Only draft purchase orders can be deleted. Approved or received orders must be handled through the inventory workflow.";
+                return RedirectToAction(nameof(Index));
+            }
+
+            if (!(await GetAccessibleWarehousesAsync()).Any(x => x.WarehouseId == purchaseOrder.WarehouseId))
+                return Forbid();
+
+            await using var transaction = await _db.Database.BeginTransactionAsync();
+            try
+            {
+                var lines = (await _purchaseOrderLineFacade.GetPurchaseOrderLinesAsync())
+                    .Where(x => x.DocumentId == id).ToList();
+                foreach (var line in lines)
+                    await _purchaseOrderLineFacade.DeletePurchaseOrderLineAsync(line.LineId);
+
+                var documentLines = (await _documentLineFacade.GetDocumentLinesAsync())
+                    .Where(x => x.DocumentId == id).ToList();
+                foreach (var line in documentLines)
+                    await _documentLineFacade.DeleteDocumentLineAsync(line.LineId);
+
+                await _purchaseOrderFacade.DeletePurchaseOrderAsync(id);
+                await _documentFacade.DeleteDocumentAsync(id);
+                await transaction.CommitAsync();
+                TempData["SuccessMessage"] = "Draft purchase order deleted successfully.";
+            }
+            catch (Exception exception)
+            {
+                await transaction.RollbackAsync();
+                _logger.LogError(exception, "Failed to delete draft purchase order {DocumentId}.", id);
+                TempData["ErrorMessage"] = "The draft purchase order could not be deleted.";
+            }
+
+            return RedirectToAction(nameof(Index));
+        }
+
         private async Task<List<Warehouse>> GetAccessibleWarehousesAsync()
         {
             var warehouses = await _warehouseFacade.GetWarehousesAsync();

@@ -1,0 +1,9 @@
+@model AIMS.Web.Ui.Models.CategoryIndexViewModel
+@{ViewData["Title"]="Categories";Layout="_PrivateLayout";}
+<main class="main-content" id="main-content"><section class="page-heading"><div><span class="eyebrow">INVENTORY / CATALOG</span><h1>Categories</h1><p class="page-description">Manage product categories and their parent-child structure.</p></div><div class="page-actions"><a asp-action="Create" class="button button-primary">Add category</a><a asp-controller="Product" asp-action="Index" class="button button-secondary">Products</a></div></section>
+@if(TempData["SuccessMessage"]!=null){<div class="notice notice-success">@TempData["SuccessMessage"]</div>}@if(TempData["ErrorMessage"]!=null){<div class="notice notice-warning">@TempData["ErrorMessage"]</div>}
+<section class="card"><div class="card-header"><h2 class="card-title">Category directory</h2><span class="status status-neutral">@Model.Categories.Count categories</span></div>
+<div class="table-wrap"><table class="data-table"><thead><tr><th>Name</th><th>Parent category</th><th>Products</th><th>Actions</th></tr></thead><tbody>
+@if(Model.Categories.Count==0){<tr><td colspan="4">No categories found.</td></tr>}
+@foreach(var c in Model.Categories){var parent=Model.Categories.FirstOrDefault(x=>x.CategoryId==c.ParentCategoryId);<tr><td>@c.Name</td><td>@(parent?.Name??"Top-level")</td><td>@(Model.ProductCounts.TryGetValue(c.CategoryId,out var count)?count:0)</td><td><div class="page-actions"><a asp-action="Edit" asp-route-id="@c.CategoryId" class="button button-secondary">Edit</a><form asp-action="Delete" asp-route-id="@c.CategoryId" method="post">@Html.AntiForgeryToken()<button class="button button-secondary" type="submit" onclick="return confirm('Delete this category? Products or child categories must be reassigned first.')">Delete</button></form></div></td></tr>}
+</tbody></table></div></section></main>
