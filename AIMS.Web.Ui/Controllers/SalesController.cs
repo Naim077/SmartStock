@@ -20,6 +20,7 @@ public class SalesController : Controller
     private readonly IProductFacade _productFacade;
     private readonly IBusinessSettingsFacade _settingsFacade;
     private readonly ApplicationDbContext _db;
+    private readonly IWarehouseFacade _warehouseFacade;
 
     public SalesController(
         ISaleFacade saleFacade,
@@ -29,7 +30,8 @@ public class SalesController : Controller
         ICustomerFacade customerFacade,
         IProductFacade productFacade,
         IBusinessSettingsFacade settingsFacade,
-        ApplicationDbContext db)
+        ApplicationDbContext db,
+        IWarehouseFacade warehouseFacade)
     {
         _saleFacade = saleFacade;
         _documentFacade = documentFacade;
@@ -39,12 +41,15 @@ public class SalesController : Controller
         _productFacade = productFacade;
         _settingsFacade = settingsFacade;
         _db = db;
+        _warehouseFacade = warehouseFacade;
     }
 
     [HttpGet]
     public async Task<IActionResult> Index(string? search, string? status)
     {
-        var sales = await _saleFacade.GetSalesAsync();
+        var accessibleWarehouseIds = (await GetAccessibleWarehousesAsync()).Select(x => x.WarehouseId).ToHashSet();
+        var sales = (await _saleFacade.GetSalesAsync())
+            .Where(x => accessibleWarehouseIds.Contains(x.WarehouseId)).ToList();
         var allDocuments = await _documentFacade.GetDocumentsAsync();
         var documents = allDocuments
             .Where(x => x.DocumentKind.Equals("Sale", StringComparison.OrdinalIgnoreCase) ||
@@ -82,7 +87,9 @@ public class SalesController : Controller
     public async Task<IActionResult> Create()
     {
         await LoadSaleFormData();
-        return View(new SaleEntryViewModel { Lines = new() { new SaleEntryLineViewModel() } });
+        var warehouses = (List<Warehouse>)ViewBag.Warehouses;
+        var defaultWarehouseId = warehouses.FirstOrDefault()?.WarehouseId ?? 0;
+        return View(new SaleEntryViewModel { WarehouseId = defaultWarehouseId, Lines = new() { new SaleEntryLineViewModel() } });
     }
 
     [HttpPost]
@@ -98,6 +105,10 @@ public class SalesController : Controller
         var productLookup = products.Where(x => x.IsActive).ToDictionary(x => x.ProductId);
         ValidateSelectedProducts(model, productLookup);
         ApplyServerPricesAndValidate(model, productLookup);
+        var accessibleWarehouses = await GetAccessibleWarehousesAsync();
+        var selectedWarehouse = accessibleWarehouses.FirstOrDefault(x => x.WarehouseId == model.WarehouseId);
+        if (selectedWarehouse == null)
+            ModelState.AddModelError(nameof(model.WarehouseId), "Select a warehouse assigned to your account.");
 
         if (!ModelState.IsValid || customer == null)
         {
@@ -129,6 +140,7 @@ public class SalesController : Controller
             {
                 DocumentId = document.DocumentId,
                 CustomerId = customer.CustomerId,
+                WarehouseId = selectedWarehouse!.WarehouseId,
                 CustomerNameSnapshot = customer.Name,
                 InvoiceDiscountAmount = 0,
                 TotalAmount = CalculateTotal(model, productLookup)
@@ -157,6 +169,8 @@ public class SalesController : Controller
         var sale = await _saleFacade.GetSaleByIdAsync(id);
         if (document == null || sale == null || !IsSaleDocument(document) || !IsDraft(document))
             return NotFound();
+        if (!(await GetAccessibleWarehousesAsync()).Any(x => x.WarehouseId == sale.WarehouseId))
+            return Forbid();
 
         var saleLines = (await _saleLineFacade.GetSaleLinesAsync())
             .Where(x => x.DocumentId == id).OrderBy(x => x.LineId).ToList();
@@ -165,6 +179,7 @@ public class SalesController : Controller
         return View(new SaleEntryViewModel
         {
             DocumentId = id,
+            WarehouseId = sale.WarehouseId,
             CustomerId = sale.CustomerId,
             Lines = saleLines.Select(x => new SaleEntryLineViewModel
             {
@@ -197,6 +212,10 @@ public class SalesController : Controller
         var productLookup = products.Where(x => x.IsActive).ToDictionary(x => x.ProductId);
         ValidateSelectedProducts(model, productLookup);
         ApplyServerPricesAndValidate(model, productLookup);
+        var accessibleWarehouses = await GetAccessibleWarehousesAsync();
+        var selectedWarehouse = accessibleWarehouses.FirstOrDefault(x => x.WarehouseId == model.WarehouseId);
+        if (selectedWarehouse == null)
+            ModelState.AddModelError(nameof(model.WarehouseId), "Select a warehouse assigned to your account.");
 
         if (!ModelState.IsValid || customer == null)
         {
@@ -208,6 +227,7 @@ public class SalesController : Controller
         try
         {
             sale.CustomerId = customer.CustomerId;
+            sale.WarehouseId = selectedWarehouse!.WarehouseId;
             sale.CustomerNameSnapshot = customer.Name;
             sale.InvoiceDiscountAmount = 0;
             sale.TotalAmount = CalculateTotal(model, productLookup);
@@ -314,8 +334,22 @@ public class SalesController : Controller
         IReadOnlyDictionary<long, Product> products) =>
         model.Lines.Sum(x => (x.Quantity * products[x.ProductId].SellingUnitPrice) - x.DiscountAmount);
 
+    private async Task<List<Warehouse>> GetAccessibleWarehousesAsync()
+    {
+        var warehouses = await _warehouseFacade.GetWarehousesAsync();
+        if (User.IsInRole("Owner"))
+            return warehouses;
+
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+            return new List<Warehouse>();
+
+        var assignedIds = (await _warehouseFacade.GetAssignedWarehouseIdsAsync(userId)).ToHashSet();
+        return warehouses.Where(x => assignedIds.Contains(x.WarehouseId)).ToList();
+    }
+
     private async Task LoadSaleFormData()
     {
+        ViewBag.Warehouses = await GetAccessibleWarehousesAsync();
         ViewBag.Customers = (await _customerFacade.GetCustomersAsync())
             .Where(x => x.IsActive).OrderBy(x => x.Name).ToList();
         ViewBag.Products = (await _productFacade.GetProductsAsync())
