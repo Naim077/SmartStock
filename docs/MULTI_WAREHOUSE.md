@@ -59,6 +59,8 @@ The migration:
 6. Creates the assignment table and its user/warehouse foreign keys and indexes.
 7. Assigns every existing UserProfile to Main Warehouse as its primary location.
 
+The downgrade consolidates `ProductStockBalance` quantities and inventory values back to one row per ProductId before restoring the old primary key. This is necessarily lossy for warehouse-level attribution: warehouse assignments and warehouse identities are removed, and the aggregate balance loses its per-location split. Do not downgrade after operating multiple warehouses unless that loss has been explicitly accepted and the database is backed up.
+
 No historical stock or document rows are deleted or split. Existing quantities and documents therefore remain in Main Warehouse until an Owner creates other warehouses and physically reallocates stock through an authorized stock-transfer workflow.
 
 ## Applying the migration safely
