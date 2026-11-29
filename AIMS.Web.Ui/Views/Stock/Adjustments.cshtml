@@ -11,6 +11,8 @@
     <section class="page-heading">
         <div><span class="eyebrow">INVENTORY CONTROL</span><h1>Stock adjustments</h1><p class="page-description">Create and maintain unposted stock adjustment documents.</p></div>
         <div class="page-actions">
+            <a asp-controller="InventoryWorkflow" asp-action="Index" class="button button-secondary">Inventory workflows</a>
+            <a asp-controller="InventoryWorkflow" asp-action="Approvals" class="button button-secondary">Approvals</a>
             <a asp-controller="Stock" asp-action="Index" class="button button-secondary">Stock overview</a>
             <a asp-controller="Stock" asp-action="CreateAdjustment" class="button button-primary">New adjustment</a>
         </div>
