@@ -78,23 +78,35 @@ public class WarehouseRepository : IWarehouseRepository
         if (distinctIds.Length > 0 && !primaryWarehouseId.HasValue)
             primaryWarehouseId = distinctIds[0];
 
-        var existing = await _db.WarehouseUserAssignments
-            .Where(x => x.UserId == userId)
-            .ToListAsync();
-
-        _db.WarehouseUserAssignments.RemoveRange(existing);
-        foreach (var warehouseId in distinctIds)
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+        try
         {
-            _db.WarehouseUserAssignments.Add(new WarehouseUserAssignment
-            {
-                WarehouseId = warehouseId,
-                UserId = userId,
-                IsPrimary = warehouseId == primaryWarehouseId,
-                AssignedUtc = DateTime.UtcNow
-            });
-        }
+            var existing = await _db.WarehouseUserAssignments
+                .Where(x => x.UserId == userId)
+                .ToListAsync();
 
-        await _db.SaveChangesAsync();
-        return true;
+            _db.WarehouseUserAssignments.RemoveRange(existing);
+            await _db.SaveChangesAsync();
+
+            foreach (var warehouseId in distinctIds)
+            {
+                _db.WarehouseUserAssignments.Add(new WarehouseUserAssignment
+                {
+                    WarehouseId = warehouseId,
+                    UserId = userId,
+                    IsPrimary = warehouseId == primaryWarehouseId,
+                    AssignedUtc = DateTime.UtcNow
+                });
+            }
+
+            await _db.SaveChangesAsync();
+            await transaction.CommitAsync();
+            return true;
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            throw;
+        }
     }
 }
