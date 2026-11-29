@@ -60,6 +60,8 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, Identi
     public DbSet<Supplier> Suppliers { get; set; } = null!;
     public DbSet<UserPermission> UserPermissions { get; set; } = null!;
     public DbSet<UserProfile> UserProfiles { get; set; } = null!;
+    public DbSet<Warehouse> Warehouses { get; set; } = null!;
+    public DbSet<WarehouseUserAssignment> WarehouseUserAssignments { get; set; } = null!;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -978,12 +980,51 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, Identi
             .HasPrincipalKey("SuggestionId", "OpportunityKey")
             .OnDelete(DeleteBehavior.NoAction);
 
-        // FK_Conversion_User
-        modelBuilder.Entity<SuggestionConversion>()
+        // Warehouse ownership and user assignment are explicit domain relationships.
+        modelBuilder.Entity<Warehouse>()
+            .HasIndex(x => x.Code)
+            .IsUnique();
+
+        modelBuilder.Entity<WarehouseUserAssignment>()
+            .HasOne<Warehouse>()
+            .WithMany()
+            .HasForeignKey(x => x.WarehouseId)
+            .OnDelete(DeleteBehavior.NoAction);
+
+        modelBuilder.Entity<WarehouseUserAssignment>()
             .HasOne<UserProfile>()
             .WithMany()
-            .HasForeignKey("ReviewedByUserId")
-            .HasPrincipalKey("UserId")
+            .HasForeignKey(x => x.UserId)
+            .HasPrincipalKey(x => x.UserId)
+            .OnDelete(DeleteBehavior.NoAction);
+
+        modelBuilder.Entity<WarehouseUserAssignment>()
+            .HasIndex(x => x.UserId)
+            .IsUnique()
+            .HasFilter("[IsPrimary] = 1");
+
+        modelBuilder.Entity<ProductBatch>()
+            .HasOne<Warehouse>()
+            .WithMany()
+            .HasForeignKey(x => x.WarehouseId)
+            .OnDelete(DeleteBehavior.NoAction);
+
+        modelBuilder.Entity<ProductStockBalance>()
+            .HasOne<Warehouse>()
+            .WithMany()
+            .HasForeignKey(x => x.WarehouseId)
+            .OnDelete(DeleteBehavior.NoAction);
+
+        modelBuilder.Entity<PurchaseOrder>()
+            .HasOne<Warehouse>()
+            .WithMany()
+            .HasForeignKey(x => x.WarehouseId)
+            .OnDelete(DeleteBehavior.NoAction);
+
+        modelBuilder.Entity<Sale>()
+            .HasOne<Warehouse>()
+            .WithMany()
+            .HasForeignKey(x => x.WarehouseId)
             .OnDelete(DeleteBehavior.NoAction);
 
     }
