@@ -190,7 +190,7 @@ public sealed class InventoryWorkflowController : Controller
 
     [HttpGet,Authorize(Roles="Owner,Manager,Storekeeper")]
     public async Task<IActionResult> CreateTransfer()
-    {await LoadTransferData();return View(new StockTransferEntryViewModel{SourceWarehouseId=(long)ViewBag.DefaultWarehouseId,Lines=new(){new()}});}
+    {await LoadTransferData();return View(new StockTransferEntryViewModel{SourceWarehouseId=(long)ViewBag.DefaultWarehouseId,Lines=Enumerable.Range(0,8).Select(_=>new StockTransferLineEntryViewModel()).ToList()});}
     [HttpPost,Authorize(Roles="Owner,Manager,Storekeeper"),ValidateAntiForgeryToken]
     public async Task<IActionResult> CreateTransfer(StockTransferEntryViewModel m)
     {
