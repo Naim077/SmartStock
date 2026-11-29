@@ -92,6 +92,20 @@ public class WarehouseController : Controller
             return View(model);
         }
 
+        if (warehouse.IsActive && !model.IsActive)
+        {
+            var activeWarehouses = await _warehouseFacade.GetWarehousesAsync();
+            if (activeWarehouses.Count <= 1)
+                ModelState.AddModelError(nameof(model.IsActive), "At least one active warehouse must remain.");
+
+            var assignedUsers = await _warehouseFacade.GetAssignedUserIdsForWarehouseAsync(id);
+            if (assignedUsers.Count > 0)
+                ModelState.AddModelError(nameof(model.IsActive), "Reassign all users from this warehouse before deactivating it.");
+        }
+
+        if (!ModelState.IsValid)
+            return View(model);
+
         warehouse.Code = code;
         warehouse.Name = model.Name.Trim();
         warehouse.Address = model.Address;
