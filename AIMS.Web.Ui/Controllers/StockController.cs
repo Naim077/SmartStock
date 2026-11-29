@@ -106,8 +106,11 @@ public class StockController : Controller
 
         var accessibleBatchIds = (await GetAccessibleBatchesAsync()).Select(x => x.ProductBatchId).ToHashSet();
         var lines = await _changeLineFacade.GetStockChangeLinesAsync();
-        var permittedDocumentIds = lines.Where(x => accessibleBatchIds.Contains(x.ProductBatchId))
-            .Select(x => x.DocumentId).ToHashSet();
+        var permittedDocumentIds = lines
+            .GroupBy(x => x.DocumentId)
+            .Where(group => group.All(line => accessibleBatchIds.Contains(line.ProductBatchId)))
+            .Select(group => group.Key)
+            .ToHashSet();
         changes = changes.Where(x => permittedDocumentIds.Contains(x.DocumentId)).ToList();
         ViewBag.Documents = documents;
         ViewBag.LineCounts = lines.Where(x => changes.Any(c => c.DocumentId == x.DocumentId))
