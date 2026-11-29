@@ -78,11 +78,18 @@ dotnet ef database update --project AIMS.DataAccess --startup-project AIMS.Web.U
 
 The application does not automatically run migrations at startup. Do not run this migration against production until the generated SQL and the backfilled records have been reviewed.
 
-## Important remaining boundary
+## Inventory posting workflows
 
-This change supplies the warehouse data model, assignment workflow, location selection and query scoping. It does not create missing purchase receiving, sales posting, stock transfer dispatch/receipt or adjustment approval/posting workflows. When those workflows are implemented, they must:
-- use ProductBatch.WarehouseId as the physical stock location;
-- reject cross-warehouse line/batch mismatches;
-- update ProductStockBalance by the composite (WarehouseId, ProductId) key;
-- update StockBalance by the existing batch/bucket key;
-- execute stock ledger and balance updates in one database transaction with concurrency and idempotency protection.
+The Inventory Workflows module provides the posting lifecycle for the five warehouse stock operations:
+
+- **Purchase approval and goods receipt:** GRNs can be created only against Approved or PartiallyReceived purchase orders. Every new ProductBatch is assigned the purchase order's WarehouseId. Posting increases the Available bucket and the (WarehouseId, ProductId) aggregate, updates the PO line received quantities, and advances the PO status.
+- **Sales fulfillment:** fulfillment consumes Available stock only from the warehouse selected on the sale. Stock is allocated from batches in FEFO order (earliest expiry, then first received), sale-batch allocations and negative stock movements are recorded, and the warehouse quantity and inventory value are reduced.
+- **Sales returns:** each return line references an allocation from the original sale. Posting restores the quantity to the exact original ProductBatch and warehouse, using Available for Restock or Damaged for quarantined goods. Cumulative posted returns cannot exceed the original batch allocation.
+- **Warehouse transfers:** transfer documents identify source and destination warehouses. Posting creates or reuses the matching destination lot, records equal and opposite transfer movements, and updates both warehouse aggregate balances and batch buckets in one transaction.
+- **Stock adjustment approvals:** Owner/Manager approval posts all adjustment lines as one unit. The service checks bucket and warehouse quantities/value for negative results, updates movement versions, records the approval, and commits all lines together.
+
+All five posting operations share a serializable SQL Server transaction, document/balance update locks, a unique (DocumentId, VersionNo) posting constraint, and a unique idempotency request key. A failed operation rolls back all posting, ledger and balance writes. Repeated submissions return the existing posting rather than creating duplicate stock movements. The service creates a DocumentVersion snapshot when the document has not already been versioned.
+
+## Operational verification still required
+
+The .NET 10 Release build passes in GitHub Actions. The database migrations have not been applied to a SQL Server instance in this session, and no SQL Server integration/concurrency test environment was available. Before production, back up the database, apply migrations on a non-production copy, and test partial receipts, over-receipts, insufficient-stock sales, duplicate submits, over-returns, transfers to existing/new destination lots, and full rollback when a later adjustment line fails. The existing purchase, sales and stock draft screens remain responsible for creating their original document drafts; the Inventory Workflows module handles approval/posting lifecycle.
