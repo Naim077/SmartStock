@@ -1,0 +1,18 @@
+@model AIMS.Web.Ui.Models.WarehouseFormViewModel
+@{
+    ViewData["Title"] = "Create warehouse";
+    Layout = "_PrivateLayout";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading"><div><span class="eyebrow">ADMINISTRATION</span><h1>Create warehouse</h1><p class="page-description">Create a physical stock location.</p></div></section>
+    <form asp-action="Create" method="post" class="card" style="padding:24px">
+        @Html.AntiForgeryToken()
+        <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+        <div class="form-grid">
+            <label>Code<input asp-for="Code" class="form-control" maxlength="50" required /><span asp-validation-for="Code" class="text-danger"></span></label>
+            <label>Name<input asp-for="Name" class="form-control" maxlength="200" required /><span asp-validation-for="Name" class="text-danger"></span></label>
+            <label class="form-grid-full">Address<textarea asp-for="Address" class="form-control" maxlength="500" rows="3"></textarea><span asp-validation-for="Address" class="text-danger"></span></label>
+        </div>
+        <div class="page-actions" style="margin-top:20px"><a asp-action="Index" class="button button-secondary">Cancel</a><button class="button button-primary" type="submit">Create warehouse</button></div>
+    </form>
+</main>
