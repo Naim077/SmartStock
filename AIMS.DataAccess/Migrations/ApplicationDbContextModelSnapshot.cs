@@ -1592,6 +1592,9 @@ namespace AIMS.DataAccess.Migrations
                     b.Property<long>("ProductId")
                         .HasColumnType("bigint");
 
+                    b.Property<long>("WarehouseId")
+                        .HasColumnType("bigint");
+
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
                         .IsRequired()
@@ -1602,12 +1605,17 @@ namespace AIMS.DataAccess.Migrations
 
                     b.HasIndex("ProductId");
 
+                    b.HasIndex("WarehouseId");
+
                     b.ToTable("ProductBatch", "ss");
                 });
 
             modelBuilder.Entity("AIMS.Entities.ProductStockBalance", b =>
                 {
                     b.Property<long>("ProductId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("WarehouseId")
                         .HasColumnType("bigint");
 
                     b.Property<decimal>("InventoryValue")
@@ -1628,9 +1636,11 @@ namespace AIMS.DataAccess.Migrations
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("rowversion");
 
-                    b.HasKey("ProductId");
+                    b.HasKey("WarehouseId", "ProductId");
 
                     b.HasIndex("LastPostingId");
+
+                    b.HasIndex("ProductId");
 
                     b.ToTable("ProductStockBalance", "ss");
                 });
@@ -1667,6 +1677,9 @@ namespace AIMS.DataAccess.Migrations
                     b.Property<long>("SupplierId")
                         .HasColumnType("bigint");
 
+                    b.Property<long>("WarehouseId")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("SupplierNameSnapshot")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -1676,6 +1689,8 @@ namespace AIMS.DataAccess.Migrations
                     b.HasIndex("ClosedOrCancelledByUserId");
 
                     b.HasIndex("SupplierId");
+
+                    b.HasIndex("WarehouseId");
 
                     b.ToTable("PurchaseOrder", "ss");
                 });
@@ -1890,6 +1905,9 @@ namespace AIMS.DataAccess.Migrations
                     b.Property<long>("CustomerId")
                         .HasColumnType("bigint");
 
+                    b.Property<long>("WarehouseId")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("CustomerNameSnapshot")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -1903,6 +1921,8 @@ namespace AIMS.DataAccess.Migrations
                     b.HasKey("DocumentId");
 
                     b.HasIndex("CustomerId");
+
+                    b.HasIndex("WarehouseId");
 
                     b.ToTable("Sale", "ss");
                 });
@@ -2346,6 +2366,69 @@ namespace AIMS.DataAccess.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("UserPermission", "dbo");
+                });
+
+            modelBuilder.Entity("AIMS.Entities.Warehouse", b =>
+                {
+                    b.Property<long>("WarehouseId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("WarehouseId"));
+
+                    b.Property<string>("Address")
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("WarehouseId");
+
+                    b.HasIndex("Code").IsUnique();
+
+                    b.ToTable("Warehouse", "ss");
+                });
+
+            modelBuilder.Entity("AIMS.Entities.WarehouseUserAssignment", b =>
+                {
+                    b.Property<long>("WarehouseId")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("AssignedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsPrimary")
+                        .HasColumnType("bit");
+
+                    b.HasKey("WarehouseId", "UserId");
+
+                    b.HasIndex("UserId", "WarehouseId");
+
+                    b.HasIndex("UserId")
+                        .IsUnique()
+                        .HasFilter("[IsPrimary] = 1");
+
+                    b.ToTable("WarehouseUserAssignment", "ss");
                 });
 
             modelBuilder.Entity("AIMS.Entities.UserProfile", b =>
@@ -3096,6 +3179,12 @@ namespace AIMS.DataAccess.Migrations
                         .HasForeignKey("ProductId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
+
+                    b.HasOne("AIMS.Entities.Warehouse", null)
+                        .WithMany()
+                        .HasForeignKey("WarehouseId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("AIMS.Entities.ProductStockBalance", b =>
@@ -3108,6 +3197,12 @@ namespace AIMS.DataAccess.Migrations
                     b.HasOne("AIMS.Entities.Product", null)
                         .WithMany()
                         .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("AIMS.Entities.Warehouse", null)
+                        .WithMany()
+                        .HasForeignKey("WarehouseId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
@@ -3128,6 +3223,12 @@ namespace AIMS.DataAccess.Migrations
                     b.HasOne("AIMS.Entities.Supplier", null)
                         .WithMany()
                         .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("AIMS.Entities.Warehouse", null)
+                        .WithMany()
+                        .HasForeignKey("WarehouseId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
@@ -3184,6 +3285,12 @@ namespace AIMS.DataAccess.Migrations
                     b.HasOne("AIMS.Entities.Document", null)
                         .WithMany()
                         .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("AIMS.Entities.Warehouse", null)
+                        .WithMany()
+                        .HasForeignKey("WarehouseId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
@@ -3370,6 +3477,21 @@ namespace AIMS.DataAccess.Migrations
                         .WithMany()
                         .HasForeignKey("SuggestionId", "OpportunityKey")
                         .HasPrincipalKey("SuggestionId", "OpportunityKey")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("AIMS.Entities.WarehouseUserAssignment", b =>
+                {
+                    b.HasOne("AIMS.Entities.UserProfile", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("AIMS.Entities.Warehouse", null)
+                        .WithMany()
+                        .HasForeignKey("WarehouseId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
