@@ -46,6 +46,13 @@ public partial class AddWarehouseSupport : Migration
                 ADD [WarehouseId] BIGINT NOT NULL
                     CONSTRAINT [DF_ProductStockBalance_WarehouseId] DEFAULT (1);
 
+            -- Defaults are migration-only backfill mechanisms. Future writes must
+            -- explicitly identify the physical warehouse instead of silently using Main.
+            ALTER TABLE [ss].[ProductBatch] DROP CONSTRAINT [DF_ProductBatch_WarehouseId];
+            ALTER TABLE [ss].[PurchaseOrder] DROP CONSTRAINT [DF_PurchaseOrder_WarehouseId];
+            ALTER TABLE [ss].[Sale] DROP CONSTRAINT [DF_Sale_WarehouseId];
+            ALTER TABLE [ss].[ProductStockBalance] DROP CONSTRAINT [DF_ProductStockBalance_WarehouseId];
+
             ALTER TABLE [ss].[ProductStockBalance]
                 DROP CONSTRAINT [PK_ProductStockBalance];
 
@@ -121,11 +128,6 @@ public partial class AddWarehouseSupport : Migration
             ALTER TABLE [ss].[ProductStockBalance] DROP CONSTRAINT [PK_ProductStockBalance];
             ALTER TABLE [ss].[ProductStockBalance]
                 ADD CONSTRAINT [PK_ProductStockBalance] PRIMARY KEY ([ProductId]);
-
-            ALTER TABLE [ss].[ProductBatch] DROP CONSTRAINT [DF_ProductBatch_WarehouseId];
-            ALTER TABLE [ss].[ProductStockBalance] DROP CONSTRAINT [DF_ProductStockBalance_WarehouseId];
-            ALTER TABLE [ss].[PurchaseOrder] DROP CONSTRAINT [DF_PurchaseOrder_WarehouseId];
-            ALTER TABLE [ss].[Sale] DROP CONSTRAINT [DF_Sale_WarehouseId];
 
             ALTER TABLE [ss].[ProductBatch] DROP COLUMN [WarehouseId];
             ALTER TABLE [ss].[ProductStockBalance] DROP COLUMN [WarehouseId];
