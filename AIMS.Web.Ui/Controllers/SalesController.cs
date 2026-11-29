@@ -47,7 +47,9 @@ public class SalesController : Controller
     [HttpGet]
     public async Task<IActionResult> Index(string? search, string? status)
     {
-        var accessibleWarehouseIds = (await GetAccessibleWarehousesAsync()).Select(x => x.WarehouseId).ToHashSet();
+        var accessibleWarehouses = await GetAccessibleWarehousesAsync();
+        var accessibleWarehouseIds = accessibleWarehouses.Select(x => x.WarehouseId).ToHashSet();
+        ViewBag.WarehouseNames = accessibleWarehouses.ToDictionary(x => x.WarehouseId, x => x.Name);
         var sales = (await _saleFacade.GetSalesAsync())
             .Where(x => accessibleWarehouseIds.Contains(x.WarehouseId)).ToList();
         var allDocuments = await _documentFacade.GetDocumentsAsync();
