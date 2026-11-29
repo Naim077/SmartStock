@@ -14,15 +14,18 @@ public class UsersController : Controller
     private readonly IUserProfileFacade _profileFacade;
     private readonly UserManager<IdentityUser<Guid>> _userManager;
     private readonly RoleManager<IdentityRole<Guid>> _roleManager;
+    private readonly IWarehouseFacade _warehouseFacade;
 
     public UsersController(
         IUserProfileFacade profileFacade,
         UserManager<IdentityUser<Guid>> userManager,
-        RoleManager<IdentityRole<Guid>> roleManager)
+        RoleManager<IdentityRole<Guid>> roleManager,
+        IWarehouseFacade warehouseFacade)
     {
         _profileFacade = profileFacade;
         _userManager = userManager;
         _roleManager = roleManager;
+        _warehouseFacade = warehouseFacade;
     }
 
     [HttpGet]
@@ -44,6 +47,17 @@ public class UsersController : Controller
 
         ViewBag.Emails = emails;
         ViewBag.Roles = roles;
+
+        var warehouses = await _warehouseFacade.GetWarehousesAsync();
+        var warehouseNames = warehouses.ToDictionary(x => x.WarehouseId, x => x.Name);
+        var warehouseAssignments = new Dictionary<Guid, string>();
+        foreach (var profile in profiles)
+        {
+            var assignmentIds = await _warehouseFacade.GetAssignedWarehouseIdsAsync(profile.UserId);
+            warehouseAssignments[profile.UserId] = string.Join(", ",
+                assignmentIds.Where(warehouseNames.ContainsKey).Select(id => warehouseNames[id]));
+        }
+        ViewBag.WarehouseAssignments = warehouseAssignments;
         return View(profiles.OrderBy(x => x.DisplayName).ToList());
     }
 
@@ -66,6 +80,8 @@ public class UsersController : Controller
 
         if (!string.IsNullOrWhiteSpace(model.Role) && !await _roleManager.RoleExistsAsync(model.Role))
             ModelState.AddModelError(nameof(model.Role), "Select a role that exists in the system.");
+
+        await ValidateWarehouseSelectionAsync(model);
 
         if (!ModelState.IsValid)
         {
@@ -109,6 +125,9 @@ public class UsersController : Controller
                     throw new InvalidOperationException(string.Join("; ", roleResult.Errors.Select(x => x.Description)));
             }
 
+            if (!await _warehouseFacade.ReplaceAssignmentsForUserAsync(user.Id, model.WarehouseIds))
+                throw new InvalidOperationException("The selected warehouse assignments are invalid or inactive.");
+
             if (!model.IsActive)
                 await _userManager.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue);
 
@@ -144,7 +163,8 @@ public class UsersController : Controller
             DisplayName = profile.DisplayName,
             Email = identity.Email ?? "",
             IsActive = profile.IsActive,
-            Role = currentRoles.FirstOrDefault()
+            Role = currentRoles.FirstOrDefault(),
+            WarehouseIds = await _warehouseFacade.GetAssignedWarehouseIdsAsync(id)
         });
     }
 
@@ -172,6 +192,8 @@ public class UsersController : Controller
 
         if (!string.IsNullOrWhiteSpace(model.Role) && !await _roleManager.RoleExistsAsync(model.Role))
             ModelState.AddModelError(nameof(model.Role), "Select a role that exists in the system.");
+
+        await ValidateWarehouseSelectionAsync(model);
 
         if (!string.IsNullOrWhiteSpace(model.Password) && model.Password.Length < 8)
             ModelState.AddModelError(nameof(model.Password), "A new password must contain at least 8 characters.");
@@ -250,7 +272,13 @@ public class UsersController : Controller
         await _userManager.SetLockoutEndDateAsync(identity,
             model.IsActive ? null : DateTimeOffset.MaxValue);
 
-        TempData["SuccessMessage"] = "User profile and role updated successfully.";
+        if (!await _warehouseFacade.ReplaceAssignmentsForUserAsync(id, model.WarehouseIds))
+        {
+            TempData["ErrorMessage"] = "The user was updated, but warehouse assignments could not be saved. Reopen the user and assign active warehouses.";
+            return RedirectToAction(nameof(Edit), new { id });
+        }
+
+        TempData["SuccessMessage"] = "User profile, role and warehouse assignments updated successfully.";
         return RedirectToAction(nameof(Index));
     }
 
@@ -308,6 +336,28 @@ public class UsersController : Controller
         return RedirectToAction(nameof(Index));
     }
 
+    private async Task ValidateWarehouseSelectionAsync(UserFormViewModel model)
+    {
+        if (!string.Equals(model.Role, "Owner", StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(model.Role) &&
+            (model.WarehouseIds == null || model.WarehouseIds.Count == 0))
+        {
+            ModelState.AddModelError(nameof(model.WarehouseIds), "Assign at least one active warehouse to this user.");
+            return;
+        }
+
+        var activeIds = (await _warehouseFacade.GetWarehousesAsync())
+            .Select(x => x.WarehouseId)
+            .ToHashSet();
+
+        if (model.WarehouseIds == null ||
+            model.WarehouseIds.Distinct().Count() != model.WarehouseIds.Count ||
+            model.WarehouseIds.Any(id => !activeIds.Contains(id)))
+        {
+            ModelState.AddModelError(nameof(model.WarehouseIds), "Select only existing, active warehouses. Duplicate assignments are not allowed.");
+        }
+    }
+
     private async Task<bool> HasAnotherActiveOwnerAsync(Guid excludedUserId)
     {
         var owners = await _userManager.GetUsersInRoleAsync("Owner");
@@ -329,6 +379,7 @@ public class UsersController : Controller
             .Select(x => x.Name!)
             .OrderBy(x => x)
             .ToList();
+        ViewBag.WarehouseList = await _warehouseFacade.GetWarehousesAsync();
     }
 
     private void AddIdentityErrors(IdentityResult result)
