@@ -227,9 +227,15 @@ public class StockController : Controller
         if (document == null || change == null || !IsAdjustmentDraft(document))
             return NotFound();
 
+        var existingLines = (await _changeLineFacade.GetStockChangeLinesAsync())
+            .Where(x => x.DocumentId == id).ToList();
+        var accessibleBatchIds = (await GetAccessibleBatchesAsync()).Select(x => x.ProductBatchId).ToHashSet();
+        if (existingLines.Any(x => !accessibleBatchIds.Contains(x.ProductBatchId)))
+            return Forbid();
+
         var products = await _productFacade.GetProductsAsync();
         var activeProducts = products.Where(x => x.IsActive).ToDictionary(x => x.ProductId);
-        var batches = await _batchFacade.GetProductBatchesAsync();
+        var batches = await GetAccessibleBatchesAsync();
         ValidateAdjustment(model, activeProducts, batches);
 
         if (!ModelState.IsValid)
@@ -274,6 +280,12 @@ public class StockController : Controller
             TempData["ErrorMessage"] = "Only unposted adjustment drafts can be deleted.";
             return RedirectToAction(nameof(Adjustments));
         }
+
+        var accessibleBatchIds = (await GetAccessibleBatchesAsync()).Select(x => x.ProductBatchId).ToHashSet();
+        var existingLines = (await _changeLineFacade.GetStockChangeLinesAsync())
+            .Where(x => x.DocumentId == id).ToList();
+        if (existingLines.Any(x => !accessibleBatchIds.Contains(x.ProductBatchId)))
+            return Forbid();
 
         await using var transaction = await _db.Database.BeginTransactionAsync();
         try
