@@ -8,7 +8,7 @@ using System.Security.Claims;
 
 namespace AIMS.Web.Ui.Controllers;
 
-[Authorize]
+[Authorize(Roles = "Owner")]
 public class UsersController : Controller
 {
     private readonly IUserProfileFacade _profileFacade;
