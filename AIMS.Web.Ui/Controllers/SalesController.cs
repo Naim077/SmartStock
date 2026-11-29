@@ -203,6 +203,9 @@ public class SalesController : Controller
         if (document == null || sale == null || !IsSaleDocument(document) || !IsDraft(document))
             return NotFound();
 
+        if (!(await GetAccessibleWarehousesAsync()).Any(x => x.WarehouseId == sale.WarehouseId))
+            return Forbid();
+
         ValidateSaleLines(model);
         var customer = await _customerFacade.GetCustomerByIdAsync(model.CustomerId);
         if (customer == null || !customer.IsActive)
@@ -260,6 +263,9 @@ public class SalesController : Controller
             TempData["ErrorMessage"] = "Only draft sales can be deleted. Posted sales must be reversed through the return/reversal workflow.";
             return RedirectToAction(nameof(Index));
         }
+
+        if (!(await GetAccessibleWarehousesAsync()).Any(x => x.WarehouseId == sale.WarehouseId))
+            return Forbid();
 
         await using var transaction = await _db.Database.BeginTransactionAsync();
         try
