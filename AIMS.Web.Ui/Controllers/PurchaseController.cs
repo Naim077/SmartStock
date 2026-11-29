@@ -47,7 +47,9 @@ namespace AIMS.Web.Ui.Controllers
         public async Task<IActionResult> Index(string? search, string? status)
         {
             var purchaseOrders = await _purchaseOrderFacade.GetPurchaseOrdersAsync();
-            var accessibleWarehouseIds = (await GetAccessibleWarehousesAsync()).Select(x => x.WarehouseId).ToHashSet();
+            var accessibleWarehouses = await GetAccessibleWarehousesAsync();
+            var accessibleWarehouseIds = accessibleWarehouses.Select(x => x.WarehouseId).ToHashSet();
+            ViewBag.WarehouseNames = accessibleWarehouses.ToDictionary(x => x.WarehouseId, x => x.Name);
             purchaseOrders = purchaseOrders.Where(x => accessibleWarehouseIds.Contains(x.WarehouseId)).ToList();
             var documents = await _documentFacade.GetDocumentsAsync();
             var lines = await _purchaseOrderLineFacade.GetPurchaseOrderLinesAsync();
