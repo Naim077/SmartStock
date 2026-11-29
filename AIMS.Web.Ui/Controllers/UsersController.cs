@@ -160,6 +160,16 @@ public class UsersController : Controller
         if (profile == null || identity == null)
             return NotFound();
 
+        var currentRoles = await _userManager.GetRolesAsync(identity);
+        var requestedRoleIsOwner = string.Equals(model.Role, "Owner", StringComparison.OrdinalIgnoreCase);
+        if (profile.IsActive &&
+            currentRoles.Contains("Owner", StringComparer.OrdinalIgnoreCase) &&
+            (!model.IsActive || !requestedRoleIsOwner) &&
+            !await HasAnotherActiveOwnerAsync(id))
+        {
+            ModelState.AddModelError(nameof(model.Role), "At least one other active Owner must exist before this account can be deactivated or demoted.");
+        }
+
         if (!string.IsNullOrWhiteSpace(model.Role) && !await _roleManager.RoleExistsAsync(model.Role))
             ModelState.AddModelError(nameof(model.Role), "Select a role that exists in the system.");
 
@@ -214,7 +224,6 @@ public class UsersController : Controller
 
         await _profileFacade.UpdateUserProfileAsync(profile);
 
-        var currentRoles = await _userManager.GetRolesAsync(identity);
         if (currentRoles.Count > 0)
         {
             var removeResult = await _userManager.RemoveFromRolesAsync(identity, currentRoles);
@@ -262,6 +271,15 @@ public class UsersController : Controller
             return RedirectToAction(nameof(Index));
         }
 
+        var targetRoles = await _userManager.GetRolesAsync(identity);
+        if (profile.IsActive &&
+            targetRoles.Contains("Owner", StringComparer.OrdinalIgnoreCase) &&
+            !await HasAnotherActiveOwnerAsync(id))
+        {
+            TempData["ErrorMessage"] = "The last active Owner cannot be deactivated. Assign another active Owner first.";
+            return RedirectToAction(nameof(Index));
+        }
+
         profile.IsActive = false;
         profile.DeactivatedUtc = DateTime.UtcNow;
         await _profileFacade.UpdateUserProfileAsync(profile);
@@ -288,6 +306,20 @@ public class UsersController : Controller
 
         TempData["SuccessMessage"] = "User activated successfully.";
         return RedirectToAction(nameof(Index));
+    }
+
+    private async Task<bool> HasAnotherActiveOwnerAsync(Guid excludedUserId)
+    {
+        var owners = await _userManager.GetUsersInRoleAsync("Owner");
+
+        foreach (var owner in owners.Where(x => x.Id != excludedUserId))
+        {
+            var ownerProfile = await _profileFacade.GetUserProfileByIdAsync(owner.Id);
+            if (ownerProfile?.IsActive == true)
+                return true;
+        }
+
+        return false;
     }
 
     private async Task LoadRoles()
