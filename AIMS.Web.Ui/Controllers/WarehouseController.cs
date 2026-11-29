@@ -119,6 +119,13 @@ public class WarehouseController : Controller
                 TempData["ErrorMessage"] = "At least one active warehouse must remain.";
                 return RedirectToAction(nameof(Index));
             }
+
+            var assignedUsers = await _warehouseFacade.GetAssignedUserIdsForWarehouseAsync(id);
+            if (assignedUsers.Count > 0)
+            {
+                TempData["ErrorMessage"] = "Reassign all users from this warehouse before deactivating it.";
+                return RedirectToAction(nameof(Index));
+            }
         }
 
         warehouse.IsActive = !warehouse.IsActive;
