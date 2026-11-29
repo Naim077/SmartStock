@@ -6,9 +6,10 @@ using Microsoft.EntityFrameworkCore;
 namespace AIMS.Entities;
 
 [Table("ProductStockBalance", Schema = "ss")]
+[PrimaryKey(nameof(WarehouseId), nameof(ProductId))]
 public class ProductStockBalance
 {
-    [Key]
+    public long WarehouseId { get; set; }
     public long ProductId { get; set; }
     [Column(TypeName = "decimal(18, 2)")]
     public decimal Quantity { get; set; }
