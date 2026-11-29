@@ -1,10 +1,12 @@
-﻿
+using System.Data;
 using AIMS.DataAccess;
 using AIMS.Entities;
 using AIMS.Web.Ui.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace AIMS.Web.Ui.Controllers;
 
@@ -14,20 +16,27 @@ public class AccountController : Controller
     private readonly UserManager<IdentityUser<Guid>> _userManager;
     private readonly SignInManager<IdentityUser<Guid>> _signInManager;
     private readonly ApplicationDbContext _context;
+    private readonly ILogger<AccountController> _logger;
 
     public AccountController(
         UserManager<IdentityUser<Guid>> userManager,
         SignInManager<IdentityUser<Guid>> signInManager,
-        ApplicationDbContext context)
+        ApplicationDbContext context,
+        ILogger<AccountController> logger)
     {
         _userManager = userManager;
         _signInManager = signInManager;
         _context = context;
+        _logger = logger;
     }
 
     [HttpGet]
-    public IActionResult Register()
+    public async Task<IActionResult> Register()
     {
+        // Public registration exists only for the initial Owner bootstrap.
+        if (await _userManager.Users.AnyAsync())
+            return RedirectToAction(nameof(Login));
+
         return View();
     }
 
@@ -38,48 +47,41 @@ public class AccountController : Controller
         if (!ModelState.IsValid)
             return View(model);
 
-        var existingUser = await _userManager
-            .FindByEmailAsync(model.Email);
+        // Serialize the first-user check and all Identity/profile/role writes.
+        // UserManager is backed by this same scoped ApplicationDbContext.
+        await using var transaction = await _context.Database
+            .BeginTransactionAsync(IsolationLevel.Serializable);
 
-        if (existingUser != null)
-        {
-            ModelState.AddModelError(
-                "Email",
-                "This email is already registered.");
-
-            return View(model);
-        }
-
-        var isFirstRegisteredUser = !_userManager.Users.Any();
-
-        var user = new IdentityUser<Guid>
-        {
-            Id = Guid.NewGuid(),
-            UserName = model.Email,
-            Email = model.Email,
-            EmailConfirmed = false
-        };
-
-        var result = await _userManager.CreateAsync(
-            user,
-            model.Password);
-
-        if (!result.Succeeded)
-        {
-            foreach (var error in result.Errors)
-            {
-                ModelState.AddModelError(
-                    string.Empty,
-                    error.Description);
-            }
-
-            return View(model);
-        }
-
-        UserProfile? profile = null;
+        IdentityUser<Guid>? user = null;
         try
         {
-            profile = new UserProfile
+            // Recheck on POST inside the transaction; never trust the GET check.
+            if (await _userManager.Users.AnyAsync())
+            {
+                await transaction.RollbackAsync();
+                return RedirectToAction(nameof(Login));
+            }
+
+            user = new IdentityUser<Guid>
+            {
+                Id = Guid.NewGuid(),
+                UserName = model.Email,
+                Email = model.Email,
+                EmailConfirmed = false
+            };
+
+            var result = await _userManager.CreateAsync(user, model.Password);
+            if (!result.Succeeded)
+            {
+                await transaction.RollbackAsync();
+
+                foreach (var error in result.Errors)
+                    ModelState.AddModelError(string.Empty, error.Description);
+
+                return View(model);
+            }
+
+            var profile = new UserProfile
             {
                 UserId = user.Id,
                 DisplayName = model.DisplayName,
@@ -91,32 +93,24 @@ public class AccountController : Controller
             await _context.UserProfiles.AddAsync(profile);
             await _context.SaveChangesAsync();
 
-            // The first registered account becomes the initial Owner.
-            if (isFirstRegisteredUser)
+            // The one-time public bootstrap account is the initial Owner.
+            var roleResult = await _userManager.AddToRoleAsync(user, "Owner");
+            if (!roleResult.Succeeded)
             {
-                var roleResult = await _userManager.AddToRoleAsync(user, "Owner");
-                if (!roleResult.Succeeded)
-                    throw new InvalidOperationException(string.Join("; ", roleResult.Errors.Select(x => x.Description)));
+                await transaction.RollbackAsync();
+
+                foreach (var error in roleResult.Errors)
+                    ModelState.AddModelError(string.Empty, error.Description);
+
+                return View(model);
             }
 
-            await _signInManager.SignInAsync(
-                user,
-                isPersistent: false);
-
-            return RedirectToAction(
-                "Index",
-                "Dashboard");
+            await transaction.CommitAsync();
         }
-        catch
+        catch (Exception exception)
         {
-            // Remove the profile and Identity account if initial registration setup fails.
-            if (profile != null)
-            {
-                _context.UserProfiles.Remove(profile);
-                await _context.SaveChangesAsync();
-            }
-
-            await _userManager.DeleteAsync(user);
+            await transaction.RollbackAsync();
+            _logger.LogError(exception, "Initial Owner account bootstrap failed.");
 
             ModelState.AddModelError(
                 string.Empty,
@@ -124,8 +118,10 @@ public class AccountController : Controller
 
             return View(model);
         }
-    }
 
+        await _signInManager.SignInAsync(user!, isPersistent: false);
+        return RedirectToAction("Index", "Dashboard");
+    }
 
     [HttpGet]
     [AllowAnonymous]
@@ -195,8 +191,6 @@ public class AccountController : Controller
     public async Task<IActionResult> Logout()
     {
         await _signInManager.SignOutAsync();
-
         return RedirectToAction("Login", "Account");
     }
-
 }
