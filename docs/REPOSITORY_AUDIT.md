@@ -24,14 +24,22 @@ The web application targets .NET 10 and uses EF Core 10 with SQL Server and GUID
 
 ## Confirmed critical findings
 
-### 1. The current stock schema is single-location/global
+### 1. The original stock schema was single-location/global; warehouse foundation is now on the feature branch
 
-- There is no `Warehouse` entity or `WarehouseId` field in the tracked source.
-- `ProductStockBalance` uses `ProductId` as its primary key, so it can hold only one global balance row per product.
-- `StockBalance` is keyed by `ProductBatchId` and `Bucket`, not by warehouse.
-- Purchase orders, goods receipts, sales, stock-change lines, and stock movements do not identify a warehouse.
+At the audited baseline:
+- There was no `Warehouse` entity or `WarehouseId` field.
+- `ProductStockBalance` used `ProductId` as its primary key, so it held only one global balance row per product.
+- `StockBalance` was keyed by `ProductBatchId` and `Bucket`, not directly by warehouse.
 
-**Impact:** the current schema cannot safely represent independent stock by warehouse or restrict Storekeepers to assigned warehouses. This requires a coordinated domain-model, EF configuration, migration, query, and workflow change. It must not be simulated by adding a warehouse dropdown to the UI.
+The feature branch now adds:
+- `Warehouse` and `WarehouseUserAssignment` entities.
+- `ProductBatch.WarehouseId`, making the batch the physical-location anchor for bucket balances and stock movements that already refer to a batch.
+- A composite `ProductStockBalance` key of `(WarehouseId, ProductId)`.
+- `PurchaseOrder.WarehouseId` and `Sale.WarehouseId`.
+- Warehouse foreign keys, indexes and an initial migration that backfills existing records into Main Warehouse.
+- Owner-managed warehouse CRUD, user assignment forms, primary-warehouse selection, and warehouse filters/scoping in stock, purchase, sales and reports.
+
+**Boundary:** goods-receipt, sale-posting, movement, returns and transfer posting workflows are not fully implemented in the baseline project. Their future posting logic must verify that every batch belongs to the document's WarehouseId and update the composite balance and batch/bucket stock consistently. The new data model alone does not complete those workflows.
 
 ### 2. The static UI is explicitly a browser-local demo
 
@@ -56,7 +64,7 @@ At the baseline, the business controllers generally used only `[Authorize]`. Tha
 
 ### 5. No automated test project or CI workflow was found
 
-The tracked tree contains no test project and no `.github/workflows` pipeline. Core inventory invariants therefore need an automated test suite before release, especially duplicate-operation, transaction rollback, negative-stock, and concurrency cases.
+The tracked tree had no test project or CI workflow. The feature branch now adds a .NET 10 GitHub Actions build workflow; there is still no automated test project. Core inventory invariants need unit/integration/authorization tests before release, especially duplicate-operation, transaction rollback, negative-stock, warehouse isolation and concurrency cases.
 
 ## Changes made on this branch
 
@@ -75,6 +83,18 @@ The tracked tree contains no test project and no `.github/workflows` pipeline. C
 - Sale totals, line gross/net values, and persisted `SaleLine.UnitPrice` are derived from the database product price rather than the posted browser value.
 - Line discounts are validated against the server-side selling price.
 
+### Multi-warehouse foundation
+
+- Added `Warehouse` and `WarehouseUserAssignment` entities, warehouse/user foreign keys, primary assignment uniqueness, and repository/facade registrations.
+- Changed product aggregate stock balances to `(WarehouseId, ProductId)`; repository/facade methods now use both key values.
+- Assigned batches, purchase orders and sales to a warehouse; the physical warehouse for existing batch/bucket stock remains derived from ProductBatch.
+- Added `20261129201500_AddWarehouseSupport`: creates Main Warehouse (ID 1), backfills existing batch/balance/purchase/sale rows into it, changes the aggregate balance primary key, and assigns existing user profiles to Main Warehouse.
+- Added owner-managed warehouse administration, warehouse assignment controls in user administration, primary warehouse defaults, and warehouse-scoped stock/purchase/sales/report queries.
+- Added warehouse scope checks to sale and adjustment edit/delete routes and prevented a single adjustment document from mixing batches across warehouses.
+- Added `docs/MULTI_WAREHOUSE.md` and a .NET 10 build workflow.
+
+
+
 ## Role and workflow decisions
 
 The public Register endpoint is now intended only for first-time Owner bootstrap. Once an Identity user exists, Register redirects to Login; subsequent users are created by the Owner through Users administration. Existing accounts created by earlier versions should be reviewed for valid roles before rollout.
@@ -90,11 +110,11 @@ The role matrix is documented in [AUTHORIZATION_MATRIX.md](AUTHORIZATION_MATRIX.
 
 ## Recommended implementation order
 
-1. Add warehouse and user-to-warehouse assignment entities; extend stock/batch, purchase receipt, sale, movement, and adjustment records to carry warehouse identity. Add unique constraints and safe migrations.
-2. Move business workflows into transaction-aware Facade/application services. Implement purchase approval and receipt, sale posting/stock deduction, adjustment approval/posting, returns, and transfer dispatch/receipt.
-3. Replace browser-local demo data and local mutations with database-backed MVC view models and POST actions. Remove hardcoded demo KPI values from operational screens.
-4. Add warehouse scoping and audit-event enforcement inside the server-side services, not only in views.
-5. Implement actual forecasting/replenishment/recommendation services with data-quality gates and human approval.
-6. Add unit, integration, authorization, idempotency, and concurrency tests plus CI build/test automation.
+1. Complete the posting services so goods receipts, sales, returns, stock adjustments and stock transfers enforce document/batch warehouse consistency and update the composite aggregate balance.
+2. Replace browser-local demo data and local mutations with database-backed MVC view models and POST actions. Remove hardcoded demo KPI values from operational screens.
+3. Add server-side warehouse scoping inside every future Facade/application service and audit sensitive cross-warehouse operations.
+4. Implement actual forecasting/replenishment/recommendation services with warehouse-scoped data, data-quality gates and human approval.
+5. Add integration tests for migration backfill, multiple warehouses, warehouse assignment enforcement, inventory isolation, idempotency and concurrency.
+6. Apply the migration to a non-production SQL Server database, run the .NET 10 CI build, then verify Owner/Manager/Sales Staff/Storekeeper workflows before production rollout.
 
-**Current assessment:** useful domain-model foundation and a targeted first security patch are in place on this branch, but the platform remains incomplete. Do not deploy or describe it as production-ready until the warehouse, posting, approval, and test gaps above are closed.
+**Current assessment:** useful domain-model foundation, a multi-warehouse schema/assignment foundation, and a targeted security patch are in place on this branch. The branch is not yet production-ready: migration application/build verification, automated tests, stock posting, receiving, transfer and approval workflows remain outstanding.
