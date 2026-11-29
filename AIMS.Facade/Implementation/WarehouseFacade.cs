@@ -45,6 +45,9 @@ public class WarehouseFacade : IWarehouseFacade
     public Task<List<long>> GetAssignedWarehouseIdsAsync(Guid userId) =>
         _repository.GetAssignedWarehouseIdsAsync(userId);
 
+    public Task<List<Guid>> GetAssignedUserIdsForWarehouseAsync(long warehouseId) =>
+        _repository.GetAssignedUserIdsForWarehouseAsync(warehouseId);
+
     public Task<bool> ReplaceAssignmentsForUserAsync(Guid userId, IReadOnlyCollection<long> warehouseIds, long? primaryWarehouseId = null) =>
         _repository.ReplaceAssignmentsForUserAsync(userId, warehouseIds, primaryWarehouseId);
 }
