@@ -985,6 +985,14 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, Identi
             .HasIndex(x => x.Code)
             .IsUnique();
 
+        modelBuilder.Entity<Warehouse>()
+            .Property(x => x.IsActive)
+            .HasDefaultValue(true);
+
+        modelBuilder.Entity<Warehouse>()
+            .Property(x => x.CreatedUtc)
+            .HasDefaultValueSql("SYSUTCDATETIME()");
+
         modelBuilder.Entity<WarehouseUserAssignment>()
             .HasOne<Warehouse>()
             .WithMany()
