@@ -35,7 +35,11 @@ public class AccountController : Controller
     {
         // Public registration exists only for the initial Owner bootstrap.
         if (await _userManager.Users.AnyAsync())
+        {
+            TempData["InfoMessage"] =
+                "Public sign-up is closed. Ask a SmartStock Owner to create your account from Users > Create.";
             return RedirectToAction(nameof(Login));
+        }
 
         return View();
     }
@@ -59,6 +63,8 @@ public class AccountController : Controller
             if (await _userManager.Users.AnyAsync())
             {
                 await transaction.RollbackAsync();
+                TempData["InfoMessage"] =
+                    "Public sign-up is closed. Ask a SmartStock Owner to create your account from Users > Create.";
                 return RedirectToAction(nameof(Login));
             }
 
@@ -125,9 +131,10 @@ public class AccountController : Controller
 
     [HttpGet]
     [AllowAnonymous]
-    public IActionResult Login(string? returnUrl = null)
+    public async Task<IActionResult> Login(string? returnUrl = null)
     {
         ViewData["ReturnUrl"] = returnUrl;
+        await SetRegistrationAvailabilityAsync();
         return View();
     }
 
@@ -139,6 +146,7 @@ public class AccountController : Controller
         string? returnUrl = null)
     {
         ViewData["ReturnUrl"] = returnUrl;
+        await SetRegistrationAvailabilityAsync();
 
         if (!ModelState.IsValid)
             return View(model);
@@ -177,6 +185,12 @@ public class AccountController : Controller
         );
 
         return View(model);
+    }
+
+    private async Task SetRegistrationAvailabilityAsync()
+    {
+        // Public registration is only available while bootstrapping the first Owner.
+        ViewBag.CanSelfRegister = !await _userManager.Users.AnyAsync();
     }
 
     [HttpGet]
