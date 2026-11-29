@@ -15,6 +15,8 @@ public class UserFormViewModel
     [StringLength(100)]
     public string? Password { get; set; }
 
+    [Required(ErrorMessage = "Select a role for this account.")]
+    [StringLength(100)]
     public string? Role { get; set; }
 
     public bool IsActive { get; set; } = true;
