@@ -19,6 +19,7 @@ namespace AIMS.Web.Ui.Controllers
         private readonly IProductFacade _productFacade;
         private readonly ApplicationDbContext _db;
         private readonly ILogger<PurchaseController> _logger;
+        private readonly IWarehouseFacade _warehouseFacade;
 
         public PurchaseController(
             IPurchaseOrderFacade purchaseOrderFacade,
@@ -28,7 +29,8 @@ namespace AIMS.Web.Ui.Controllers
             ISupplierFacade supplierFacade,
             IProductFacade productFacade,
             ApplicationDbContext db,
-            ILogger<PurchaseController> logger)
+            ILogger<PurchaseController> logger,
+            IWarehouseFacade warehouseFacade)
         {
             _purchaseOrderFacade = purchaseOrderFacade;
             _documentFacade = documentFacade;
@@ -38,12 +40,15 @@ namespace AIMS.Web.Ui.Controllers
             _productFacade = productFacade;
             _db = db;
             _logger = logger;
+            _warehouseFacade = warehouseFacade;
         }
 
         [HttpGet]
         public async Task<IActionResult> Index(string? search, string? status)
         {
             var purchaseOrders = await _purchaseOrderFacade.GetPurchaseOrdersAsync();
+            var accessibleWarehouseIds = (await GetAccessibleWarehousesAsync()).Select(x => x.WarehouseId).ToHashSet();
+            purchaseOrders = purchaseOrders.Where(x => accessibleWarehouseIds.Contains(x.WarehouseId)).ToList();
             var documents = await _documentFacade.GetDocumentsAsync();
             var lines = await _purchaseOrderLineFacade.GetPurchaseOrderLinesAsync();
 
@@ -108,6 +113,7 @@ namespace AIMS.Web.Ui.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Create(
             long supplierId,
+            long warehouseId,
             DateTime? expectedDate,
             long[] productIds,
             decimal[] quantities,
@@ -137,6 +143,11 @@ namespace AIMS.Web.Ui.Controllers
                     }
                 }
             }
+
+            var accessibleWarehouses = await GetAccessibleWarehousesAsync();
+            var selectedWarehouse = accessibleWarehouses.FirstOrDefault(x => x.WarehouseId == warehouseId);
+            if (selectedWarehouse == null)
+                ModelState.AddModelError(nameof(warehouseId), "Select a warehouse assigned to your account.");
 
             var supplier = await _supplierFacade.GetSupplierByIdAsync(supplierId);
             if (supplier == null || !supplier.IsActive)
@@ -187,6 +198,7 @@ namespace AIMS.Web.Ui.Controllers
                 {
                     DocumentId = document.DocumentId,
                     SupplierId = supplier.SupplierId,
+                    WarehouseId = selectedWarehouse.WarehouseId,
                     ExpectedDate = expectedDate?.Date,
                     SupplierNameSnapshot = supplier.Name,
                     SupplierAddressSnapshot = supplier.Address,
@@ -242,8 +254,22 @@ namespace AIMS.Web.Ui.Controllers
             return RedirectToAction(nameof(Index));
         }
 
+        private async Task<List<Warehouse>> GetAccessibleWarehousesAsync()
+        {
+            var warehouses = await _warehouseFacade.GetWarehousesAsync();
+            if (User.IsInRole("Owner"))
+                return warehouses;
+
+            if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+                return new List<Warehouse>();
+
+            var assignedIds = (await _warehouseFacade.GetAssignedWarehouseIdsAsync(userId)).ToHashSet();
+            return warehouses.Where(x => assignedIds.Contains(x.WarehouseId)).ToList();
+        }
+
         private async Task LoadPurchaseFormData()
         {
+            ViewBag.Warehouses = await GetAccessibleWarehousesAsync();
             ViewBag.Suppliers = (await _supplierFacade.GetSuppliersAsync())
                 .Where(x => x.IsActive)
                 .OrderBy(x => x.Name)
