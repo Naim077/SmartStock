@@ -82,7 +82,7 @@ The role matrix is documented in [AUTHORIZATION_MATRIX.md](AUTHORIZATION_MATRIX.
 
 - Repository tree, project files, EF context, key entities, controllers, views, and JavaScript were inspected through the repository connection.
 - The branch changes were submitted through GitHub's file API.
-- **No local `dotnet build` or automated test run is claimed.** A local Git clone could not be completed in this environment because it could not resolve `github.com`; the application was not executed against SQL Server.
+- **No local `dotnet build` or automated test run is claimed.** The .NET CLI is not installed in this environment, and a local Git clone could not be completed because it could not resolve `github.com`; the application was not executed against SQL Server.
 - The role changes are source-level changes and still need build, sign-in, role-matrix, and integration testing in a real checkout.
 
 ## Recommended implementation order
