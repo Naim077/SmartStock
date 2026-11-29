@@ -10,5 +10,6 @@ public interface IWarehouseFacade
     Task<bool> UpdateWarehouseAsync(Warehouse warehouse);
     Task<List<WarehouseUserAssignment>> GetAssignmentsForUserAsync(Guid userId);
     Task<List<long>> GetAssignedWarehouseIdsAsync(Guid userId);
+    Task<List<Guid>> GetAssignedUserIdsForWarehouseAsync(long warehouseId);
     Task<bool> ReplaceAssignmentsForUserAsync(Guid userId, IReadOnlyCollection<long> warehouseIds, long? primaryWarehouseId = null);
 }
