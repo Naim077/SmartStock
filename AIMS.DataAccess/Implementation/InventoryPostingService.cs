@@ -237,8 +237,10 @@ public sealed class InventoryPostingService : IInventoryPostingService
         if (lines.Count == 0) return "Add at least one sale line.";
 
         var productIds = lines.Select(x => x.ProductId).Distinct().ToArray();
+        var today = DateTime.UtcNow.Date;
         var batches = await _db.ProductBatches.Where(x =>
-            x.WarehouseId == sale.WarehouseId && productIds.Contains(x.ProductId)).ToListAsync();
+            x.WarehouseId == sale.WarehouseId && productIds.Contains(x.ProductId) &&
+            (!x.ExpiryDate.HasValue || x.ExpiryDate.Value >= today)).ToListAsync();
         var bucketBalances = new Dictionary<(long, string), StockBalance>();
         var productBalances = new Dictionary<(long, long), ProductStockBalance>();
         var byProduct = batches.GroupBy(x => x.ProductId).ToDictionary(g => g.Key, g => g
@@ -322,7 +324,8 @@ public sealed class InventoryPostingService : IInventoryPostingService
             .OrderBy(x => x.LineId).ToListAsync();
         if (lines.Count == 0) return "Add at least one return line.";
         var allocationIds = lines.Select(x => x.OriginalAllocationId).Distinct().ToArray();
-        if (allocationIds.Length != lines.Count) return "Each sale batch allocation can appear only once in a return.";
+        var requestedByAllocation = lines.GroupBy(x => x.OriginalAllocationId)
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity));
         var allocations = await _db.SaleBatchAllocations
             .Where(x => allocationIds.Contains(x.AllocationId) && x.SaleId == sale.DocumentId)
             .ToDictionaryAsync(x => x.AllocationId);
@@ -347,8 +350,9 @@ public sealed class InventoryPostingService : IInventoryPostingService
                 allocation.ProductId != line.ProductId || !batches.TryGetValue(allocation.ProductBatchId, out var batch) ||
                 batch.WarehouseId != sale.WarehouseId)
                 return "Return must reference the original sale's batch and warehouse.";
-            if (alreadyReturned.GetValueOrDefault(allocation.AllocationId) + line.Quantity > allocation.Quantity)
-                return "Return quantity exceeds the quantity originally fulfilled from this batch.";
+            if (alreadyReturned.GetValueOrDefault(allocation.AllocationId) +
+                requestedByAllocation.GetValueOrDefault(allocation.AllocationId) > allocation.Quantity)
+                return "Return quantity exceeds the remaining quantity originally fulfilled from this batch.";
             var bucket = line.Disposition.Equals("Restock", StringComparison.OrdinalIgnoreCase) ? Available :
                 line.Disposition.Equals("Damaged", StringComparison.OrdinalIgnoreCase) ? Damaged : null;
             if (bucket == null || line.RestockValue < 0) return "Choose Restock or Damaged and a valid inventory value.";
