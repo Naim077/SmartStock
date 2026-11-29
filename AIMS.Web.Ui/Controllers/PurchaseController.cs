@@ -1,8 +1,10 @@
 ﻿using System.Security.Claims;
+using AIMS.DataAccess;
 using AIMS.Entities;
 using AIMS.Facade.Interface;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 
 namespace AIMS.Web.Ui.Controllers
 {
@@ -15,6 +17,8 @@ namespace AIMS.Web.Ui.Controllers
         private readonly IDocumentLineFacade _documentLineFacade;
         private readonly ISupplierFacade _supplierFacade;
         private readonly IProductFacade _productFacade;
+        private readonly ApplicationDbContext _db;
+        private readonly ILogger<PurchaseController> _logger;
 
         public PurchaseController(
             IPurchaseOrderFacade purchaseOrderFacade,
@@ -22,7 +26,9 @@ namespace AIMS.Web.Ui.Controllers
             IPurchaseOrderLineFacade purchaseOrderLineFacade,
             IDocumentLineFacade documentLineFacade,
             ISupplierFacade supplierFacade,
-            IProductFacade productFacade)
+            IProductFacade productFacade,
+            ApplicationDbContext db,
+            ILogger<PurchaseController> logger)
         {
             _purchaseOrderFacade = purchaseOrderFacade;
             _documentFacade = documentFacade;
@@ -30,6 +36,8 @@ namespace AIMS.Web.Ui.Controllers
             _documentLineFacade = documentLineFacade;
             _supplierFacade = supplierFacade;
             _productFacade = productFacade;
+            _db = db;
+            _logger = logger;
         }
 
         [HttpGet]
@@ -158,61 +166,76 @@ namespace AIMS.Web.Ui.Controllers
                 return View();
             }
 
-            // Create the shared document header first so SQL Server generates DocumentId.
-            var document = new Document
+            await using var transaction = await _db.Database.BeginTransactionAsync();
+            try
             {
-                DocumentKind = "PurchaseOrder",
-                DocumentNo = null, // Keep null until your document-numbering workflow assigns a PO number.
-                Status = "Draft",
-                CurrentVersionNo = 1,
-                CurrencyCode = "BDT",
-                CreatedByUserId = userId,
-                CreatedUtc = DateTime.UtcNow
-            };
-
-            await _documentFacade.AddDocumentAsync(document);
-
-            var purchaseOrder = new PurchaseOrder
-            {
-                DocumentId = document.DocumentId,
-                SupplierId = supplier.SupplierId,
-                ExpectedDate = expectedDate?.Date,
-                SupplierNameSnapshot = supplier.Name,
-                SupplierAddressSnapshot = supplier.Address,
-                PaymentTermsDaysSnapshot = supplier.PaymentTermsDays
-            };
-
-            await _purchaseOrderFacade.AddPurchaseOrderAsync(purchaseOrder);
-
-            for (var i = 0; i < productIds.Length; i++)
-            {
-                var product = selectedProducts[productIds[i]];
-
-                // DocumentLine owns the identity LineId. PurchaseOrderLine reuses it
-                // because the SQL schema links these two rows by (LineId, DocumentId, ProductId).
-                var documentLine = new DocumentLine
+                // Create the shared document header first so SQL Server generates DocumentId.
+                var document = new Document
+                {
+                    DocumentKind = "PurchaseOrder",
+                    DocumentNo = null, // Keep null until your document-numbering workflow assigns a PO number.
+                    Status = "Draft",
+                    CurrentVersionNo = 1,
+                    CurrencyCode = "BDT",
+                    CreatedByUserId = userId,
+                    CreatedUtc = DateTime.UtcNow
+                };
+    
+                await _documentFacade.AddDocumentAsync(document);
+    
+                var purchaseOrder = new PurchaseOrder
                 {
                     DocumentId = document.DocumentId,
-                    LineNumber = checked((short)(i + 1)),
-                    ProductId = product.ProductId
+                    SupplierId = supplier.SupplierId,
+                    ExpectedDate = expectedDate?.Date,
+                    SupplierNameSnapshot = supplier.Name,
+                    SupplierAddressSnapshot = supplier.Address,
+                    PaymentTermsDaysSnapshot = supplier.PaymentTermsDays
                 };
-
-                await _documentLineFacade.AddDocumentLineAsync(documentLine);
-
-                var purchaseOrderLine = new PurchaseOrderLine
+    
+                await _purchaseOrderFacade.AddPurchaseOrderAsync(purchaseOrder);
+    
+                for (var i = 0; i < productIds.Length; i++)
                 {
-                    LineId = documentLine.LineId,
-                    DocumentId = document.DocumentId,
-                    ProductId = product.ProductId,
-                    ProductNameSnapshot = product.Name,
-                    UnitSnapshot = product.BaseUnit,
-                    OrderedQuantity = quantities[i],
-                    UnitCost = unitCosts[i],
-                    NetReceivedQuantity = 0,
-                    ClosedQuantity = 0
-                };
-
-                await _purchaseOrderLineFacade.AddPurchaseOrderLineAsync(purchaseOrderLine);
+                    var product = selectedProducts[productIds[i]];
+    
+                    // DocumentLine owns the identity LineId. PurchaseOrderLine reuses it
+                    // because the SQL schema links these two rows by (LineId, DocumentId, ProductId).
+                    var documentLine = new DocumentLine
+                    {
+                        DocumentId = document.DocumentId,
+                        LineNumber = checked((short)(i + 1)),
+                        ProductId = product.ProductId
+                    };
+    
+                    await _documentLineFacade.AddDocumentLineAsync(documentLine);
+    
+                    var purchaseOrderLine = new PurchaseOrderLine
+                    {
+                        LineId = documentLine.LineId,
+                        DocumentId = document.DocumentId,
+                        ProductId = product.ProductId,
+                        ProductNameSnapshot = product.Name,
+                        UnitSnapshot = product.BaseUnit,
+                        OrderedQuantity = quantities[i],
+                        UnitCost = unitCosts[i],
+                        NetReceivedQuantity = 0,
+                        ClosedQuantity = 0
+                    };
+    
+                    await _purchaseOrderLineFacade.AddPurchaseOrderLineAsync(purchaseOrderLine);
+                }
+    
+    
+                await transaction.CommitAsync();
+            }
+            catch (Exception exception)
+            {
+                await transaction.RollbackAsync();
+                _logger.LogError(exception, "Failed to save purchase order draft for user {UserId}.", userId);
+                ModelState.AddModelError(string.Empty, "The purchase order could not be saved. No inventory was changed. Please try again.");
+                await LoadPurchaseFormData();
+                return View();
             }
 
             TempData["SuccessMessage"] = "Purchase order saved as Draft.";
