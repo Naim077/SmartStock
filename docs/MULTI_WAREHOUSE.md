@@ -48,7 +48,7 @@ Goods receipt lines, sale batch allocations, stock movements and stock adjustmen
 
 ## Migration
 
-Migration: `20261129201500_AddWarehouseSupport`
+Migration: `20261129143000_AddWarehouseSupport`
 
 The migration:
 1. Creates the `ss.Warehouse` table and the unique warehouse-code index.
