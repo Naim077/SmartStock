@@ -267,9 +267,24 @@ namespace AIMS.Web.Ui.Controllers
             return warehouses.Where(x => assignedIds.Contains(x.WarehouseId)).ToList();
         }
 
+        private async Task<long> GetDefaultWarehouseIdAsync(List<Warehouse> warehouses)
+        {
+            if (Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+            {
+                var primary = (await _warehouseFacade.GetAssignmentsForUserAsync(userId))
+                    .FirstOrDefault(x => x.IsPrimary && warehouses.Any(w => w.WarehouseId == x.WarehouseId));
+                if (primary != null)
+                    return primary.WarehouseId;
+            }
+
+            return warehouses.FirstOrDefault()?.WarehouseId ?? 0;
+        }
+
         private async Task LoadPurchaseFormData()
         {
-            ViewBag.Warehouses = await GetAccessibleWarehousesAsync();
+            var warehouses = await GetAccessibleWarehousesAsync();
+            ViewBag.Warehouses = warehouses;
+            ViewBag.DefaultWarehouseId = await GetDefaultWarehouseIdAsync(warehouses);
             ViewBag.Suppliers = (await _supplierFacade.GetSuppliersAsync())
                 .Where(x => x.IsActive)
                 .OrderBy(x => x.Name)
