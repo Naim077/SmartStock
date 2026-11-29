@@ -31,6 +31,7 @@ Warehouses are deactivated rather than deleted. A location cannot be deactivated
 - `Sale.WarehouseId` identifies the warehouse selected for the sale.
 - Existing purchase and sales drafts are backfilled to Main Warehouse.
 - New purchase and sales drafts require a warehouse the signed-in user is assigned to (Owner can choose any active warehouse).
+- The SQL defaults used to backfill existing rows are dropped before the migration completes. New batches, balances, purchase orders and sales must explicitly provide WarehouseId; the database does not silently send new records to Main Warehouse.
 
 Goods receipt lines, sale batch allocations, stock movements and stock adjustment lines already reference ProductBatch; because ProductBatch now owns WarehouseId, the physical warehouse for those rows is determined by the batch. The application must continue to validate that a receipt, sale or adjustment uses batches from its document's warehouse when posting workflows are completed.
 
