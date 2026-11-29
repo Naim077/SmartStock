@@ -90,7 +90,7 @@ public partial class AddWarehouseSupport : Migration
             CREATE INDEX [IX_WarehouseUserAssignment_UserId_WarehouseId]
                 ON [ss].[WarehouseUserAssignment] ([UserId], [WarehouseId]);
 
-            CREATE UNIQUE INDEX [IX_WarehouseUserAssignment_UserId_Primary]
+            CREATE UNIQUE INDEX [IX_WarehouseUserAssignment_UserId]
                 ON [ss].[WarehouseUserAssignment] ([UserId])
                 WHERE [IsPrimary] = 1;
 
