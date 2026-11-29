@@ -48,6 +48,16 @@ public class AccountController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Register(RegisterViewModel model)
     {
+        // Reject public registration before validation as well as inside the
+        // serializable transaction below. The transaction check closes the race
+        // where two first-user requests arrive at nearly the same time.
+        if (await _userManager.Users.AnyAsync())
+        {
+            TempData["InfoMessage"] =
+                "Public sign-up is closed. Ask a SmartStock Owner to create your account from Users > Create.";
+            return RedirectToAction(nameof(Login));
+        }
+
         if (!ModelState.IsValid)
             return View(model);
 
