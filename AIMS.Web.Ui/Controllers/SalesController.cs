@@ -88,7 +88,7 @@ public class SalesController : Controller
     {
         await LoadSaleFormData();
         var warehouses = (List<Warehouse>)ViewBag.Warehouses;
-        var defaultWarehouseId = warehouses.FirstOrDefault()?.WarehouseId ?? 0;
+        var defaultWarehouseId = await GetDefaultWarehouseIdAsync(warehouses);
         return View(new SaleEntryViewModel { WarehouseId = defaultWarehouseId, Lines = new() { new SaleEntryLineViewModel() } });
     }
 
@@ -345,6 +345,19 @@ public class SalesController : Controller
 
         var assignedIds = (await _warehouseFacade.GetAssignedWarehouseIdsAsync(userId)).ToHashSet();
         return warehouses.Where(x => assignedIds.Contains(x.WarehouseId)).ToList();
+    }
+
+    private async Task<long> GetDefaultWarehouseIdAsync(List<Warehouse> warehouses)
+    {
+        if (Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+        {
+            var primary = (await _warehouseFacade.GetAssignmentsForUserAsync(userId))
+                .FirstOrDefault(x => x.IsPrimary && warehouses.Any(w => w.WarehouseId == x.WarehouseId));
+            if (primary != null)
+                return primary.WarehouseId;
+        }
+
+        return warehouses.FirstOrDefault()?.WarehouseId ?? 0;
     }
 
     private async Task LoadSaleFormData()
