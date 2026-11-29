@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace AIMS.Web.Ui.Controllers
 {
-    [Authorize]
+    [Authorize(Roles = "Owner,Manager")]
     public class SupplierController : Controller
     {
         private readonly ISupplierFacade _supplierFacade;
