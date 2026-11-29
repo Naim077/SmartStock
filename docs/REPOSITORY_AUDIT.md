@@ -105,8 +105,10 @@ The role matrix is documented in [AUTHORIZATION_MATRIX.md](AUTHORIZATION_MATRIX.
 
 - Repository tree, project files, EF context, key entities, controllers, views, and JavaScript were inspected through the repository connection.
 - The branch changes were submitted through GitHub's file API.
-- **No local `dotnet build` or automated test run is claimed.** The .NET CLI is not installed in this environment, and a local Git clone could not be completed because it could not resolve `github.com`; the application was not executed against SQL Server.
-- The role changes are source-level changes and still need build, sign-in, role-matrix, and integration testing in a real checkout.
+- A GitHub Actions .NET 10 Release build completed successfully for PR head `d8e00b92cebed35d15a7d12f872d80495381d386` (workflow run [#27](https://github.com/Naim077/SmartStock/actions/runs/46274564241)).
+- No automated test project exists yet; no unit, integration, authorization or concurrency tests were executed.
+- The migration has not been applied to a SQL Server database in this session. Backfill results, SQL execution and live role/warehouse isolation still require a non-production database verification.
+- The local .NET CLI is unavailable in this environment; the successful build was performed by GitHub Actions, not on the local runtime.
 
 ## Recommended implementation order
 
