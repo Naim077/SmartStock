@@ -27,6 +27,7 @@
     <section class="card">
         <div class="card-header"><h2 class="card-title">Product stock</h2>
             <form method="get" asp-controller="Stock" asp-action="Index" class="page-actions">
+                <input type="hidden" name="warehouseId" value="@ViewBag.SelectedWarehouseId" />
                 <input name="search" value="@ViewBag.Search" placeholder="Search product or SKU" />
                 <select name="stockStatus"><option value="All">All stock</option><option value="Available">Available</option><option value="Out">Out of stock</option></select>
                 <button class="button button-secondary" type="submit">Filter</button>
