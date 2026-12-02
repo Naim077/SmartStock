@@ -187,6 +187,25 @@ namespace AIMS.DataAccess.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "Warehouse",
+                schema: "ss",
+                columns: table => new
+                {
+                    WarehouseId = table.Column<long>(type: "bigint", nullable: false)
+                        .Annotation("SqlServer:Identity", "1, 1"),
+                    Code = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: false),
+                    Name = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
+                    Address = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: true),
+                    IsActive = table.Column<bool>(type: "bit", nullable: false, defaultValue: true),
+                    CreatedUtc = table.Column<DateTime>(type: "datetime2", nullable: false, defaultValueSql: "SYSUTCDATETIME()"),
+                    RowVersion = table.Column<byte[]>(type: "rowversion", rowVersion: true, nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_Warehouse", x => x.WarehouseId);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "AspNetRoleClaims",
                 columns: table => new
                 {
@@ -453,7 +472,7 @@ namespace AIMS.DataAccess.Migrations
                     RequestId = table.Column<long>(type: "bigint", nullable: false)
                         .Annotation("SqlServer:Identity", "1, 1"),
                     ActorUserId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    Operation = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    Operation = table.Column<string>(type: "nvarchar(200)", nullable: false),
                     RequestKey = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     PayloadHash = table.Column<byte[]>(type: "varbinary(max)", nullable: false),
                     RequestStatus = table.Column<string>(type: "nvarchar(max)", nullable: false),
@@ -473,6 +492,33 @@ namespace AIMS.DataAccess.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "WarehouseUserAssignment",
+                schema: "ss",
+                columns: table => new
+                {
+                    WarehouseId = table.Column<long>(type: "bigint", nullable: false),
+                    UserId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    IsPrimary = table.Column<bool>(type: "bit", nullable: false, defaultValue: false),
+                    AssignedUtc = table.Column<DateTime>(type: "datetime2", nullable: false, defaultValueSql: "SYSUTCDATETIME()")
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_WarehouseUserAssignment", x => new { x.WarehouseId, x.UserId });
+                    table.ForeignKey(
+                        name: "FK_WarehouseUserAssignment_UserProfile_UserId",
+                        column: x => x.UserId,
+                        principalSchema: "ss",
+                        principalTable: "UserProfile",
+                        principalColumn: "UserId");
+                    table.ForeignKey(
+                        name: "FK_WarehouseUserAssignment_Warehouse_WarehouseId",
+                        column: x => x.WarehouseId,
+                        principalSchema: "ss",
+                        principalTable: "Warehouse",
+                        principalColumn: "WarehouseId");
+                });
+
+            migrationBuilder.CreateTable(
                 name: "ProductBatch",
                 schema: "ss",
                 columns: table => new
@@ -480,6 +526,7 @@ namespace AIMS.DataAccess.Migrations
                     ProductBatchId = table.Column<long>(type: "bigint", nullable: false)
                         .Annotation("SqlServer:Identity", "1, 1"),
                     ProductId = table.Column<long>(type: "bigint", nullable: false),
+                    WarehouseId = table.Column<long>(type: "bigint", nullable: false),
                     IsUnbatched = table.Column<bool>(type: "bit", nullable: false),
                     BatchNumber = table.Column<string>(type: "nvarchar(max)", nullable: true),
                     NormalizedBatchNumber = table.Column<string>(type: "nvarchar(max)", nullable: true),
@@ -497,6 +544,12 @@ namespace AIMS.DataAccess.Migrations
                         principalSchema: "ss",
                         principalTable: "Product",
                         principalColumn: "ProductId");
+                    table.ForeignKey(
+                        name: "FK_ProductBatch_Warehouse_WarehouseId",
+                        column: x => x.WarehouseId,
+                        principalSchema: "ss",
+                        principalTable: "Warehouse",
+                        principalColumn: "WarehouseId");
                 });
 
             migrationBuilder.CreateTable(
@@ -651,6 +704,7 @@ namespace AIMS.DataAccess.Migrations
                 {
                     DocumentId = table.Column<long>(type: "bigint", nullable: false),
                     SupplierId = table.Column<long>(type: "bigint", nullable: false),
+                    WarehouseId = table.Column<long>(type: "bigint", nullable: false),
                     ExpectedDate = table.Column<DateTime>(type: "datetime2", nullable: true),
                     SupplierNameSnapshot = table.Column<string>(type: "nvarchar(max)", nullable: false),
                     SupplierAddressSnapshot = table.Column<string>(type: "nvarchar(max)", nullable: true),
@@ -682,6 +736,12 @@ namespace AIMS.DataAccess.Migrations
                         principalSchema: "ss",
                         principalTable: "UserProfile",
                         principalColumn: "UserId");
+                    table.ForeignKey(
+                        name: "FK_PurchaseOrder_Warehouse_WarehouseId",
+                        column: x => x.WarehouseId,
+                        principalSchema: "ss",
+                        principalTable: "Warehouse",
+                        principalColumn: "WarehouseId");
                 });
 
             migrationBuilder.CreateTable(
@@ -691,6 +751,7 @@ namespace AIMS.DataAccess.Migrations
                 {
                     DocumentId = table.Column<long>(type: "bigint", nullable: false),
                     CustomerId = table.Column<long>(type: "bigint", nullable: false),
+                    WarehouseId = table.Column<long>(type: "bigint", nullable: false),
                     CustomerNameSnapshot = table.Column<string>(type: "nvarchar(max)", nullable: false),
                     InvoiceDiscountAmount = table.Column<decimal>(type: "decimal(18,2)", nullable: false),
                     TotalAmount = table.Column<decimal>(type: "decimal(18,2)", nullable: false)
@@ -710,6 +771,12 @@ namespace AIMS.DataAccess.Migrations
                         principalSchema: "ss",
                         principalTable: "Document",
                         principalColumn: "DocumentId");
+                    table.ForeignKey(
+                        name: "FK_Sale_Warehouse_WarehouseId",
+                        column: x => x.WarehouseId,
+                        principalSchema: "ss",
+                        principalTable: "Warehouse",
+                        principalColumn: "WarehouseId");
                 });
 
             migrationBuilder.CreateTable(
@@ -720,7 +787,9 @@ namespace AIMS.DataAccess.Migrations
                     DocumentId = table.Column<long>(type: "bigint", nullable: false),
                     ChangeKind = table.Column<string>(type: "nvarchar(max)", nullable: false),
                     Reason = table.Column<string>(type: "nvarchar(max)", nullable: false),
-                    EvidenceReference = table.Column<string>(type: "nvarchar(max)", nullable: true)
+                    EvidenceReference = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    WarehouseId = table.Column<long>(type: "bigint", nullable: true),
+                    DestinationWarehouseId = table.Column<long>(type: "bigint", nullable: true)
                 },
                 constraints: table =>
                 {
@@ -731,6 +800,18 @@ namespace AIMS.DataAccess.Migrations
                         principalSchema: "ss",
                         principalTable: "Document",
                         principalColumn: "DocumentId");
+                    table.ForeignKey(
+                        name: "FK_StockChange_Warehouse_DestinationWarehouseId",
+                        column: x => x.DestinationWarehouseId,
+                        principalSchema: "ss",
+                        principalTable: "Warehouse",
+                        principalColumn: "WarehouseId");
+                    table.ForeignKey(
+                        name: "FK_StockChange_Warehouse_WarehouseId",
+                        column: x => x.WarehouseId,
+                        principalSchema: "ss",
+                        principalTable: "Warehouse",
+                        principalColumn: "WarehouseId");
                 });
 
             migrationBuilder.CreateTable(
@@ -1133,6 +1214,7 @@ namespace AIMS.DataAccess.Migrations
                     DocumentId = table.Column<long>(type: "bigint", nullable: false),
                     ProductId = table.Column<long>(type: "bigint", nullable: false),
                     ProductBatchId = table.Column<long>(type: "bigint", nullable: false),
+                    DestinationProductBatchId = table.Column<long>(type: "bigint", nullable: true),
                     Bucket = table.Column<string>(type: "nvarchar(max)", nullable: false),
                     ToBucket = table.Column<string>(type: "nvarchar(max)", nullable: true),
                     QuantityDelta = table.Column<decimal>(type: "decimal(18,2)", nullable: false),
@@ -1152,6 +1234,12 @@ namespace AIMS.DataAccess.Migrations
                         principalSchema: "ss",
                         principalTable: "DocumentLine",
                         principalColumns: new[] { "LineId", "DocumentId", "ProductId" });
+                    table.ForeignKey(
+                        name: "FK_StockChangeLine_ProductBatch_DestinationProductBatchId_ProductId",
+                        columns: x => new { x.DestinationProductBatchId, x.ProductId },
+                        principalSchema: "ss",
+                        principalTable: "ProductBatch",
+                        principalColumns: new[] { "ProductBatchId", "ProductId" });
                     table.ForeignKey(
                         name: "FK_StockChangeLine_ProductBatch_ProductBatchId_ProductId",
                         columns: x => new { x.ProductBatchId, x.ProductId },
@@ -1474,6 +1562,7 @@ namespace AIMS.DataAccess.Migrations
                 schema: "ss",
                 columns: table => new
                 {
+                    WarehouseId = table.Column<long>(type: "bigint", nullable: false),
                     ProductId = table.Column<long>(type: "bigint", nullable: false),
                     Quantity = table.Column<decimal>(type: "decimal(18,2)", nullable: false),
                     InventoryValue = table.Column<decimal>(type: "decimal(18,2)", nullable: false),
@@ -1483,7 +1572,7 @@ namespace AIMS.DataAccess.Migrations
                 },
                 constraints: table =>
                 {
-                    table.PrimaryKey("PK_ProductStockBalance", x => x.ProductId);
+                    table.PrimaryKey("PK_ProductStockBalance", x => new { x.WarehouseId, x.ProductId });
                     table.ForeignKey(
                         name: "FK_ProductStockBalance_Posting_LastPostingId",
                         column: x => x.LastPostingId,
@@ -1496,6 +1585,12 @@ namespace AIMS.DataAccess.Migrations
                         principalSchema: "ss",
                         principalTable: "Product",
                         principalColumn: "ProductId");
+                    table.ForeignKey(
+                        name: "FK_ProductStockBalance_Warehouse_WarehouseId",
+                        column: x => x.WarehouseId,
+                        principalSchema: "ss",
+                        principalTable: "Warehouse",
+                        principalColumn: "WarehouseId");
                 });
 
             migrationBuilder.CreateTable(
@@ -1879,12 +1974,6 @@ namespace AIMS.DataAccess.Migrations
                     table.ForeignKey(
                         name: "FK_SuggestionConversion_UserProfile_ReleasedByUserId",
                         column: x => x.ReleasedByUserId,
-                        principalSchema: "ss",
-                        principalTable: "UserProfile",
-                        principalColumn: "UserId");
-                    table.ForeignKey(
-                        name: "FK_SuggestionConversion_UserProfile_ReviewedByUserId",
-                        column: x => x.ReviewedByUserId,
                         principalSchema: "ss",
                         principalTable: "UserProfile",
                         principalColumn: "UserId");
@@ -2278,10 +2367,11 @@ namespace AIMS.DataAccess.Migrations
                 columns: new[] { "PostingId", "DocumentId" });
 
             migrationBuilder.CreateIndex(
-                name: "IX_IdempotencyRequest_ActorUserId",
+                name: "IX_IdempotencyRequest_ActorUserId_Operation_RequestKey",
                 schema: "ss",
                 table: "IdempotencyRequest",
-                column: "ActorUserId");
+                columns: new[] { "ActorUserId", "Operation", "RequestKey" },
+                unique: true);
 
             migrationBuilder.CreateIndex(
                 name: "IX_ImportBatch_ConfirmedByUserId",
@@ -2395,7 +2485,8 @@ namespace AIMS.DataAccess.Migrations
                 name: "IX_Posting_DocumentId_VersionNo",
                 schema: "ss",
                 table: "Posting",
-                columns: new[] { "DocumentId", "VersionNo" });
+                columns: new[] { "DocumentId", "VersionNo" },
+                unique: true);
 
             migrationBuilder.CreateIndex(
                 name: "IX_Posting_RequestId",
@@ -2422,10 +2513,22 @@ namespace AIMS.DataAccess.Migrations
                 column: "ProductId");
 
             migrationBuilder.CreateIndex(
+                name: "IX_ProductBatch_WarehouseId",
+                schema: "ss",
+                table: "ProductBatch",
+                column: "WarehouseId");
+
+            migrationBuilder.CreateIndex(
                 name: "IX_ProductStockBalance_LastPostingId",
                 schema: "ss",
                 table: "ProductStockBalance",
                 column: "LastPostingId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ProductStockBalance_ProductId",
+                schema: "ss",
+                table: "ProductStockBalance",
+                column: "ProductId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_PurchaseOrder_ClosedOrCancelledByUserId",
@@ -2438,6 +2541,12 @@ namespace AIMS.DataAccess.Migrations
                 schema: "ss",
                 table: "PurchaseOrder",
                 column: "SupplierId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_PurchaseOrder_WarehouseId",
+                schema: "ss",
+                table: "PurchaseOrder",
+                column: "WarehouseId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_PurchaseOrderLine_DocumentId",
@@ -2474,6 +2583,12 @@ namespace AIMS.DataAccess.Migrations
                 schema: "ss",
                 table: "Sale",
                 column: "CustomerId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Sale_WarehouseId",
+                schema: "ss",
+                table: "Sale",
+                column: "WarehouseId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_SaleBatchAllocation_ProductBatchId_ProductId",
@@ -2536,6 +2651,24 @@ namespace AIMS.DataAccess.Migrations
                 columns: new[] { "ProductBatchId", "ProductId" });
 
             migrationBuilder.CreateIndex(
+                name: "IX_StockChange_DestinationWarehouseId",
+                schema: "ss",
+                table: "StockChange",
+                column: "DestinationWarehouseId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_StockChange_WarehouseId",
+                schema: "ss",
+                table: "StockChange",
+                column: "WarehouseId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_StockChangeLine_DestinationProductBatchId_ProductId",
+                schema: "ss",
+                table: "StockChangeLine",
+                columns: new[] { "DestinationProductBatchId", "ProductId" });
+
+            migrationBuilder.CreateIndex(
                 name: "IX_StockChangeLine_DocumentId",
                 schema: "ss",
                 table: "StockChangeLine",
@@ -2596,16 +2729,31 @@ namespace AIMS.DataAccess.Migrations
                 column: "RequestId");
 
             migrationBuilder.CreateIndex(
-                name: "IX_SuggestionConversion_ReviewedByUserId",
-                schema: "ss",
-                table: "SuggestionConversion",
-                column: "ReviewedByUserId");
-
-            migrationBuilder.CreateIndex(
                 name: "IX_SuggestionConversion_SuggestionId_OpportunityKey",
                 schema: "ss",
                 table: "SuggestionConversion",
                 columns: new[] { "SuggestionId", "OpportunityKey" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Warehouse_Code",
+                schema: "ss",
+                table: "Warehouse",
+                column: "Code",
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_WarehouseUserAssignment_UserId",
+                schema: "ss",
+                table: "WarehouseUserAssignment",
+                column: "UserId",
+                unique: true,
+                filter: "[IsPrimary] = 1");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_WarehouseUserAssignment_UserId_WarehouseId",
+                schema: "ss",
+                table: "WarehouseUserAssignment",
+                columns: new[] { "UserId", "WarehouseId" });
         }
 
         /// <inheritdoc />
@@ -2723,6 +2871,10 @@ namespace AIMS.DataAccess.Migrations
                 schema: "dbo");
 
             migrationBuilder.DropTable(
+                name: "WarehouseUserAssignment",
+                schema: "ss");
+
+            migrationBuilder.DropTable(
                 name: "AccountEntry",
                 schema: "ss");
 
@@ -2811,6 +2963,10 @@ namespace AIMS.DataAccess.Migrations
 
             migrationBuilder.DropTable(
                 name: "Customer",
+                schema: "ss");
+
+            migrationBuilder.DropTable(
+                name: "Warehouse",
                 schema: "ss");
 
             migrationBuilder.DropTable(
