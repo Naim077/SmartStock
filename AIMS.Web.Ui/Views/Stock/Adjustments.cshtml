@@ -7,6 +7,7 @@
     var documents = (Dictionary<long, Document>)ViewBag.Documents;
     var counts = (Dictionary<long, int>)ViewBag.LineCounts;
     var warehouses = (Dictionary<long, string>)ViewBag.WarehouseByDocument;
+    var lineSummaries = ViewBag.LineSummaries as Dictionary<long, string> ?? new Dictionary<long, string>();
 }
 <main class="main-content" id="main-content">
     <section class="page-heading">
@@ -42,6 +43,7 @@
                     new { label = "Reason", value = change.Reason },
                     new { label = "Evidence reference", value = change.EvidenceReference ?? "—" },
                     new { label = "Lines", value = counts.GetValueOrDefault(change.DocumentId).ToString() },
+                    new { label = "Line details", value = lineSummaries.GetValueOrDefault(change.DocumentId, "—") },
                     new { label = "Status", value = doc.Status },
                     new { label = "Created", value = doc.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt") }
                 });
