@@ -1,3 +1,4 @@
+@using System.Text.Json
 @using AIMS.Entities
 @model List<StockChange>
 @{
@@ -33,11 +34,25 @@
             @foreach (var change in Model)
             {
                 var doc = documents[change.DocumentId];
+                var qvPayload = JsonSerializer.Serialize(new[]
+                {
+                    new { label = "Document", value = $"ADJ-{change.DocumentId}" },
+                    new { label = "Warehouse", value = warehouses.GetValueOrDefault(change.DocumentId, "—") },
+                    new { label = "Adjustment type", value = change.ChangeKind },
+                    new { label = "Reason", value = change.Reason },
+                    new { label = "Evidence reference", value = change.EvidenceReference ?? "—" },
+                    new { label = "Lines", value = counts.GetValueOrDefault(change.DocumentId).ToString() },
+                    new { label = "Status", value = doc.Status },
+                    new { label = "Created", value = doc.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt") }
+                });
                 <tr>
                     <td>ADJ-@change.DocumentId</td><td>@(warehouses.TryGetValue(change.DocumentId, out var warehouse) ? warehouse : "—")</td><td>@change.ChangeKind</td><td>@change.Reason</td>
                     <td>@(counts.TryGetValue(change.DocumentId, out var count) ? count : 0)</td><td>@doc.Status</td>
                     <td>@doc.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
                     <td>
+                        <button type="button" class="icon-button" title="View stock adjustment" aria-label="View adjustment ADJ-@change.DocumentId" data-quick-view data-qv-title="Adjustment ADJ-@change.DocumentId" data-qv-items="@qvPayload">
+                            <svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg>
+                        </button>
                         @if (doc.Status.Equals("Draft", StringComparison.OrdinalIgnoreCase))
                         {
                             <a asp-controller="Stock" asp-action="EditAdjustment" asp-route-id="@change.DocumentId" class="button button-secondary">Edit</a>
