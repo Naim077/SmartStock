@@ -1,3 +1,27 @@
 @model AIMS.Web.Ui.Models.ProductFormViewModel
-@{ViewData["Title"]="Create product";Layout="_PrivateLayout";ViewBag.FormAction="Create";}
+@{
+    ViewData["Title"] = "Create product";
+    Layout = "_PrivateLayout";
+    ViewBag.FormAction = "Create";
+}
 <partial name="_ProductForm" model="Model" />
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+    <script>
+        $(function () {
+            const $scale = $('#quantity-scale');
+            const $increment = $('#quantity-increment');
+
+            function syncIncrement() {
+                const fractional = Number($scale.val()) > 0;
+                $increment.prop('disabled', !fractional).prop('required', fractional);
+                if (!fractional) {
+                    $increment.val('');
+                }
+            }
+
+            $scale.on('change', syncIncrement);
+            syncIncrement();
+        });
+    </script>
+}

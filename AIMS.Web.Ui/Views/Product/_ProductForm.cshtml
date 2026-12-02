@@ -1,22 +1,122 @@
 @model AIMS.Web.Ui.Models.ProductFormViewModel
 @using AIMS.Entities
-@{var cats=ViewBag.Categories as List<Category>??new();var suppliers=ViewBag.Suppliers as List<Supplier>??new();var actionName=ViewBag.FormAction as string??"Create";}
-<main class="main-content" id="main-content"><section class="page-heading"><div><span class="eyebrow">INVENTORY / CATALOG</span><h1>@ViewData["Title"]</h1><p class="page-description">Product information used by purchase, sale and replenishment workflows.</p></div><a asp-action="Index" class="button button-secondary">Back</a></section>
-<form asp-action="@actionName" asp-route-id="@Model.ProductId" method="post" class="card" style="padding:24px">@Html.AntiForgeryToken()<input asp-for="ProductId" type="hidden" /><div asp-validation-summary="ModelOnly" class="text-danger"></div>
-<div class="form-grid">
-<label>Product name<input asp-for="Name" class="form-control" maxlength="120" required /><span asp-validation-for="Name" class="text-danger"></span></label>
-<label>SKU<input asp-for="Sku" class="form-control" maxlength="40" required /><span asp-validation-for="Sku" class="text-danger"></span></label>
-<label>Barcode<input asp-for="Barcode" class="form-control" maxlength="64" /></label>
-<label>Category<select asp-for="CategoryId" class="form-control" required><option value="">Select category</option>@foreach(var c in cats){<option value="@c.CategoryId">@c.Name</option>}</select><span asp-validation-for="CategoryId" class="text-danger"></span></label>
-<label>Preferred supplier<select asp-for="PreferredSupplierId" class="form-control"><option value="">None</option>@foreach(var s in suppliers){<option value="@s.SupplierId">@s.Name</option>}</select></label>
-<label>Base unit<input asp-for="BaseUnit" class="form-control" maxlength="30" required /></label>
-<label>Selling price<input asp-for="SellingUnitPrice" class="form-control" type="number" min="0" step="0.01" required /></label>
-<label>Default purchase cost<input asp-for="DefaultPurchaseUnitCost" class="form-control" type="number" min="0" step="0.01" required /></label>
-<label>Manual reorder point<input asp-for="ManualReorderPoint" class="form-control" type="number" min="0" step="0.01" required /></label>
-<label>Quantity precision<select asp-for="QuantityScale" class="form-control"><option value="0">Whole units</option><option value="1">1 decimal</option><option value="2">2 decimals</option></select></label>
-<label>Quantity increment<input asp-for="QuantityIncrement" class="form-control" type="number" min="0.0001" step="0.0001" /><small>Required for fractional quantities.</small><span asp-validation-for="QuantityIncrement" class="text-danger"></span></label>
-<label>Pack quantity<input asp-for="PackQuantity" class="form-control" type="number" min="0.01" step="0.01" required /></label>
-<label>Minimum order quantity<input asp-for="MinimumOrderQuantity" class="form-control" type="number" min="0.01" step="0.01" required /></label>
-<label class="d-flex gap-2 align-items-center"><input asp-for="ExpiryTracked" /> Track expiry by batch</label>
-</div><div class="page-actions" style="margin-top:24px"><a asp-action="Index" class="button button-secondary">Cancel</a><button type="submit" class="button button-primary">@(actionName=="Edit"?"Save changes":"Create product")</button></div>
-</form></main><partial name="_ValidationScriptsPartial" />
+@{
+    var cats = ViewBag.Categories as List<Category> ?? new List<Category>();
+    var suppliers = ViewBag.Suppliers as List<Supplier> ?? new List<Supplier>();
+    var actionName = ViewBag.FormAction as string ?? "Create";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div>
+            <span class="eyebrow">INVENTORY / CATALOG</span>
+            <h1>@ViewData["Title"]</h1>
+            <p class="page-description">Product information used by purchase, sale and replenishment workflows.</p>
+        </div>
+        <a asp-action="Index" class="button button-secondary">
+            <svg class="icon" aria-hidden="true"><use href="#i-arrow-left"></use></svg>
+            Back
+        </a>
+    </section>
+
+    <form asp-action="@actionName" asp-route-id="@Model.ProductId" method="post" class="card" style="padding:24px" id="product-form">
+        @Html.AntiForgeryToken()
+        <input asp-for="ProductId" type="hidden" />
+        <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+
+        <div class="form-grid">
+            <label>
+                Product name
+                <input asp-for="Name" class="form-control" maxlength="120" required />
+                <span asp-validation-for="Name" class="text-danger"></span>
+            </label>
+            <label>
+                SKU
+                <input asp-for="Sku" class="form-control" maxlength="40" required />
+                <span asp-validation-for="Sku" class="text-danger"></span>
+            </label>
+            <label>
+                Barcode
+                <input asp-for="Barcode" class="form-control" maxlength="64" />
+                <span asp-validation-for="Barcode" class="text-danger"></span>
+            </label>
+            <label>
+                Category
+                <select asp-for="CategoryId" class="form-control" required>
+                    <option value="">Select category</option>
+                    @foreach (var category in cats)
+                    {
+                        <option value="@category.CategoryId">@category.Name</option>
+                    }
+                </select>
+                <span asp-validation-for="CategoryId" class="text-danger"></span>
+            </label>
+            <label>
+                Preferred supplier
+                <select asp-for="PreferredSupplierId" class="form-control">
+                    <option value="">None</option>
+                    @foreach (var supplier in suppliers)
+                    {
+                        <option value="@supplier.SupplierId">@supplier.Name</option>
+                    }
+                </select>
+                <span asp-validation-for="PreferredSupplierId" class="text-danger"></span>
+            </label>
+            <label>
+                Base unit
+                <input asp-for="BaseUnit" class="form-control" maxlength="30" required />
+                <span asp-validation-for="BaseUnit" class="text-danger"></span>
+            </label>
+            <label>
+                Selling price
+                <input asp-for="SellingUnitPrice" class="form-control" type="number" min="0" step="0.01" required />
+                <span asp-validation-for="SellingUnitPrice" class="text-danger"></span>
+            </label>
+            <label>
+                Default purchase cost
+                <input asp-for="DefaultPurchaseUnitCost" class="form-control" type="number" min="0" step="0.01" required />
+                <span asp-validation-for="DefaultPurchaseUnitCost" class="text-danger"></span>
+            </label>
+            <label>
+                Manual reorder point
+                <input asp-for="ManualReorderPoint" class="form-control" type="number" min="0" step="0.01" required />
+                <span asp-validation-for="ManualReorderPoint" class="text-danger"></span>
+            </label>
+            <label>
+                Quantity precision
+                <select asp-for="QuantityScale" class="form-control" id="quantity-scale">
+                    <option value="0">Whole units</option>
+                    <option value="1">1 decimal</option>
+                    <option value="2">2 decimals</option>
+                </select>
+                <span asp-validation-for="QuantityScale" class="text-danger"></span>
+            </label>
+            <label id="quantity-increment-field">
+                Quantity increment
+                <input asp-for="QuantityIncrement" class="form-control" id="quantity-increment" type="number" min="0.0001" step="0.0001" />
+                <small>Required for fractional quantities.</small>
+                <span asp-validation-for="QuantityIncrement" class="text-danger"></span>
+            </label>
+            <label>
+                Pack quantity
+                <input asp-for="PackQuantity" class="form-control" type="number" min="0.01" step="0.01" required />
+                <span asp-validation-for="PackQuantity" class="text-danger"></span>
+            </label>
+            <label>
+                Minimum order quantity
+                <input asp-for="MinimumOrderQuantity" class="form-control" type="number" min="0.01" step="0.01" required />
+                <span asp-validation-for="MinimumOrderQuantity" class="text-danger"></span>
+            </label>
+            <label class="form-grid-full">
+                <input asp-for="ExpiryTracked" />
+                <span>Track expiry by batch</span>
+            </label>
+        </div>
+
+        <div class="page-actions" style="margin-top:24px">
+            <a asp-action="Index" class="button button-secondary">Cancel</a>
+            <button type="submit" class="button button-primary">
+                @(actionName == "Edit" ? "Save changes" : "Create product")
+            </button>
+        </div>
+    </form>
+</main>

@@ -1,22 +1,21 @@
-﻿@using AIMS.Entities
+﻿@using System.Text.Json
+@using AIMS.Entities
 @model List<PurchaseOrder>
 @{
     ViewData["Title"] = "Purchases";
     Layout = "_PrivateLayout";
 
-    var documents = ViewBag.Documents as Dictionary<long, Document>
-        ?? new Dictionary<long, Document>();
-    var purchaseLines = ViewBag.PurchaseLines as Dictionary<long, List<PurchaseOrderLine>>
-        ?? new Dictionary<long, List<PurchaseOrderLine>>();
+    var documents = ViewBag.Documents as Dictionary<long, Document> ?? new Dictionary<long, Document>();
+    var purchaseLines = ViewBag.PurchaseLines as Dictionary<long, List<PurchaseOrderLine>> ?? new Dictionary<long, List<PurchaseOrderLine>>();
     var warehouseNames = ViewBag.WarehouseNames as Dictionary<long, string> ?? new Dictionary<long, string>();
 
-    string search = ViewBag.Search as string ?? "";
-    string selectedStatus = ViewBag.SelectedStatus as string ?? "All";
+    var search = ViewBag.Search as string ?? "";
+    var selectedStatus = ViewBag.SelectedStatus as string ?? "All";
 }
 
 <link rel="stylesheet" href="~/css/Purchase/Purchase.css" asp-append-version="true" />
 
-<div class="purchase-page">
+<div class="purchase-page" id="main-content">
     <div class="purchase-heading">
         <div>
             <div class="purchase-eyebrow">INVENTORY MANAGEMENT</div>
@@ -24,39 +23,51 @@
             <p>Manage purchase orders, track deliveries and monitor supplier spending.</p>
         </div>
         <div class="purchase-heading-actions">
+            <a class="purchase-btn purchase-btn-light" asp-controller="InventoryWorkflow" asp-action="PurchaseOrders">
+                <svg class="icon" aria-hidden="true"><use href="#i-sliders"></use></svg> Approve &amp; receive
+            </a>
             <a class="purchase-btn purchase-btn-light" asp-controller="SmartReorder" asp-action="Index">
-                <i class="bi bi-stars"></i> Smart reorder
+                <svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg> Smart reorder
             </a>
             <a class="purchase-btn purchase-btn-primary" asp-controller="Purchase" asp-action="Create">
-                <i class="bi bi-plus-lg"></i> New purchase order
+                <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg> New purchase order
             </a>
         </div>
     </div>
 
+    @if (TempData["SuccessMessage"] != null)
+    {
+        <div class="notice notice-success">@TempData["SuccessMessage"]</div>
+    }
+    @if (TempData["ErrorMessage"] != null)
+    {
+        <div class="notice notice-warning">@TempData["ErrorMessage"]</div>
+    }
+
     <section class="purchase-stats">
         <article class="purchase-stat">
-            <div class="purchase-stat-top"><span>Total purchase orders</span><i class="bi bi-receipt"></i></div>
-            <strong>@ViewBag.TotalOrders</strong>
+            <div class="purchase-stat-top"><span>Total purchase orders</span><svg class="icon" aria-hidden="true"><use href="#i-receipt"></use></svg></div>
+            <strong class="tnum">@ViewBag.TotalOrders</strong>
             <small>All recorded orders</small>
         </article>
         <article class="purchase-stat">
-            <div class="purchase-stat-top"><span>Draft orders</span><i class="bi bi-file-earmark-text"></i></div>
-            <strong>@ViewBag.DraftOrders</strong>
+            <div class="purchase-stat-top"><span>Draft orders</span><svg class="icon" aria-hidden="true"><use href="#i-edit"></use></svg></div>
+            <strong class="tnum">@ViewBag.DraftOrders</strong>
             <small>Not yet approved</small>
         </article>
         <article class="purchase-stat">
-            <div class="purchase-stat-top"><span>Approved</span><i class="bi bi-check2-circle"></i></div>
-            <strong>@ViewBag.ApprovedOrders</strong>
+            <div class="purchase-stat-top"><span>Approved</span><svg class="icon" aria-hidden="true"><use href="#i-check-circle"></use></svg></div>
+            <strong class="tnum">@ViewBag.ApprovedOrders</strong>
             <small>Awaiting delivery</small>
         </article>
         <article class="purchase-stat">
-            <div class="purchase-stat-top"><span>Partially received</span><i class="bi bi-truck"></i></div>
-            <strong>@ViewBag.PartiallyReceivedOrders</strong>
+            <div class="purchase-stat-top"><span>Partially received</span><svg class="icon" aria-hidden="true"><use href="#i-truck"></use></svg></div>
+            <strong class="tnum">@ViewBag.PartiallyReceivedOrders</strong>
             <small>Goods received in parts</small>
         </article>
         <article class="purchase-stat">
-            <div class="purchase-stat-top"><span>Received orders</span><i class="bi bi-box-seam"></i></div>
-            <strong>@ViewBag.ReceivedOrders</strong>
+            <div class="purchase-stat-top"><span>Received orders</span><svg class="icon" aria-hidden="true"><use href="#i-box"></use></svg></div>
+            <strong class="tnum">@ViewBag.ReceivedOrders</strong>
             <small>Fully received</small>
         </article>
     </section>
@@ -69,7 +80,7 @@
             </div>
             <form asp-controller="Purchase" asp-action="Index" method="get" class="purchase-filters">
                 <div class="purchase-search">
-                    <i class="bi bi-search"></i>
+                    <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
                     <input type="search" name="search" value="@search" placeholder="Search PO or supplier..." />
                 </div>
                 <select name="status" aria-label="Filter by status">
@@ -104,7 +115,7 @@
                         <tr>
                             <td colspan="8">
                                 <div class="purchase-empty">
-                                    <i class="bi bi-inbox"></i>
+                                    <svg class="icon" aria-hidden="true"><use href="#i-receipt"></use></svg>
                                     <strong>No purchase orders found</strong>
                                     <span>Try changing your search or status filter.</span>
                                 </div>
@@ -116,13 +127,26 @@
                         @foreach (var po in Model)
                         {
                             var document = documents[po.DocumentId];
-                            var statusText = document.Status == "PartiallyReceived"
-                                ? "Partially Received" : document.Status;
+                            var statusText = document.Status == "PartiallyReceived" ? "Partially Received" : document.Status;
                             var statusClass = statusText.ToLowerInvariant().Replace(" ", "-");
-                            var itemCount = purchaseLines.TryGetValue(po.DocumentId, out var poLines)
-                                ? poLines.Count : 0;
+                            var poLines = purchaseLines.TryGetValue(po.DocumentId, out var list) ? list : new List<PurchaseOrderLine>();
+                            var whName = warehouseNames.TryGetValue(po.WarehouseId, out var warehouseName) ? warehouseName : "—";
+                            var poNumber = document.DocumentNo ?? $"PO-{po.DocumentId}";
+                            var estimatedTotal = poLines.Sum(l => l.OrderedQuantity * l.UnitCost);
+                            var qvPayload = JsonSerializer.Serialize(new[]
+                            {
+                                new { label = "PO Number", value = poNumber },
+                                new { label = "Supplier", value = po.SupplierNameSnapshot },
+                                new { label = "Warehouse", value = whName },
+                                new { label = "Status", value = statusText },
+                                new { label = "Order date", value = document.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy") },
+                                new { label = "Expected date", value = po.ExpectedDate?.ToString("dd MMM yyyy") ?? "—" },
+                                new { label = "Line items", value = poLines.Count.ToString() },
+                                new { label = "Estimated total", value = $"{document.CurrencyCode} {estimatedTotal:N2}" }
+                            });
+
                             <tr>
-                                <td><span class="purchase-po-number">@(document.DocumentNo ?? $"PO-{po.DocumentId}")</span></td>
+                                <td><span class="purchase-po-number">@poNumber</span></td>
                                 <td>
                                     <span class="purchase-supplier">@po.SupplierNameSnapshot</span>
                                     @if (!string.IsNullOrWhiteSpace(po.SupplierAddressSnapshot))
@@ -130,26 +154,42 @@
                                         <small class="purchase-subtext">@po.SupplierAddressSnapshot</small>
                                     }
                                 </td>
-                                <td>@(warehouseNames.TryGetValue(po.WarehouseId, out var warehouseName) ? warehouseName : "—")</td>
-                                <td>@document.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
-                                <td>@(po.ExpectedDate?.ToString("dd MMM yyyy") ?? "—")</td>
-                                <td>@itemCount</td>
+                                <td>@whName</td>
+                                <td class="tnum">@document.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
+                                <td class="tnum">@(po.ExpectedDate?.ToString("dd MMM yyyy") ?? "—")</td>
+                                <td class="tnum">@poLines.Count</td>
                                 <td><span class="purchase-status @statusClass">@statusText</span></td>
                                 <td>
-                                    @if (document.Status.Equals("Draft", StringComparison.OrdinalIgnoreCase))
-                                    {
-                                        <div class="page-actions">
-                                            <a asp-controller="Purchase" asp-action="Edit" asp-route-id="@po.DocumentId" class="button button-secondary">Edit</a>
+                                    <div class="page-actions">
+                                        <button type="button"
+                                                class="icon-button"
+                                                title="View purchase order"
+                                                aria-label="View @poNumber"
+                                                data-quick-view
+                                                data-qv-title="@poNumber"
+                                                data-qv-items="@qvPayload">
+                                            <svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg>
+                                        </button>
+                                        @if (document.Status.Equals("Draft", StringComparison.OrdinalIgnoreCase))
+                                        {
+                                            <a asp-controller="Purchase" asp-action="Edit" asp-route-id="@po.DocumentId" class="button button-secondary button-sm">Edit</a>
                                             <form asp-controller="Purchase" asp-action="Delete" asp-route-id="@po.DocumentId" method="post">
                                                 @Html.AntiForgeryToken()
-                                                <button type="submit" class="button button-secondary" onclick="return confirm('Delete this draft purchase order?')">Delete</button>
+                                                <button type="submit"
+                                                        class="button button-secondary button-sm"
+                                                        data-confirm="Delete draft purchase order @poNumber?"
+                                                        data-confirm-title="Delete draft purchase order"
+                                                        data-confirm-action="Delete"
+                                                        data-confirm-danger="true">
+                                                    Delete
+                                                </button>
                                             </form>
-                                        </div>
-                                    }
-                                    else
-                                    {
-                                        <a asp-controller="InventoryWorkflow" asp-action="PurchaseOrders" class="button button-secondary">Workflow</a>
-                                    }
+                                        }
+                                        else
+                                        {
+                                            <a asp-controller="InventoryWorkflow" asp-action="PurchaseOrders" class="button button-secondary button-sm">Workflow</a>
+                                        }
+                                    </div>
                                 </td>
                             </tr>
                         }
@@ -164,7 +204,7 @@
     </section>
 
     <div class="purchase-workflow-note">
-        <i class="bi bi-info-circle"></i>
+        <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
         Stock increases only when an authorized user posts a Goods Received Note (GRN), not when a purchase order is created or approved.
     </div>
 </div>

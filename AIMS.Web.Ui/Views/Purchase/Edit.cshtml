@@ -1,15 +1,241 @@
-@model AIMS.Web.Ui.Models.PurchaseOrderEntryViewModel
+@using System.Text.Json
 @using AIMS.Entities
-@{ViewData["Title"]="Edit draft purchase";Layout="_PrivateLayout";var suppliers=ViewBag.Suppliers as List<Supplier>??new();var products=ViewBag.Products as List<Product>??new();var warehouses=ViewBag.Warehouses as List<Warehouse>??new();}
-<main class="main-content" id="main-content"><section class="page-heading"><div><span class="eyebrow">PURCHASE MANAGEMENT</span><h1>Edit draft purchase order</h1><p class="page-description">Only draft orders are editable. Inventory changes only when a receipt is posted.</p></div><a asp-action="Index" class="button button-secondary">Back</a></section>
-<form asp-action="Edit" asp-route-id="@Model.DocumentId" method="post" class="card" style="padding:24px">@Html.AntiForgeryToken()<input asp-for="DocumentId" type="hidden" /><div asp-validation-summary="ModelOnly" class="text-danger"></div>
-<div class="form-grid"><label>Warehouse<select asp-for="WarehouseId" class="form-control" required><option value="">Choose warehouse</option>@foreach(var w in warehouses){<option value="@w.WarehouseId">@w.Name (@w.Code)</option>}</select></label>
-<label>Supplier<select asp-for="SupplierId" class="form-control" required><option value="">Choose supplier</option>@foreach(var s in suppliers){<option value="@s.SupplierId">@s.Name</option>}</select></label>
-<label>Expected delivery date<input asp-for="ExpectedDate" type="date" class="form-control" /></label></div>
-<h2 class="card-title" style="margin-top:24px">Order lines</h2><div class="table-wrap"><table class="data-table"><thead><tr><th>Product</th><th>Quantity</th><th>Unit cost</th><th></th></tr></thead><tbody id="po-lines">
-@for(var i=0;i<Model.Lines.Count;i++){<tr class="po-line"><td><select name="Lines[@i].ProductId" class="form-control" required><option value="">Select product</option>@foreach(var p in products){<option value="@p.ProductId" selected="@(Model.Lines[i].ProductId==p.ProductId)">@p.Name (@p.Sku)</option>}</select></td><td><input name="Lines[@i].Quantity" value="@Model.Lines[i].Quantity" type="number" min="0.01" step="0.01" class="form-control" required /></td><td><input name="Lines[@i].UnitCost" value="@Model.Lines[i].UnitCost" type="number" min="0" step="0.01" class="form-control" required /></td><td><button type="button" class="button button-secondary po-remove">Remove</button></td></tr>}
-</tbody></table></div>
-<template id="po-line-template"><tr class="po-line"><td><select name="Lines[__i__].ProductId" class="form-control" required><option value="">Select product</option>@foreach(var p in products){<option value="@p.ProductId">@p.Name (@p.Sku)</option>}</select></td><td><input name="Lines[__i__].Quantity" value="1" type="number" min="0.01" step="0.01" class="form-control" required /></td><td><input name="Lines[__i__].UnitCost" value="0" type="number" min="0" step="0.01" class="form-control" required /></td><td><button type="button" class="button button-secondary po-remove">Remove</button></td></tr></template>
-<div class="page-actions" style="margin-top:16px"><button type="button" id="po-add" class="button button-secondary">Add line</button></div>
-<div class="page-actions" style="margin-top:24px"><a asp-action="Index" class="button button-secondary">Cancel</a><button type="submit" class="button button-primary">Save draft</button></div></form></main>
-<script>(()=>{const body=document.getElementById('po-lines'),tpl=document.getElementById('po-line-template'),add=document.getElementById('po-add');if(!body||!tpl||!add)return;const renumber=()=>[...body.querySelectorAll('.po-line')].forEach((r,i)=>r.querySelectorAll('[name]').forEach(x=>x.name=x.name.replace(/Lines\[\d+\]/,'Lines['+i+']')));add.addEventListener('click',()=>body.insertAdjacentHTML('beforeend',tpl.innerHTML.replaceAll('__i__',body.querySelectorAll('.po-line').length)));body.addEventListener('click',e=>{const b=e.target.closest('.po-remove');if(!b)return;if(body.querySelectorAll('.po-line').length===1)return;b.closest('tr').remove();renumber();});})();</script>
+@model AIMS.Web.Ui.Models.PurchaseOrderEntryViewModel
+@{
+    ViewData["Title"] = "Edit draft purchase";
+    Layout = "_PrivateLayout";
+
+    var suppliers = ViewBag.Suppliers as List<Supplier> ?? new List<Supplier>();
+    var products = ViewBag.Products as List<Product> ?? new List<Product>();
+    var warehouses = ViewBag.Warehouses as List<Warehouse> ?? new List<Warehouse>();
+    var productLookup = products.ToDictionary(p => p.ProductId);
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div>
+            <span class="eyebrow">PURCHASE MANAGEMENT</span>
+            <h1>Edit draft purchase order</h1>
+            <p class="page-description">Only draft orders are editable. Inventory changes only when a receipt is posted.</p>
+        </div>
+        <a asp-action="Index" class="button button-secondary">
+            <svg class="icon" aria-hidden="true"><use href="#i-arrow-left"></use></svg> Back
+        </a>
+    </section>
+
+    <form asp-action="Edit" asp-route-id="@Model.DocumentId" method="post" class="card" style="padding:24px" id="po-edit-form">
+        @Html.AntiForgeryToken()
+        <input asp-for="DocumentId" type="hidden" />
+        <div asp-validation-summary="All" class="text-danger"></div>
+        <div id="po-edit-error" class="inline-alert" hidden></div>
+
+        <div class="form-grid">
+            <label>
+                Warehouse
+                <select asp-for="WarehouseId" class="form-control" required>
+                    <option value="">Choose warehouse</option>
+                    @foreach (var w in warehouses)
+                    {
+                        <option value="@w.WarehouseId">@w.Name (@w.Code)</option>
+                    }
+                </select>
+                <span asp-validation-for="WarehouseId" class="text-danger"></span>
+            </label>
+            <label>
+                Supplier
+                <select asp-for="SupplierId" class="form-control" required>
+                    <option value="">Choose supplier</option>
+                    @foreach (var s in suppliers)
+                    {
+                        <option value="@s.SupplierId">@s.Name</option>
+                    }
+                </select>
+                <span asp-validation-for="SupplierId" class="text-danger"></span>
+            </label>
+            <label>
+                Expected delivery date
+                <input asp-for="ExpectedDate" type="date" class="form-control" />
+                <span asp-validation-for="ExpectedDate" class="text-danger"></span>
+            </label>
+        </div>
+
+        <div class="card-header" style="padding:20px 0 12px">
+            <div>
+                <h2 class="card-title">Order lines</h2>
+                <p class="card-subtitle">Each product may appear once in the purchase order.</p>
+            </div>
+            <button type="button" id="po-add" class="button button-secondary button-sm">
+                <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg> Add line
+            </button>
+        </div>
+
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Product</th>
+                        <th>Unit</th>
+                        <th>Quantity</th>
+                        <th>Unit cost</th>
+                        <th class="text-right">Line total</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody id="po-lines">
+                    @for (var i = 0; i < Model.Lines.Count; i++)
+                    {
+                        var unit = productLookup.TryGetValue(Model.Lines[i].ProductId, out var matched) ? matched.BaseUnit : "—";
+                        <tr class="po-line">
+                            <td>
+                                <select name="Lines[@i].ProductId" class="form-control po-product" required>
+                                    <option value="">Select product</option>
+                                    @foreach (var p in products)
+                                    {
+                                        <option value="@p.ProductId"
+                                                data-unit="@p.BaseUnit"
+                                                data-cost="@p.DefaultPurchaseUnitCost"
+                                                selected="@(Model.Lines[i].ProductId == p.ProductId)">
+                                            @p.Name (@p.Sku)
+                                        </option>
+                                    }
+                                </select>
+                            </td>
+                            <td class="po-unit">@unit</td>
+                            <td><input name="Lines[@i].Quantity" value="@Model.Lines[i].Quantity" type="number" min="0.01" step="0.01" class="form-control po-qty" required /></td>
+                            <td><input name="Lines[@i].UnitCost" value="@Model.Lines[i].UnitCost" type="number" min="0" step="0.01" class="form-control po-cost" required /></td>
+                            <td class="text-right po-line-total tnum">@((Model.Lines[i].Quantity * Model.Lines[i].UnitCost).ToString("N2"))</td>
+                            <td><button type="button" class="button button-secondary button-sm po-remove">Remove</button></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="summary-row total" style="margin-top:16px">
+            <span>Estimated order total</span>
+            <strong id="po-grand-total" class="tnum">0.00</strong>
+        </div>
+
+        <div class="page-actions" style="margin-top:24px">
+            <a asp-action="Index" class="button button-secondary">Cancel</a>
+            <button type="submit" class="button button-primary">Save draft</button>
+        </div>
+    </form>
+</main>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+    <script>
+        $(function () {
+            const $body = $('#po-lines');
+            const $error = $('#po-edit-error');
+            const products = @Html.Raw(JsonSerializer.Serialize(
+                products.Select(p => new { id = p.ProductId, label = $"{p.Name} ({p.Sku})", unit = p.BaseUnit, cost = p.DefaultPurchaseUnitCost })
+            ));
+
+            function showError(msg) {
+                $error.prop('hidden', !msg).text(msg || '');
+            }
+
+            function renumber() {
+                $body.find('tr.po-line').each(function (index) {
+                    $(this).find('[name]').each(function () {
+                        this.name = this.name.replace(/Lines\[\d+\]/, 'Lines[' + index + ']');
+                    });
+                });
+            }
+
+            function updateTotals() {
+                let grand = 0;
+                $body.find('tr.po-line').each(function () {
+                    const $row = $(this);
+                    const qty = Number($row.find('.po-qty').val()) || 0;
+                    const cost = Number($row.find('.po-cost').val()) || 0;
+                    const lineTotal = qty * cost;
+                    $row.find('.po-line-total').text(window.SSUI.formatNumber(lineTotal, 2));
+                    grand += lineTotal;
+                });
+                $('#po-grand-total').text(window.SSUI.formatNumber(grand, 2));
+            }
+
+            function buildRow(index) {
+                const options = products.map(function (p) {
+                    return $('<option>')
+                        .val(p.id)
+                        .attr('data-unit', p.unit)
+                        .attr('data-cost', p.cost)
+                        .text(p.label)[0].outerHTML;
+                }).join('');
+
+                return '<tr class="po-line">' +
+                    '<td><select name="Lines[' + index + '].ProductId" class="form-control po-product" required><option value="">Select product</option>' + options + '</select></td>' +
+                    '<td class="po-unit">—</td>' +
+                    '<td><input name="Lines[' + index + '].Quantity" value="1" type="number" min="0.01" step="0.01" class="form-control po-qty" required /></td>' +
+                    '<td><input name="Lines[' + index + '].UnitCost" value="0.00" type="number" min="0" step="0.01" class="form-control po-cost" required /></td>' +
+                    '<td class="text-right po-line-total tnum">0.00</td>' +
+                    '<td><button type="button" class="button button-secondary button-sm po-remove">Remove</button></td>' +
+                    '</tr>';
+            }
+
+            $('#po-add').on('click', function () {
+                const index = $body.find('tr.po-line').length;
+                $body.append(buildRow(index));
+                updateTotals();
+            });
+
+            $body.on('change', '.po-product', function () {
+                const $sel = $(this);
+                const $opt = $sel.find('option:selected');
+                const $row = $sel.closest('tr.po-line');
+                $row.find('.po-unit').text($opt.attr('data-unit') || '—');
+                if ($sel.val()) {
+                    $row.find('.po-cost').val((Number($opt.attr('data-cost')) || 0).toFixed(2));
+                }
+                showError('');
+                updateTotals();
+            });
+
+            $body.on('input', '.po-qty, .po-cost', function () {
+                showError('');
+                updateTotals();
+            });
+
+            $body.on('click', '.po-remove', function () {
+                if ($body.find('tr.po-line').length <= 1) {
+                    showError('At least one product line is required.');
+                    return;
+                }
+                $(this).closest('tr.po-line').remove();
+                renumber();
+                showError('');
+                updateTotals();
+            });
+
+            $('#po-edit-form').on('submit', function (e) {
+                const ids = [];
+                let missing = false;
+                $body.find('tr.po-line').each(function () {
+                    const val = $(this).find('.po-product').val();
+                    if (!val) missing = true;
+                    else ids.push(val);
+                });
+
+                if (missing) {
+                    e.preventDefault();
+                    showError('Select a product for every order line.');
+                    return false;
+                }
+
+                if (new Set(ids).size !== ids.length) {
+                    e.preventDefault();
+                    showError('A product can appear only once in a purchase order.');
+                    return false;
+                }
+
+                showError('');
+                return true;
+            });
+
+            updateTotals();
+        });
+    </script>
+}

@@ -1,4 +1,5 @@
-﻿@using AIMS.Entities
+﻿@using System.Text.Json
+@using AIMS.Entities
 @{
     ViewData["Title"] = "New purchase order";
     Layout = "_PrivateLayout";
@@ -6,12 +7,13 @@
     var suppliers = ViewBag.Suppliers as List<Supplier> ?? new List<Supplier>();
     var products = ViewBag.Products as List<Product> ?? new List<Product>();
     var warehouses = ViewBag.Warehouses as List<Warehouse> ?? new List<Warehouse>();
+    var defaultWarehouseId = ViewBag.DefaultWarehouseId is long dwId ? dwId : 0L;
 }
 
 <link rel="stylesheet" href="~/css/Purchase/Purchase.css" asp-append-version="true" />
 <link rel="stylesheet" href="~/css/Purchase/CreatePurchase.css" asp-append-version="true" />
 
-<div class="purchase-page create-purchase-page">
+<div class="purchase-page create-purchase-page" id="main-content">
     <div class="purchase-heading">
         <div>
             <div class="purchase-eyebrow">PURCHASE MANAGEMENT</div>
@@ -19,7 +21,7 @@
             <p>Create a supplier order and add the products you want to purchase.</p>
         </div>
         <a class="purchase-btn purchase-btn-light" asp-controller="Purchase" asp-action="Index">
-            <i class="bi bi-arrow-left"></i> Back to purchases
+            <svg class="icon" aria-hidden="true"><use href="#i-arrow-left"></use></svg> Back to purchases
         </a>
     </div>
 
@@ -27,12 +29,13 @@
         @Html.AntiForgeryToken()
 
         <div asp-validation-summary="ModelOnly" class="create-validation"></div>
+        <div id="purchaseClientError" class="inline-alert" hidden></div>
 
         <section class="create-card">
             <div class="create-card-heading">
                 <div>
                     <h2><span>01</span> Supplier information</h2>
-                    <p>Select the supplier and expected delivery date.</p>
+                    <p>Select the receiving warehouse, supplier and expected delivery date.</p>
                 </div>
             </div>
 
@@ -43,7 +46,7 @@
                         <option value="">Select warehouse</option>
                         @foreach (var warehouse in warehouses)
                         {
-                            <option value="@warehouse.WarehouseId" selected="@(warehouse.WarehouseId == (long)ViewBag.DefaultWarehouseId)">@warehouse.Name (@warehouse.Code)</option>
+                            <option value="@warehouse.WarehouseId" selected="@(warehouse.WarehouseId == defaultWarehouseId)">@warehouse.Name (@warehouse.Code)</option>
                         }
                     </select>
                     <span class="create-field-error">@Html.ValidationMessage("warehouseId")</span>
@@ -65,8 +68,7 @@
                 </div>
                 <div class="create-field">
                     <label for="expectedDate">Expected delivery date</label>
-                    <input type="date" id="expectedDate" name="expectedDate"
-                           min="@DateTime.Today.ToString("yyyy-MM-dd")" />
+                    <input type="date" id="expectedDate" name="expectedDate" min="@DateTime.Today.ToString("yyyy-MM-dd")" />
                 </div>
                 <div class="create-field create-field-full">
                     <label>Supplier address</label>
@@ -82,7 +84,7 @@
                     <p>Add products, quantities and purchase unit costs.</p>
                 </div>
                 <button type="button" class="create-add-line" id="addLineButton">
-                    <i class="bi bi-plus-lg"></i> Add product
+                    <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg> Add product
                 </button>
             </div>
 
@@ -116,8 +118,12 @@
                             <td class="create-unit">—</td>
                             <td><input name="quantities" class="create-quantity" type="number" min="0.01" step="0.01" value="1" required /></td>
                             <td><input name="unitCosts" class="create-cost" type="number" min="0" step="0.01" value="0.00" required /></td>
-                            <td class="create-line-total">৳0.00</td>
-                            <td><button type="button" class="create-remove-line" title="Remove row"><i class="bi bi-trash3"></i></button></td>
+                            <td class="create-line-total tnum">৳0.00</td>
+                            <td>
+                                <button type="button" class="create-remove-line" title="Remove row" aria-label="Remove row">
+                                    <svg class="icon" aria-hidden="true"><use href="#i-trash"></use></svg>
+                                </button>
+                            </td>
                         </tr>
                     </tbody>
                 </table>
@@ -125,13 +131,13 @@
 
             <div class="create-add-mobile">
                 <button type="button" class="create-add-line" id="addLineButtonMobile">
-                    <i class="bi bi-plus-lg"></i> Add another product
+                    <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg> Add another product
                 </button>
             </div>
 
             <div class="create-total-row">
                 <span>Estimated order total</span>
-                <strong id="purchaseGrandTotal">৳0.00</strong>
+                <strong id="purchaseGrandTotal" class="tnum">৳0.00</strong>
             </div>
             <p class="create-total-hint">This is an estimate calculated from ordered quantities and unit costs. Inventory is updated only when goods are received through GRN.</p>
         </section>
@@ -139,116 +145,136 @@
         <div class="create-actions">
             <a class="purchase-btn purchase-btn-light" asp-controller="Purchase" asp-action="Index">Cancel</a>
             <button type="submit" class="purchase-btn purchase-btn-primary">
-                <i class="bi bi-file-earmark-check"></i> Save as draft
+                <svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg> Save as draft
             </button>
         </div>
     </form>
 </div>
 
-<script>
-    (() => {
-        const body = document.getElementById('purchaseLines');
-        const addButtons = [
-            document.getElementById('addLineButton'),
-            document.getElementById('addLineButtonMobile')
-        ].filter(Boolean);
-        const grandTotal = document.getElementById('purchaseGrandTotal');
-        const supplierSelect = document.getElementById('supplierId');
-        const supplierAddress = document.getElementById('supplierAddress');
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+    <script>
+        $(function () {
+            const $body = $('#purchaseLines');
+            const $grandTotal = $('#purchaseGrandTotal');
+            const $clientError = $('#purchaseClientError');
+            const productCatalog = @Html.Raw(JsonSerializer.Serialize(
+                products.Select(p => new { id = p.ProductId, label = $"{p.Name} ({p.Sku})", unit = p.BaseUnit, cost = p.DefaultPurchaseUnitCost })
+            ));
 
-        const productOptions = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(
-                        products.Select(p => new { id = p.ProductId, label = $"{p.Name} ({p.Sku})", unit = p.BaseUnit, cost = p.DefaultPurchaseUnitCost })
-                ));
-
-        function money(value) {
-            return new Intl.NumberFormat('en-BD', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
-        }
-
-        function updateTotals() {
-            let total = 0;
-            body.querySelectorAll('.create-line-row').forEach(row => {
-                const qty = Number(row.querySelector('.create-quantity').value) || 0;
-                const cost = Number(row.querySelector('.create-cost').value) || 0;
-                const lineTotal = qty * cost;
-                row.querySelector('.create-line-total').textContent = `৳${money(lineTotal)}`;
-                total += lineTotal;
-            });
-            grandTotal.textContent = `৳${money(total)}`;
-        }
-
-        function bindRow(row) {
-            const select = row.querySelector('.create-product-select');
-            const quantity = row.querySelector('.create-quantity');
-            const cost = row.querySelector('.create-cost');
-            const unit = row.querySelector('.create-unit');
-
-            select.addEventListener('change', () => {
-                const option = select.selectedOptions[0];
-                unit.textContent = option?.dataset.unit || '—';
-                if (option && option.value) {
-                    cost.value = Number(option.dataset.cost || 0).toFixed(2);
+            function showError(message) {
+                if (!message) {
+                    $clientError.prop('hidden', true).text('');
+                    return;
                 }
+                $clientError.prop('hidden', false).text(message);
+            }
+
+            function updateTotals() {
+                let total = 0;
+                $body.find('.create-line-row').each(function () {
+                    const $row = $(this);
+                    const qty = Number($row.find('.create-quantity').val()) || 0;
+                    const cost = Number($row.find('.create-cost').val()) || 0;
+                    const lineTotal = qty * cost;
+                    $row.find('.create-line-total').text('৳' + window.SSUI.formatNumber(lineTotal, 2));
+                    total += lineTotal;
+                });
+                $grandTotal.text('৳' + window.SSUI.formatNumber(total, 2));
+            }
+
+            function buildRowHtml() {
+                const options = productCatalog.map(function (p) {
+                    return $('<option>')
+                        .val(p.id)
+                        .attr('data-unit', p.unit)
+                        .attr('data-cost', p.cost)
+                        .text(p.label)[0].outerHTML;
+                }).join('');
+
+                return '<tr class="create-line-row">' +
+                    '<td><select name="productIds" class="create-product-select" required><option value="">Select product</option>' + options + '</select></td>' +
+                    '<td class="create-unit">—</td>' +
+                    '<td><input name="quantities" class="create-quantity" type="number" min="0.01" step="0.01" value="1" required /></td>' +
+                    '<td><input name="unitCosts" class="create-cost" type="number" min="0" step="0.01" value="0.00" required /></td>' +
+                    '<td class="create-line-total tnum">৳0.00</td>' +
+                    '<td><button type="button" class="create-remove-line" title="Remove row" aria-label="Remove row"><svg class="icon" aria-hidden="true"><use href="#i-trash"></use></svg></button></td>' +
+                    '</tr>';
+            }
+
+            $('#addLineButton, #addLineButtonMobile').on('click', function () {
+                $body.append(buildRowHtml());
                 updateTotals();
             });
-            quantity.addEventListener('input', updateTotals);
-            cost.addEventListener('input', updateTotals);
-            row.querySelector('.create-remove-line').addEventListener('click', () => {
-                if (body.querySelectorAll('.create-line-row').length === 1) {
-                    select.value = '';
-                    unit.textContent = '—';
-                    quantity.value = '1';
-                    cost.value = '0.00';
+
+            $body.on('change', '.create-product-select', function () {
+                const $select = $(this);
+                const $opt = $select.find('option:selected');
+                const $row = $select.closest('.create-line-row');
+                $row.find('.create-unit').text($opt.attr('data-unit') || '—');
+                if ($select.val()) {
+                    $row.find('.create-cost').val((Number($opt.attr('data-cost')) || 0).toFixed(2));
+                }
+                showError('');
+                updateTotals();
+            });
+
+            $body.on('input', '.create-quantity, .create-cost', function () {
+                showError('');
+                updateTotals();
+            });
+
+            $body.on('click', '.create-remove-line', function () {
+                const $rows = $body.find('.create-line-row');
+                const $row = $(this).closest('.create-line-row');
+                if ($rows.length <= 1) {
+                    $row.find('.create-product-select').val('');
+                    $row.find('.create-unit').text('—');
+                    $row.find('.create-quantity').val('1');
+                    $row.find('.create-cost').val('0.00');
                 } else {
-                    row.remove();
+                    $row.remove();
                 }
+                showError('');
                 updateTotals();
             });
-        }
 
-        function addRow() {
-            const row = document.createElement('tr');
-            row.className = 'create-line-row';
+            $('#supplierId').on('change', function () {
+                const address = $(this).find('option:selected').attr('data-address');
+                $('#supplierAddress').text(address || 'No supplier address available.');
+            });
 
-            const options = productOptions.map(p =>
-                `<option value="${p.id}" data-unit="${String(p.unit).replaceAll('"', '&quot;')}" data-cost="${p.cost}">${String(p.label).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}</option>`
-            ).join('');
+            $('#purchaseForm').on('submit', function (e) {
+                const $rows = $body.find('.create-line-row');
+                const ids = [];
+                let missingProduct = false;
 
-            row.innerHTML = `
-                <td><select name="productIds" class="create-product-select" required>
-                    <option value="">Select product</option>${options}
-                </select></td>
-                <td class="create-unit">—</td>
-                <td><input name="quantities" class="create-quantity" type="number" min="0.01" step="0.01" value="1" required /></td>
-                <td><input name="unitCosts" class="create-cost" type="number" min="0" step="0.01" value="0.00" required /></td>
-                <td class="create-line-total">৳0.00</td>
-                <td><button type="button" class="create-remove-line" title="Remove row"><i class="bi bi-trash3"></i></button></td>`;
-            body.appendChild(row);
-            bindRow(row);
+                $rows.each(function () {
+                    const val = $(this).find('.create-product-select').val();
+                    if (!val) {
+                        missingProduct = true;
+                    } else {
+                        ids.push(val);
+                    }
+                });
+
+                if ($rows.length === 0 || missingProduct) {
+                    e.preventDefault();
+                    showError('Please select a product for every order line.');
+                    return false;
+                }
+
+                if (new Set(ids).size !== ids.length) {
+                    e.preventDefault();
+                    showError('A product can only appear once in this order. Update its quantity instead.');
+                    return false;
+                }
+
+                showError('');
+                return true;
+            });
+
             updateTotals();
-        }
-
-        addButtons.forEach(button => button.addEventListener('click', addRow));
-        body.querySelectorAll('.create-line-row').forEach(bindRow);
-
-        supplierSelect.addEventListener('change', () => {
-            const option = supplierSelect.selectedOptions[0];
-            supplierAddress.textContent = option?.dataset.address || 'No supplier address available.';
         });
-
-        document.getElementById('purchaseForm').addEventListener('submit', event => {
-            const rows = [...body.querySelectorAll('.create-line-row')];
-            const ids = rows.map(row => row.querySelector('.create-product-select').value);
-            if (rows.length === 0 || ids.some(id => !id)) {
-                event.preventDefault();
-                alert('Please select a product for every order line.');
-                return;
-            }
-            if (new Set(ids).size !== ids.length) {
-                event.preventDefault();
-                alert('A product can only appear once in this order. Update its quantity instead.');
-            }
-        });
-
-        updateTotals();
-    })();
-</script>
+    </script>
+}

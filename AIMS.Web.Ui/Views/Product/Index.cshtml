@@ -1,28 +1,200 @@
+@using System.Text.Json
 @model AIMS.Web.Ui.Models.ProductIndexViewModel
-@{ViewData["Title"]="Products";Layout="_PrivateLayout";}
+@{
+    ViewData["Title"] = "Products";
+    Layout = "_PrivateLayout";
+    var canEdit = User.IsInRole("Owner") || User.IsInRole("Manager");
+}
 <main class="main-content" id="main-content">
- <section class="page-heading"><div><span class="eyebrow">INVENTORY / CATALOG</span><h1>Products</h1><p class="page-description">Live product details, prices and warehouse stock from the database.</p></div>
- @if(User.IsInRole("Owner")||User.IsInRole("Manager")){<div class="page-actions"><a asp-action="Create" class="button button-primary">Add product</a><a asp-controller="Category" asp-action="Index" class="button button-secondary">Manage categories</a></div>}</section>
- @if(TempData["SuccessMessage"]!=null){<div class="notice notice-success">@TempData["SuccessMessage"]</div>}
- @if(TempData["ErrorMessage"]!=null){<div class="notice notice-warning">@TempData["ErrorMessage"]</div>}
- <section class="stats-grid"><article class="stat-card"><div class="stat-label">Catalog products</div><div class="stat-value">@Model.TotalProducts</div></article>
- <article class="stat-card"><div class="stat-label">Active products</div><div class="stat-value">@Model.ActiveProducts</div></article>
- <article class="stat-card"><div class="stat-label">Low stock</div><div class="stat-value">@Model.LowStockProducts</div></article>
- <article class="stat-card"><div class="stat-label">Inventory value</div><div class="stat-value">@Model.CurrencyCode @Model.InventoryValue.ToString("N2")</div></article></section>
- <section class="card"><div class="card-header"><div><h2 class="card-title">Product catalogue</h2><p class="card-subtitle">Stock metrics are scoped to warehouses your account can access.</p></div><span class="status status-neutral">@Model.Rows.Count result(s)</span></div>
- <form asp-action="Index" method="get" class="toolbar" style="padding:16px;display:flex;gap:12px;flex-wrap:wrap;align-items:end">
-  <label style="flex:2;min-width:220px">Search<input name="search" value="@Model.Search" class="form-control" placeholder="Name, SKU or barcode" /></label>
-  <label>Category<select name="categoryId" class="form-control"><option value="">All categories</option>@foreach(var c in Model.Categories){<option value="@c.CategoryId" selected="@(Model.CategoryId==c.CategoryId)">@c.Name</option>}</select></label>
-  <label>Status<select name="status" class="form-control"><option value="All" selected="@(Model.Status=="All")">All</option><option value="Active" selected="@(Model.Status=="Active")">Active</option><option value="Archived" selected="@(Model.Status=="Archived")">Archived</option><option value="InStock" selected="@(Model.Status=="InStock")">In stock</option><option value="Low" selected="@(Model.Status=="Low")">Low stock</option><option value="Out" selected="@(Model.Status=="Out")">Out of stock</option></select></label>
-  <div class="page-actions"><button type="submit" class="button button-secondary">Filter</button><a asp-action="Index" class="button button-ghost">Clear</a></div>
- </form>
- <div class="table-wrap"><table class="data-table"><thead><tr><th>Product</th><th>Category</th><th>Barcode</th><th>On hand</th><th>Selling price</th><th>Inventory value</th><th>Stock status</th><th>Record status</th><th>Actions</th></tr></thead><tbody>
- @if(Model.Rows.Count==0){<tr><td colspan="9">No products found. Change the filters or create a product.</td></tr>}
- @foreach(var row in Model.Rows){<tr><td><strong>@row.Product.Name</strong><small class="d-block text-muted">@row.Product.Sku</small></td><td>@row.CategoryName</td><td>@(row.Product.Barcode??"—")</td>
- <td>@row.OnHandQuantity.ToString("N2") @row.Product.BaseUnit</td><td>@Model.CurrencyCode @row.Product.SellingUnitPrice.ToString("N2")</td><td>@Model.CurrencyCode @row.InventoryValue.ToString("N2")</td>
- <td><span class="status @(row.StockStatus=="In stock"?"status-success":row.StockStatus=="Low stock"?"status-warning":"status-danger")">@row.StockStatus</span></td>
- <td>@(row.Product.IsActive?"Active":"Archived")</td><td>@if(User.IsInRole("Owner")||User.IsInRole("Manager")){<div class="page-actions"><a asp-action="Edit" asp-route-id="@row.Product.ProductId" class="button button-secondary">Edit</a>
- <form asp-action="ToggleStatus" asp-route-id="@row.Product.ProductId" method="post">@Html.AntiForgeryToken()<button type="submit" class="button button-secondary">@(row.Product.IsActive?"Archive":"Reactivate")</button></form></div>}else{<span>Read only</span>}</td></tr>}
- </tbody></table></div></section>
- <p class="page-description">Editing a product never adjusts stock. Inventory changes only through receipts, sales, returns, transfers and approved adjustments.</p>
+    <section class="page-heading">
+        <div>
+            <span class="eyebrow">INVENTORY / CATALOG</span>
+            <h1>Products</h1>
+            <p class="page-description">Live product details, prices and warehouse stock from the database.</p>
+        </div>
+        @if (canEdit)
+        {
+            <div class="page-actions">
+                <a asp-action="Create" class="button button-primary">
+                    <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
+                    Add product
+                </a>
+                <a asp-controller="Category" asp-action="Index" class="button button-secondary">Manage categories</a>
+            </div>
+        }
+    </section>
+
+    @if (TempData["SuccessMessage"] != null)
+    {
+        <div class="notice notice-success">@TempData["SuccessMessage"]</div>
+    }
+    @if (TempData["ErrorMessage"] != null)
+    {
+        <div class="notice notice-warning">@TempData["ErrorMessage"]</div>
+    }
+
+    <section class="stats-grid">
+        <article class="stat-card">
+            <div class="stat-label">Catalog products</div>
+            <div class="stat-value">@Model.TotalProducts</div>
+        </article>
+        <article class="stat-card">
+            <div class="stat-label">Active products</div>
+            <div class="stat-value">@Model.ActiveProducts</div>
+        </article>
+        <article class="stat-card">
+            <div class="stat-label">Low stock</div>
+            <div class="stat-value">@Model.LowStockProducts</div>
+        </article>
+        <article class="stat-card">
+            <div class="stat-label">Inventory value</div>
+            <div class="stat-value">@Model.CurrencyCode @Model.InventoryValue.ToString("N2")</div>
+        </article>
+    </section>
+
+    <section class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">Product catalogue</h2>
+                <p class="card-subtitle">Stock metrics are scoped to warehouses your account can access.</p>
+            </div>
+            <span class="status status-neutral">@Model.Rows.Count result(s)</span>
+        </div>
+
+        <form asp-action="Index" method="get" class="toolbar" style="align-items:end">
+            <label style="flex:2;min-width:220px;font-size:12px;font-weight:600">
+                Search
+                <input name="search" value="@Model.Search" class="form-control" placeholder="Name, SKU or barcode" />
+            </label>
+            <label style="font-size:12px;font-weight:600">
+                Category
+                <select name="categoryId" class="form-control">
+                    <option value="">All categories</option>
+                    @foreach (var category in Model.Categories)
+                    {
+                        <option value="@category.CategoryId" selected="@(Model.CategoryId == category.CategoryId)">@category.Name</option>
+                    }
+                </select>
+            </label>
+            <label style="font-size:12px;font-weight:600">
+                Status
+                <select name="status" class="form-control">
+                    <option value="All" selected="@(Model.Status == "All")">All</option>
+                    <option value="Active" selected="@(Model.Status == "Active")">Active</option>
+                    <option value="Archived" selected="@(Model.Status == "Archived")">Archived</option>
+                    <option value="InStock" selected="@(Model.Status == "InStock")">In stock</option>
+                    <option value="Low" selected="@(Model.Status == "Low")">Low stock</option>
+                    <option value="Out" selected="@(Model.Status == "Out")">Out of stock</option>
+                </select>
+            </label>
+            <div class="page-actions">
+                <button type="submit" class="button button-secondary">Filter</button>
+                <a asp-action="Index" class="button button-ghost">Clear</a>
+            </div>
+        </form>
+
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Product</th>
+                        <th>Category</th>
+                        <th>Barcode</th>
+                        <th>On hand</th>
+                        <th>Selling price</th>
+                        <th>Inventory value</th>
+                        <th>Stock status</th>
+                        <th>Record status</th>
+                        <th class="text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (Model.Rows.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="9">
+                                <div class="empty-state">
+                                    <svg class="icon" aria-hidden="true"><use href="#i-box"></use></svg>
+                                    <strong>No products found</strong>
+                                    <p>Adjust your search filters or create a new product.</p>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var row in Model.Rows)
+                        {
+                            var p = row.Product;
+                            var qvPayload = JsonSerializer.Serialize(new[]
+                            {
+                                new { label = "SKU", value = p.Sku },
+                                new { label = "Barcode", value = p.Barcode ?? "—" },
+                                new { label = "Category", value = row.CategoryName },
+                                new { label = "Base unit", value = p.BaseUnit },
+                                new { label = "On hand", value = $"{row.OnHandQuantity:N2} {p.BaseUnit}" },
+                                new { label = "Selling price", value = $"{Model.CurrencyCode} {p.SellingUnitPrice:N2}" },
+                                new { label = "Default purchase cost", value = $"{Model.CurrencyCode} {p.DefaultPurchaseUnitCost:N2}" },
+                                new { label = "Reorder point", value = p.ManualReorderPoint.ToString("N2") },
+                                new { label = "Pack / MOQ", value = $"{p.PackQuantity:N2} / {p.MinimumOrderQuantity:N2}" },
+                                new { label = "Expiry tracked", value = p.ExpiryTracked ? "Yes" : "No" },
+                                new { label = "Status", value = p.IsActive ? "Active" : "Archived" }
+                            });
+                            <tr>
+                                <td>
+                                    <strong>@p.Name</strong>
+                                    <small class="d-block text-muted">@p.Sku</small>
+                                </td>
+                                <td>@row.CategoryName</td>
+                                <td>@(p.Barcode ?? "—")</td>
+                                <td>@row.OnHandQuantity.ToString("N2") @p.BaseUnit</td>
+                                <td>@Model.CurrencyCode @p.SellingUnitPrice.ToString("N2")</td>
+                                <td>@Model.CurrencyCode @row.InventoryValue.ToString("N2")</td>
+                                <td>
+                                    <span class="status @(row.StockStatus == "In stock" ? "status-success" : row.StockStatus == "Low stock" ? "status-warning" : "status-danger")">
+                                        @row.StockStatus
+                                    </span>
+                                </td>
+                                <td>
+                                    <span class="status @(p.IsActive ? "status-info" : "status-neutral")">
+                                        @(p.IsActive ? "Active" : "Archived")
+                                    </span>
+                                </td>
+                                <td>
+                                    <div class="row-actions">
+                                        <button type="button"
+                                                class="icon-button"
+                                                title="View product"
+                                                aria-label="View @p.Name"
+                                                data-quick-view
+                                                data-qv-title="@p.Name"
+                                                data-qv-items="@qvPayload">
+                                            <svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg>
+                                        </button>
+                                        @if (canEdit)
+                                        {
+                                            <a asp-action="Edit" asp-route-id="@p.ProductId" class="icon-button" title="Edit product" aria-label="Edit @p.Name">
+                                                <svg class="icon" aria-hidden="true"><use href="#i-edit"></use></svg>
+                                            </a>
+                                            <form asp-action="ToggleStatus" asp-route-id="@p.ProductId" method="post">
+                                                @Html.AntiForgeryToken()
+                                                <button type="submit"
+                                                        class="button button-secondary button-sm"
+                                                        data-confirm="@(p.IsActive ? $"Archive '{p.Name}'? Historical records remain intact." : $"Reactivate '{p.Name}'?")"
+                                                        data-confirm-title="@(p.IsActive ? "Archive product" : "Reactivate product")"
+                                                        data-confirm-action="@(p.IsActive ? "Archive" : "Reactivate")">
+                                                    @(p.IsActive ? "Archive" : "Reactivate")
+                                                </button>
+                                            </form>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+    <p class="page-description" style="margin-top:12px">Editing a product never adjusts stock. Inventory changes only through receipts, sales, returns, transfers and approved adjustments.</p>
 </main>

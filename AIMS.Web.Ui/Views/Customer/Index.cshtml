@@ -1,3 +1,4 @@
+@using System.Text.Json
 @using AIMS.Entities
 @model List<Customer>
 @{
@@ -10,7 +11,7 @@
 
 <link rel="stylesheet" href="~/css/Customer/Customer.css" asp-append-version="true" />
 
-<div class="customer-page">
+<div class="customer-page" id="main-content">
     <div class="customer-heading">
         <div>
             <div class="customer-eyebrow">CUSTOMER MANAGEMENT</div>
@@ -18,34 +19,37 @@
             <p>Manage customer profiles, contact information and credit limits.</p>
         </div>
         <a asp-controller="Customer" asp-action="Create" class="customer-btn customer-btn-primary">
-            <i class="bi bi-plus-lg"></i> Add customer
+            <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg> Add customer
         </a>
     </div>
 
     @if (TempData["SuccessMessage"] != null)
     {
-        <div class="customer-alert"><i class="bi bi-check-circle"></i> @TempData["SuccessMessage"]</div>
+        <div class="customer-alert">
+            <svg class="icon" aria-hidden="true"><use href="#i-check-circle"></use></svg>
+            @TempData["SuccessMessage"]
+        </div>
     }
 
     <section class="customer-stats">
         <article class="customer-stat">
-            <div class="customer-stat-top"><span>Total customers</span><i class="bi bi-people"></i></div>
-            <strong>@ViewBag.TotalCustomers</strong>
+            <div class="customer-stat-top"><span>Total customers</span><svg class="icon" aria-hidden="true"><use href="#i-users"></use></svg></div>
+            <strong class="tnum">@ViewBag.TotalCustomers</strong>
             <small>All customer records</small>
         </article>
         <article class="customer-stat">
-            <div class="customer-stat-top"><span>Active customers</span><i class="bi bi-person-check"></i></div>
-            <strong>@ViewBag.ActiveCustomers</strong>
+            <div class="customer-stat-top"><span>Active customers</span><svg class="icon" aria-hidden="true"><use href="#i-check-circle"></use></svg></div>
+            <strong class="tnum">@ViewBag.ActiveCustomers</strong>
             <small>Available for sales</small>
         </article>
         <article class="customer-stat">
-            <div class="customer-stat-top"><span>Walk-in customers</span><i class="bi bi-person-walking"></i></div>
-            <strong>@ViewBag.WalkInCustomers</strong>
+            <div class="customer-stat-top"><span>Walk-in customers</span><svg class="icon" aria-hidden="true"><use href="#i-cart"></use></svg></div>
+            <strong class="tnum">@ViewBag.WalkInCustomers</strong>
             <small>Point-of-sale customers</small>
         </article>
         <article class="customer-stat">
-            <div class="customer-stat-top"><span>Inactive customers</span><i class="bi bi-person-x"></i></div>
-            <strong>@ViewBag.InactiveCustomers</strong>
+            <div class="customer-stat-top"><span>Inactive customers</span><svg class="icon" aria-hidden="true"><use href="#i-minus"></use></svg></div>
+            <strong class="tnum">@ViewBag.InactiveCustomers</strong>
             <small>Currently disabled</small>
         </article>
     </section>
@@ -58,7 +62,7 @@
             </div>
             <form asp-controller="Customer" asp-action="Index" method="get" class="customer-filters">
                 <div class="customer-search">
-                    <i class="bi bi-search"></i>
+                    <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
                     <input type="search" name="search" value="@search" placeholder="Search name, email or phone..." />
                 </div>
                 <select name="status" aria-label="Filter by status">
@@ -89,65 +93,91 @@
                     </tr>
                 </thead>
                 <tbody>
-                @if (Model.Count == 0)
-                {
-                    <tr><td colspan="7">
-                        <div class="customer-empty">
-                            <i class="bi bi-people"></i>
-                            <strong>No customers found</strong>
-                            <span>Add a customer or adjust your search filters.</span>
-                        </div>
-                    </td></tr>
-                }
-                else
-                {
-                    @foreach (var customer in Model)
+                    @if (Model.Count == 0)
                     {
-                        var firstLetter = string.IsNullOrWhiteSpace(customer.Name) ? "?" : customer.Name.Trim()[0].ToString().ToUpperInvariant();
                         <tr>
-                            <td>
-                                <div class="customer-name-cell">
-                                    <span class="customer-avatar">@firstLetter</span>
-                                    <span>
-                                        <strong>@customer.Name</strong>
-                                        <small>CUS-@customer.CustomerId.ToString("D4")</small>
-                                    </span>
-                                </div>
-                            </td>
-                            <td>
-                                <div class="customer-contact">
-                                    <span>@(string.IsNullOrWhiteSpace(customer.Phone) ? "—" : customer.Phone)</span>
-                                    <small>@(string.IsNullOrWhiteSpace(customer.Email) ? "No email" : customer.Email)</small>
-                                </div>
-                            </td>
-                            <td><span class="customer-address" title="@customer.Address">@(string.IsNullOrWhiteSpace(customer.Address) ? "—" : customer.Address)</span></td>
-                            <td class="customer-credit">৳@customer.CreditLimit.ToString("N2")</td>
-                            <td>
-                                <span class="customer-type @(customer.IsWalkIn ? "walkin" : "registered")">
-                                    @(customer.IsWalkIn ? "Walk-in" : "Registered")
-                                </span>
-                            </td>
-                            <td>
-                                <span class="customer-status @(customer.IsActive ? "active" : "inactive")">
-                                    @(customer.IsActive ? "Active" : "Inactive")
-                                </span>
-                            </td>
-                            <td>
-                                <div class="customer-row-actions">
-                                    <a asp-controller="Customer" asp-action="Edit" asp-route-id="@customer.CustomerId" title="Edit customer">
-                                        <i class="bi bi-pencil-square"></i>
-                                    </a>
-                                    <form asp-controller="Customer" asp-action="ToggleStatus" asp-route-id="@customer.CustomerId" method="post">
-                                        @Html.AntiForgeryToken()
-                                        <button type="submit" title="@(customer.IsActive ? "Deactivate" : "Activate") customer">
-                                            <i class="bi @(customer.IsActive ? "bi-person-dash" : "bi-person-check")"></i>
-                                        </button>
-                                    </form>
+                            <td colspan="7">
+                                <div class="customer-empty">
+                                    <svg class="icon" aria-hidden="true"><use href="#i-users"></use></svg>
+                                    <strong>No customers found</strong>
+                                    <span>Add a customer or adjust your search filters.</span>
                                 </div>
                             </td>
                         </tr>
                     }
-                }
+                    else
+                    {
+                        @foreach (var customer in Model)
+                        {
+                            var firstLetter = string.IsNullOrWhiteSpace(customer.Name) ? "?" : customer.Name.Trim()[0].ToString().ToUpperInvariant();
+                            var qvPayload = JsonSerializer.Serialize(new[]
+                            {
+                                new { label = "Code", value = $"CUS-{customer.CustomerId:D4}" },
+                                new { label = "Name", value = customer.Name },
+                                new { label = "Phone", value = customer.Phone ?? "—" },
+                                new { label = "Email", value = customer.Email ?? "—" },
+                                new { label = "Address", value = customer.Address ?? "—" },
+                                new { label = "Credit limit", value = $"৳{customer.CreditLimit:N2}" },
+                                new { label = "Type", value = customer.IsWalkIn ? "Walk-in" : "Registered" },
+                                new { label = "Status", value = customer.IsActive ? "Active" : "Inactive" }
+                            });
+                            <tr>
+                                <td>
+                                    <div class="customer-name-cell">
+                                        <span class="customer-avatar">@firstLetter</span>
+                                        <span>
+                                            <strong>@customer.Name</strong>
+                                            <small>CUS-@customer.CustomerId.ToString("D4")</small>
+                                        </span>
+                                    </div>
+                                </td>
+                                <td>
+                                    <div class="customer-contact">
+                                        <span>@(string.IsNullOrWhiteSpace(customer.Phone) ? "—" : customer.Phone)</span>
+                                        <small>@(string.IsNullOrWhiteSpace(customer.Email) ? "No email" : customer.Email)</small>
+                                    </div>
+                                </td>
+                                <td><span class="customer-address" title="@customer.Address">@(string.IsNullOrWhiteSpace(customer.Address) ? "—" : customer.Address)</span></td>
+                                <td class="customer-credit tnum">৳@customer.CreditLimit.ToString("N2")</td>
+                                <td>
+                                    <span class="customer-type @(customer.IsWalkIn ? "walkin" : "registered")">
+                                        @(customer.IsWalkIn ? "Walk-in" : "Registered")
+                                    </span>
+                                </td>
+                                <td>
+                                    <span class="customer-status @(customer.IsActive ? "active" : "inactive")">
+                                        @(customer.IsActive ? "Active" : "Inactive")
+                                    </span>
+                                </td>
+                                <td>
+                                    <div class="customer-row-actions">
+                                        <button type="button"
+                                                title="View customer"
+                                                aria-label="View @customer.Name"
+                                                data-quick-view
+                                                data-qv-title="@customer.Name"
+                                                data-qv-items="@qvPayload">
+                                            <svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg>
+                                        </button>
+                                        <a asp-controller="Customer" asp-action="Edit" asp-route-id="@customer.CustomerId" title="Edit customer" aria-label="Edit @customer.Name">
+                                            <svg class="icon" aria-hidden="true"><use href="#i-edit"></use></svg>
+                                        </a>
+                                        <form asp-controller="Customer" asp-action="ToggleStatus" asp-route-id="@customer.CustomerId" method="post">
+                                            @Html.AntiForgeryToken()
+                                            <button type="submit"
+                                                    title="@(customer.IsActive ? "Deactivate" : "Activate") customer"
+                                                    aria-label="@(customer.IsActive ? "Deactivate" : "Activate") @customer.Name"
+                                                    data-confirm="@(customer.IsActive ? $"Deactivate '{customer.Name}'? They will be hidden from new sales." : $"Activate '{customer.Name}'?")"
+                                                    data-confirm-title="@(customer.IsActive ? "Deactivate customer" : "Activate customer")"
+                                                    data-confirm-action="@(customer.IsActive ? "Deactivate" : "Activate")">
+                                                <svg class="icon" aria-hidden="true"><use href="@(customer.IsActive ? "#i-minus" : "#i-check")"></use></svg>
+                                            </button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    }
                 </tbody>
             </table>
         </div>

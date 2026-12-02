@@ -1,7 +1,4 @@
-﻿@*
-    For more information on enabling MVC for empty projects, visit https://go.microsoft.com/fwlink/?LinkID=397860
-*@
-@using System.Security.Claims
+﻿@using System.Security.Claims
 @inject AIMS.Facade.Interface.IBusinessSettingsFacade BusinessSettingsFacade
 @inject AIMS.Facade.Interface.IUserProfileFacade UserProfileFacade
 @{
@@ -16,17 +13,31 @@
         : layoutProfile.DisplayName;
     var initials = string.Concat(displayName.Split(' ', StringSplitOptions.RemoveEmptyEntries)
         .Take(2).Select(part => part.Substring(0, 1).ToUpperInvariant()));
+    if (string.IsNullOrEmpty(initials))
+    {
+        initials = "U";
+    }
     var currentRole = User.Claims.FirstOrDefault(x => x.Type == ClaimTypes.Role)?.Value ?? "User";
+    var currentController = ViewContext.RouteData.Values["controller"]?.ToString() ?? string.Empty;
+    string NavClass(string controller) =>
+        string.Equals(currentController, controller, StringComparison.OrdinalIgnoreCase)
+            ? "nav-link is-active"
+            : "nav-link";
+    string? NavCurrent(string controller) =>
+        string.Equals(currentController, controller, StringComparison.OrdinalIgnoreCase)
+            ? "page"
+            : null;
 }
 <!doctype html>
 <html lang="en" data-theme="light">
 <head>
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="SmartStock database-backed inventory management workspace.">
     <meta name="color-scheme" content="light dark">
     <title>@(ViewData["Title"] ?? "SmartStock") | @businessName</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2032%2032%27%3E%3Crect%20width%3D%2732%27%20height%3D%2732%27%20rx%3D%278%27%20fill%3D%27%23244b34%27%2F%3E%3Cpath%20d%3D%27m16%206%2010%206-10%206-10-6Zm-10%2011%2010%206%2010-6%27%20stroke%3D%27%23cee1bc%27%20fill%3D%27none%27%20stroke-width%3D%272%27%2F%3E%3C%2Fsvg%3E">
-    <link rel="stylesheet" href="~/css/styles.css">
+    <link rel="stylesheet" href="~/css/styles.css" asp-append-version="true">
 </head>
 <body>
     <!-- Shared application shell. Page content is rendered from server-side database models. -->
@@ -242,6 +253,7 @@
                     <a asp-controller="Dashboard" asp-action="Index">Overview</a>
                     <a asp-controller="Product" asp-action="Index">Products</a>
                     <a asp-controller="Stock" asp-action="Index">Stock overview</a>
+                    <a asp-controller="InventoryWorkflow" asp-action="Index">Workflows</a>
                     <a asp-controller="Purchase" asp-action="Index">Purchases</a>
                     <a asp-controller="Sales" asp-action="Index">Sales</a>
                     <a asp-controller="Supplier" asp-action="Index">Suppliers</a>
@@ -252,13 +264,13 @@
                     <a asp-controller="Users" asp-action="Index">Users &amp; roles</a>
                     <a asp-controller="AuditLog" asp-action="Index">Audit log</a>
                     <a asp-controller="Settings" asp-action="Index">Settings</a>
-                    <a asp-controller="Account" asp-action="Login">Welcome</a>
                 </div>
             </details>
             <small>Application records are loaded from the database.</small>
         </nav>
     </noscript>
     <div class="app-shell">
+        <div class="sidebar-backdrop" id="sidebar-backdrop" hidden></div>
         <aside class="sidebar" id="sidebar" aria-label="Main navigation">
             <a asp-controller="Dashboard" asp-action="Index" class="brand" aria-label="SmartStock overview">
                 <span class="brand-mark">
@@ -267,141 +279,115 @@
                         <path d="m3 16 14 8 14-8M3 23l14 8 14-8" fill="none" stroke="#c5dba9" stroke-width="3" stroke-linejoin="round" />
                     </svg>
                 </span>
-                <span class="brand-word">
-                    smartstock<span>.</span>
-                </span>
+                <span class="brand-word">smartstock<span>.</span></span>
             </a>
             <nav class="sidebar-nav" aria-label="SmartStock modules">
                 <div class="nav-group">
                     <h2 class="sidebar-caption">Workspace</h2>
-                    <a class="nav-link is-active" asp-controller="Dashboard" asp-action="Index" aria-current="page">
-                        <svg class="icon" aria-hidden="true">
-                            <use href="#i-grid">
-                            </use>
-                        </svg>
+                    <a class="@NavClass("Dashboard")" asp-controller="Dashboard" asp-action="Index" aria-current="@NavCurrent("Dashboard")">
+                        <svg class="icon" aria-hidden="true"><use href="#i-grid"></use></svg>
                         <span>Overview</span>
                     </a>
-                    <a class="nav-link" asp-controller="Product" asp-action="Index">
-                        <svg class="icon" aria-hidden="true">
-                            <use href="#i-box">
-                            </use>
-                        </svg>
+                    <a class="@NavClass("Product")" asp-controller="Product" asp-action="Index" aria-current="@NavCurrent("Product")">
+                        <svg class="icon" aria-hidden="true"><use href="#i-box"></use></svg>
                         <span>Products</span>
                     </a>
                     @if (User.IsInRole("Owner") || User.IsInRole("Manager"))
                     {
-                        <a class="nav-link" asp-controller="Category" asp-action="Index">
-                            <svg class="icon" aria-hidden="true">
-                                <use href="#i-layers"></use>
-                            </svg>
+                        <a class="@NavClass("Category")" asp-controller="Category" asp-action="Index" aria-current="@NavCurrent("Category")">
+                            <svg class="icon" aria-hidden="true"><use href="#i-layers"></use></svg>
                             <span>Categories</span>
                         </a>
                     }
                     @if (User.IsInRole("Owner"))
                     {
-                        <a class="nav-link" asp-controller="Warehouse" asp-action="Index">
-                            <svg class="icon" aria-hidden="true">
-                                <use href="#i-layers"></use>
-                            </svg>
+                        <a class="@NavClass("Warehouse")" asp-controller="Warehouse" asp-action="Index" aria-current="@NavCurrent("Warehouse")">
+                            <svg class="icon" aria-hidden="true"><use href="#i-map-pin"></use></svg>
                             <span>Warehouses</span>
                         </a>
                     }
-                    <a class="nav-link" asp-controller="Stock" asp-action="Index">
-                        <svg class="icon" aria-hidden="true">
-                            <use href="#i-stock">
-                            </use>
-                        </svg>
-                        <span>Stock overview</span>
-                        
+                    @if (User.IsInRole("Owner") || User.IsInRole("Manager") || User.IsInRole("Storekeeper"))
+                    {
+                        <a class="@NavClass("Stock")" asp-controller="Stock" asp-action="Index" aria-current="@NavCurrent("Stock")">
+                            <svg class="icon" aria-hidden="true"><use href="#i-stock"></use></svg>
+                            <span>Stock overview</span>
+                        </a>
+                    }
+                    <a class="@NavClass("InventoryWorkflow")" asp-controller="InventoryWorkflow" asp-action="Index" aria-current="@NavCurrent("InventoryWorkflow")">
+                        <svg class="icon" aria-hidden="true"><use href="#i-sliders"></use></svg>
+                        <span>Workflows</span>
                     </a>
-                    <a class="nav-link" asp-controller="Purchase" asp-action="Index">
-                        <svg class="icon" aria-hidden="true">
-                            <use href="#i-truck">
-                            </use>
-                        </svg>
-                        <span>Purchases</span>
-                    </a>
-                    <a class="nav-link" asp-controller="Sales" asp-action="Index">
-                        <svg class="icon" aria-hidden="true">
-                            <use href="#i-cart">
-                            </use>
-                        </svg>
-                        <span>Sales</span>
-                    </a>
-                    <a class="nav-link" asp-controller="Supplier" asp-action="Index">
-                        <svg class="icon" aria-hidden="true">
-                            <use href="#i-layers">
-                            </use>
-                        </svg>
-                        <span>Suppliers</span>
-                    </a>
-                    <a class="nav-link" asp-controller="Customer" asp-action="Index">
-                        <svg class="icon" aria-hidden="true">
-                            <use href="#i-users">
-                            </use>
-                        </svg>
-                        <span>Customers</span>
-                    </a>
+                    @if (User.IsInRole("Owner") || User.IsInRole("Manager"))
+                    {
+                        <a class="@NavClass("Purchase")" asp-controller="Purchase" asp-action="Index" aria-current="@NavCurrent("Purchase")">
+                            <svg class="icon" aria-hidden="true"><use href="#i-truck"></use></svg>
+                            <span>Purchases</span>
+                        </a>
+                    }
+                    @if (User.IsInRole("Owner") || User.IsInRole("Manager") || User.IsInRole("Sales Staff"))
+                    {
+                        <a class="@NavClass("Sales")" asp-controller="Sales" asp-action="Index" aria-current="@NavCurrent("Sales")">
+                            <svg class="icon" aria-hidden="true"><use href="#i-cart"></use></svg>
+                            <span>Sales</span>
+                        </a>
+                    }
+                    @if (User.IsInRole("Owner") || User.IsInRole("Manager"))
+                    {
+                        <a class="@NavClass("Supplier")" asp-controller="Supplier" asp-action="Index" aria-current="@NavCurrent("Supplier")">
+                            <svg class="icon" aria-hidden="true"><use href="#i-receipt"></use></svg>
+                            <span>Suppliers</span>
+                        </a>
+                    }
+                    @if (User.IsInRole("Owner") || User.IsInRole("Manager") || User.IsInRole("Sales Staff"))
+                    {
+                        <a class="@NavClass("Customer")" asp-controller="Customer" asp-action="Index" aria-current="@NavCurrent("Customer")">
+                            <svg class="icon" aria-hidden="true"><use href="#i-users"></use></svg>
+                            <span>Customers</span>
+                        </a>
+                    }
                 </div>
-                <div class="nav-group">
-                    <h2 class="sidebar-caption">Intelligence</h2>
-                    <a class="nav-link" asp-controller="Reports" asp-action="Index">
-                        <svg class="icon" aria-hidden="true">
-                            <use href="#i-chart">
-                            </use>
-                        </svg>
-                        <span>Reports</span>
-                    </a>
-                    <a class="nav-link" asp-controller="SmartReorder" asp-action="Index">
-                        <svg class="icon" aria-hidden="true">
-                            <use href="#i-sparkles">
-                            </use>
-                        </svg>
-                        <span>Smart Reorder</span>
-                    </a>
-                    <a class="nav-link" asp-controller="AiAssistant" asp-action="Index">
-                        <svg class="icon" aria-hidden="true">
-                            <use href="#i-message">
-                            </use>
-                        </svg>
-                        <span>AI Assistant</span>
-                        
-                    </a>
-                </div>
-                <div class="nav-group">
-                    <h2 class="sidebar-caption">Administration</h2>
-                    <a class="nav-link" asp-controller="Users" asp-action="Index">
-                        <svg class="icon" aria-hidden="true">
-                            <use href="#i-shield">
-                            </use>
-                        </svg>
-                        <span>Users &amp; roles</span>
-                    </a>
-                    <a class="nav-link" asp-controller="AuditLog" asp-action="Index">
-                        <svg class="icon" aria-hidden="true">
-                            <use href="#i-history">
-                            </use>
-                        </svg>
-                        <span>Audit log</span>
-                    </a>
-                    <a class="nav-link" asp-controller="Settings" asp-action="Index">
-                        <svg class="icon" aria-hidden="true">
-                            <use href="#i-settings">
-                            </use>
-                        </svg>
-                        <span>Settings</span>
-                    </a>
-                </div>
+                @if (User.IsInRole("Owner") || User.IsInRole("Manager"))
+                {
+                    <div class="nav-group">
+                        <h2 class="sidebar-caption">Intelligence</h2>
+                        <a class="@NavClass("Reports")" asp-controller="Reports" asp-action="Index" aria-current="@NavCurrent("Reports")">
+                            <svg class="icon" aria-hidden="true"><use href="#i-chart"></use></svg>
+                            <span>Reports</span>
+                        </a>
+                        <a class="@NavClass("SmartReorder")" asp-controller="SmartReorder" asp-action="Index" aria-current="@NavCurrent("SmartReorder")">
+                            <svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg>
+                            <span>Smart Reorder</span>
+                        </a>
+                        <a class="@NavClass("AiAssistant")" asp-controller="AiAssistant" asp-action="Index" aria-current="@NavCurrent("AiAssistant")">
+                            <svg class="icon" aria-hidden="true"><use href="#i-message"></use></svg>
+                            <span>AI Assistant</span>
+                        </a>
+                    </div>
+                }
+                @if (User.IsInRole("Owner"))
+                {
+                    <div class="nav-group">
+                        <h2 class="sidebar-caption">Administration</h2>
+                        <a class="@NavClass("Users")" asp-controller="Users" asp-action="Index" aria-current="@NavCurrent("Users")">
+                            <svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg>
+                            <span>Users &amp; roles</span>
+                        </a>
+                        <a class="@NavClass("AuditLog")" asp-controller="AuditLog" asp-action="Index" aria-current="@NavCurrent("AuditLog")">
+                            <svg class="icon" aria-hidden="true"><use href="#i-history"></use></svg>
+                            <span>Audit log</span>
+                        </a>
+                        <a class="@NavClass("Settings")" asp-controller="Settings" asp-action="Index" aria-current="@NavCurrent("Settings")">
+                            <svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg>
+                            <span>Settings</span>
+                        </a>
+                    </div>
+                }
             </nav>
             <div class="sidebar-bottom">
-                
                 <form asp-controller="Account" asp-action="Logout" method="post">
                     @Html.AntiForgeryToken()
                     <button class="nav-link" type="submit" style="width:100%;border:0;background:transparent;text-align:left">
-                        <svg class="icon" aria-hidden="true">
-                            <use href="#i-logout">
-                            </use>
-                        </svg>
+                        <svg class="icon" aria-hidden="true"><use href="#i-logout"></use></svg>
                         <span>Sign out</span>
                     </button>
                 </form>
@@ -409,31 +395,28 @@
         </aside>
         <div class="workspace">
             <header class="topbar">
+                <button type="button" class="icon-button mobile-nav-toggle" id="mobile-nav-toggle" aria-label="Toggle navigation" aria-expanded="false" aria-controls="sidebar">
+                    <svg class="icon" aria-hidden="true"><use href="#i-menu"></use></svg>
+                </button>
                 <div class="breadcrumb">
                     <span>@businessName</span>
-                    <svg class="icon" aria-hidden="true">
-                        <use href="#i-chevron-right">
-                        </use>
-                    </svg>
+                    <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
                     <strong>@(ViewData["Title"] ?? "Dashboard")</strong>
                 </div>
                 <form asp-controller="Product" asp-action="Index" method="get" class="global-search" role="search">
                     <label class="sr-only" for="global-search">Search products by name or SKU</label>
-                    <svg class="icon" aria-hidden="true">
-                        <use href="#i-search">
-                        </use>
-                    </svg>
+                    <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
                     <input type="search" name="search" id="global-search" placeholder="Search products, SKU..." autocomplete="off">
                     <kbd aria-hidden="true">/</kbd>
                 </form>
                 <div class="topbar-actions">
-                    <a asp-controller="Stock" asp-action="Index" class="icon-button notification-button" aria-label="Open stock overview">
-                        <svg class="icon" aria-hidden="true">
-                            <use href="#i-bell"></use>
-                        </svg>
-                    </a>
-                    <span class="topbar-divider">
-                    </span>
+                    @if (User.IsInRole("Owner") || User.IsInRole("Manager") || User.IsInRole("Storekeeper"))
+                    {
+                        <a asp-controller="Stock" asp-action="Index" class="icon-button notification-button" aria-label="Open stock overview" title="Stock overview">
+                            <svg class="icon" aria-hidden="true"><use href="#i-bell"></use></svg>
+                        </a>
+                    }
+                    <span class="topbar-divider"></span>
                     <details class="profile-menu">
                         <summary class="profile-link" aria-label="User profile menu">
                             <span class="avatar">@initials</span>
@@ -441,70 +424,60 @@
                                 <span class="profile-name">@displayName</span>
                                 <span class="profile-role">@currentRole</span>
                             </span>
-                            <svg class="icon" aria-hidden="true">
-                                <use href="#i-chevron-down">
-                                </use>
-                            </svg>
+                            <svg class="icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
                         </summary>
                         <div class="profile-dropdown">
-                            <a asp-controller="Settings" asp-action="Index">
-                                <svg class="icon" aria-hidden="true">
-                                    <use href="#i-settings">
-                                    </use>
-                                </svg>Workspace settings
-                            </a>
-                            <a asp-controller="Users" asp-action="Index">
-                                <svg class="icon" aria-hidden="true">
-                                    <use href="#i-users">
-                                    </use>
-                                </svg>Users &amp; roles
-                            </a>
+                            @if (User.IsInRole("Owner"))
+                            {
+                                <a asp-controller="Settings" asp-action="Index">
+                                    <svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg>Workspace settings
+                                </a>
+                                <a asp-controller="Users" asp-action="Index">
+                                    <svg class="icon" aria-hidden="true"><use href="#i-users"></use></svg>Users &amp; roles
+                                </a>
+                            }
                             <form asp-controller="Account" asp-action="Logout" method="post">
                                 @Html.AntiForgeryToken()
-                                <button type="submit" class="profile-link" style="border:0;background:transparent;width:100%;text-align:left">
-                                    <svg class="icon" aria-hidden="true">
-                                        <use href="#i-logout">
-                                        </use>
-                                    </svg>Leave preview
+                                <button type="submit" class="profile-link" style="border:0;background:transparent;width:100%;text-align:left;padding:10px;border-radius:5px;font-size:12px;">
+                                    <svg class="icon" aria-hidden="true"><use href="#i-logout"></use></svg>Sign out
                                 </button>
                             </form>
                         </div>
                     </details>
                 </div>
             </header>
-   @RenderBody()
-<footer class="workspace-footer">
-    <span>
-        <strong>@businessName</strong> &middot; Inventory management workspace
-    </span>
-    <span>
-        Database-backed workspace &middot; <a asp-controller="Settings" asp-action="Index">Business settings</a>
-    </span>
-</footer>
-</div>
-</div>
-<dialog id="app-modal" class="modal" aria-labelledby="modal-title">
-    <form id="modal-form" class="modal-form">
-        <div class="modal-header">
-            <h2 id="modal-title">Details</h2>
-            <button type="button" class="icon-button" data-close-modal aria-label="Close dialog">
-                <svg class="icon" aria-hidden="true">
-                    <use href="#i-close">
-                    </use>
-                </svg>
-            </button>
+            @RenderBody()
+            <footer class="workspace-footer">
+                <span><strong>@businessName</strong> &middot; Inventory management workspace</span>
+                <span>
+                    Database-backed workspace
+                    @if (User.IsInRole("Owner"))
+                    {
+                        <text>&middot; <a asp-controller="Settings" asp-action="Index">Business settings</a></text>
+                    }
+                </span>
+            </footer>
         </div>
-        <div id="modal-body" class="modal-body">
-        </div>
-        <p id="modal-error" class="modal-error" role="alert" tabindex="-1" hidden>
-        </p>
-        <div class="modal-footer">
-            <button id="modal-cancel" type="button" class="button button-secondary" data-close-modal>Cancel</button>
-            <button id="modal-submit" type="submit" class="button button-primary">Save changes</button>
-        </div>
-    </form>
-</dialog>
-<div id="toast-region" class="toast-region" role="status" aria-live="polite" aria-atomic="false">
-</div>
+    </div>
+    <dialog id="app-modal" class="modal" aria-labelledby="modal-title">
+        <form id="modal-form" class="modal-form" method="dialog">
+            <div class="modal-header">
+                <h2 id="modal-title">Details</h2>
+                <button type="button" class="icon-button" data-close-modal aria-label="Close dialog">
+                    <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+                </button>
+            </div>
+            <div id="modal-body" class="modal-body"></div>
+            <p id="modal-error" class="modal-error" role="alert" tabindex="-1" hidden></p>
+            <div class="modal-footer">
+                <button id="modal-cancel" type="button" class="button button-secondary" data-close-modal>Cancel</button>
+                <button id="modal-submit" type="submit" class="button button-primary">Confirm</button>
+            </div>
+        </form>
+    </dialog>
+    <div id="toast-region" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
+    <script src="~/lib/jquery/dist/jquery.min.js"></script>
+    <script src="~/js/site.js" asp-append-version="true"></script>
+    @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>
