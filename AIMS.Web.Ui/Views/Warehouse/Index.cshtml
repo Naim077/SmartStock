@@ -1,3 +1,4 @@
+@using System.Text.Json
 @using AIMS.Entities
 @model List<Warehouse>
 @{
@@ -24,10 +25,21 @@
                 @if (!Model.Any()) { <tr><td colspan="6">No warehouses found.</td></tr> }
                 @foreach (var warehouse in Model)
                 {
+                    var qvPayload = JsonSerializer.Serialize(new[]
+                    {
+                        new { label = "Warehouse code", value = warehouse.Code },
+                        new { label = "Name", value = warehouse.Name },
+                        new { label = "Address", value = warehouse.Address ?? "—" },
+                        new { label = "Status", value = warehouse.IsActive ? "Active" : "Inactive" },
+                        new { label = "Created", value = warehouse.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt") }
+                    });
                     <tr>
                         <td><strong>@warehouse.Code</strong></td><td>@warehouse.Name</td><td>@(string.IsNullOrWhiteSpace(warehouse.Address) ? "—" : warehouse.Address)</td>
                         <td>@(warehouse.IsActive ? "Active" : "Inactive")</td><td>@warehouse.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
                         <td class="page-actions">
+                            <button type="button" class="icon-button" title="View warehouse" aria-label="View @warehouse.Name" data-quick-view data-qv-title="@warehouse.Name" data-qv-items="@qvPayload">
+                                <svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg>
+                            </button>
                             <a asp-action="Edit" asp-route-id="@warehouse.WarehouseId" class="button button-secondary">Edit</a>
                             <form asp-action="ToggleStatus" asp-route-id="@warehouse.WarehouseId" method="post" style="display:inline">
                                 @Html.AntiForgeryToken()
