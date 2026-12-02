@@ -60,7 +60,7 @@
                             <a asp-controller="Stock" asp-action="EditAdjustment" asp-route-id="@change.DocumentId" class="button button-secondary">Edit</a>
                             <form asp-controller="Stock" asp-action="DeleteAdjustment" asp-route-id="@change.DocumentId" method="post" style="display:inline">
                                 @Html.AntiForgeryToken()
-                                <button type="submit" class="button button-secondary" onclick="return confirm('Delete this draft adjustment?')">Delete</button>
+                                <button type="submit" class="button button-secondary" data-confirm="Delete this draft adjustment? This cannot be undone." data-confirm-title="Delete draft adjustment" data-confirm-action="Delete" data-confirm-danger="true">Delete</button>
                             </form>
                         }
                         else { <span>Workflow controlled</span> }
