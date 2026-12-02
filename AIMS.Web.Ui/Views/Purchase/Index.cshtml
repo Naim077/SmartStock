@@ -142,6 +142,7 @@
                                 new { label = "Order date", value = document.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy") },
                                 new { label = "Expected date", value = po.ExpectedDate?.ToString("dd MMM yyyy") ?? "—" },
                                 new { label = "Line items", value = poLines.Count.ToString() },
+                                new { label = "Items", value = string.Join("; ", poLines.Take(8).Select(line => $"{line.ProductNameSnapshot} × {line.OrderedQuantity:N2} {line.UnitSnapshot}")) + (poLines.Count > 8 ? $"; +{poLines.Count - 8} more item(s)" : string.Empty) },
                                 new { label = "Estimated total", value = $"{document.CurrencyCode} {estimatedTotal:N2}" }
                             });
 
