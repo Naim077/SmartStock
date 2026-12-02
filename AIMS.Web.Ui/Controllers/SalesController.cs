@@ -80,10 +80,21 @@ public class SalesController : Controller
 
         var saleIds = sales.Select(x => x.DocumentId).ToHashSet();
         ViewBag.Documents = documents;
-        ViewBag.LineCounts = lines
-            .Where(x => saleIds.Contains(x.DocumentId))
+        var saleLines = lines.Where(x => saleIds.Contains(x.DocumentId)).ToList();
+        ViewBag.LineCounts = saleLines
             .GroupBy(x => x.DocumentId)
             .ToDictionary(x => x.Key, x => x.Count());
+        ViewBag.LineSummaries = saleLines
+            .GroupBy(x => x.DocumentId)
+            .ToDictionary(group => group.Key, group =>
+            {
+                var items = group.Take(8)
+                    .Select(line => $"{line.ProductNameSnapshot} × {line.Quantity:N2} {line.UnitSnapshot}")
+                    .ToList();
+                if (group.Count() > 8)
+                    items.Add($"+{group.Count() - 8} more item(s)");
+                return string.Join("; ", items);
+            });
         ViewBag.Search = search ?? string.Empty;
         ViewBag.SelectedStatus = status ?? "All";
         ViewBag.Statuses = documents.Values.Select(x => x.Status).Distinct().OrderBy(x => x).ToList();
