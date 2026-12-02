@@ -6,6 +6,7 @@
     Layout = "_PrivateLayout";
     var docs = (Dictionary<long, Document>)ViewBag.Documents;
     var lineCounts = (Dictionary<long, int>)ViewBag.LineCounts;
+    var lineSummaries = ViewBag.LineSummaries as Dictionary<long, string> ?? new Dictionary<long, string>();
     var statuses = (IEnumerable<string>)ViewBag.Statuses;
     var warehouseNames = ViewBag.WarehouseNames as Dictionary<long, string> ?? new Dictionary<long, string>();
 }
@@ -42,6 +43,7 @@
                     new { label = "Customer", value = sale.CustomerNameSnapshot },
                     new { label = "Warehouse", value = warehouseNames.GetValueOrDefault(sale.WarehouseId, "—") },
                     new { label = "Line items", value = lineCounts.GetValueOrDefault(sale.DocumentId).ToString() },
+                    new { label = "Items", value = lineSummaries.GetValueOrDefault(sale.DocumentId, "—") },
                     new { label = "Status", value = doc.Status },
                     new { label = "Total", value = $"{doc.CurrencyCode} {sale.TotalAmount:N2}" },
                     new { label = "Created", value = doc.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt") }
