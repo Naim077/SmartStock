@@ -3,66 +3,183 @@ using AIMS.Facade.Interface;
 using AIMS.Web.Ui.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+
 namespace AIMS.Web.Ui.Controllers;
 
 [Authorize(Roles = "Owner,Manager")]
 public class CategoryController : Controller
 {
-    private readonly ICategoryFacade _categories; private readonly IProductFacade _products;
-    public CategoryController(ICategoryFacade categories, IProductFacade products) { _categories = categories; _products = products; }
+    private readonly ICategoryFacade _categories;
+    private readonly IProductFacade _products;
+
+    public CategoryController(ICategoryFacade categories, IProductFacade products)
+    {
+        _categories = categories;
+        _products = products;
+    }
+
     [HttpGet]
     public async Task<IActionResult> Index()
     {
-        var c = await _categories.GetCategoriesAsync(); var p = await _products.GetProductsAsync();
-        return View(new CategoryIndexViewModel { Categories = c.OrderBy(x => x.Name).ToList(), ProductCounts = p.GroupBy(x => x.CategoryId).ToDictionary(x => x.Key, x => x.Count()) });
+        var categories = await _categories.GetCategoriesAsync();
+        var products = await _products.GetProductsAsync();
+
+        return View(new CategoryIndexViewModel
+        {
+            Categories = categories.OrderBy(x => x.Name).ToList(),
+            ProductCounts = products
+                .GroupBy(x => x.CategoryId)
+                .ToDictionary(x => x.Key, x => x.Count())
+        });
     }
-    [HttpGet] public async Task<IActionResult> Create() { await Parents(); return View(new CategoryFormViewModel()); }
-    [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> Create(CategoryFormViewModel m)
+
+    [HttpGet]
+    public async Task<IActionResult> Create()
     {
-        ModelState.Remove(nameof(m.CategoryId)); await Validate(m, null); if (!ModelState.IsValid) { await Parents(); return View(m); }
-        await _categories.AddCategoryAsync(new Category { Name = m.Name.Trim(), NormalizedName = Norm(m.Name), ParentCategoryId = m.ParentCategoryId });
-        TempData["SuccessMessage"] = "Category created."; return RedirectToAction(nameof(Index));
+        await LoadParentOptionsAsync();
+        return View(new CategoryFormViewModel());
     }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Create(CategoryFormViewModel model)
+    {
+        ModelState.Remove(nameof(model.CategoryId));
+        await ValidateCategoryAsync(model, editingId: null);
+
+        if (!ModelState.IsValid)
+        {
+            await LoadParentOptionsAsync();
+            return View(model);
+        }
+
+        await _categories.AddCategoryAsync(new Category
+        {
+            Name = model.Name.Trim(),
+            NormalizedName = Normalize(model.Name),
+            ParentCategoryId = model.ParentCategoryId
+        });
+
+        TempData["SuccessMessage"] = "Category created.";
+        return RedirectToAction(nameof(Index));
+    }
+
     [HttpGet]
     public async Task<IActionResult> Edit(long id)
     {
-        var c = await _categories.GetCategoryByIdAsync(id); if (c == null) return NotFound(); await Parents(id);
-        return View(new CategoryFormViewModel { CategoryId = id, Name = c.Name, ParentCategoryId = c.ParentCategoryId });
+        var category = await _categories.GetCategoryByIdAsync(id);
+        if (category == null)
+            return NotFound();
+
+        await LoadParentOptionsAsync(id);
+        return View(new CategoryFormViewModel
+        {
+            CategoryId = id,
+            Name = category.Name,
+            ParentCategoryId = category.ParentCategoryId
+        });
     }
-    [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> Edit(long id, CategoryFormViewModel m)
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Edit(long id, CategoryFormViewModel model)
     {
-        if (id != m.CategoryId) return BadRequest(); var c = await _categories.GetCategoryByIdAsync(id); if (c == null) return NotFound();
-        ModelState.Remove(nameof(m.CategoryId)); await Validate(m, id); if (!ModelState.IsValid) { await Parents(id); return View(m); }
-        c.Name = m.Name.Trim(); c.NormalizedName = Norm(m.Name); c.ParentCategoryId = m.ParentCategoryId; await _categories.UpdateCategoryAsync(c);
-        TempData["SuccessMessage"] = "Category updated."; return RedirectToAction(nameof(Index));
+        if (id != model.CategoryId)
+            return BadRequest();
+
+        var category = await _categories.GetCategoryByIdAsync(id);
+        if (category == null)
+            return NotFound();
+
+        ModelState.Remove(nameof(model.CategoryId));
+        await ValidateCategoryAsync(model, editingId: id);
+
+        if (!ModelState.IsValid)
+        {
+            await LoadParentOptionsAsync(id);
+            return View(model);
+        }
+
+        category.Name = model.Name.Trim();
+        category.NormalizedName = Normalize(model.Name);
+        category.ParentCategoryId = model.ParentCategoryId;
+
+        if (!await _categories.UpdateCategoryAsync(category))
+            return NotFound();
+
+        TempData["SuccessMessage"] = "Category updated.";
+        return RedirectToAction(nameof(Index));
     }
-    [HttpPost, ValidateAntiForgeryToken]
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
     public async Task<IActionResult> Delete(long id)
     {
-        var c = await _categories.GetCategoryByIdAsync(id); if (c == null) return NotFound();
-        var all = await _categories.GetCategoriesAsync(); var products = await _products.GetProductsAsync();
-        if (products.Any(x => x.CategoryId == id) || all.Any(x => x.ParentCategoryId == id)) { TempData["ErrorMessage"] = "Reassign products and child categories before deleting this category."; return RedirectToAction(nameof(Index)); }
-        await _categories.DeleteCategoryAsync(id); TempData["SuccessMessage"] = "Category deleted."; return RedirectToAction(nameof(Index));
-    }
-    private async Task Validate(CategoryFormViewModel m, long? editing)
-    {
-        var all = await _categories.GetCategoriesAsync(); var n = Norm(m.Name);
-        if (all.Any(x => x.CategoryId != editing && Norm(x.Name) == n)) ModelState.AddModelError(nameof(m.Name), "This category name already exists.");
-        if (m.ParentCategoryId.HasValue)
+        var category = await _categories.GetCategoryByIdAsync(id);
+        if (category == null)
+            return NotFound();
+
+        var allCategories = await _categories.GetCategoriesAsync();
+        var products = await _products.GetProductsAsync();
+
+        if (products.Any(x => x.CategoryId == id) || allCategories.Any(x => x.ParentCategoryId == id))
         {
-            if (!all.Any(x => x.CategoryId == m.ParentCategoryId)) ModelState.AddModelError(nameof(m.ParentCategoryId), "Select an existing parent.");
-            else
+            TempData["ErrorMessage"] = "Reassign products and child categories before deleting this category.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        await _categories.DeleteCategoryAsync(id);
+        TempData["SuccessMessage"] = "Category deleted.";
+        return RedirectToAction(nameof(Index));
+    }
+
+    private async Task ValidateCategoryAsync(CategoryFormViewModel model, long? editingId)
+    {
+        if (string.IsNullOrWhiteSpace(model.Name))
+            ModelState.AddModelError(nameof(model.Name), "Category name is required.");
+
+        var allCategories = await _categories.GetCategoriesAsync();
+        var normalized = Normalize(model.Name);
+
+        if (normalized.Length > 0 &&
+            allCategories.Any(x => x.CategoryId != editingId && Normalize(x.Name) == normalized))
+        {
+            ModelState.AddModelError(nameof(model.Name), "This category name already exists.");
+        }
+
+        if (!model.ParentCategoryId.HasValue)
+            return;
+
+        if (!allCategories.Any(x => x.CategoryId == model.ParentCategoryId))
+        {
+            ModelState.AddModelError(nameof(model.ParentCategoryId), "Select an existing parent.");
+            return;
+        }
+
+        var currentId = model.ParentCategoryId;
+        var visited = new HashSet<long>();
+
+        while (currentId.HasValue && visited.Add(currentId.Value))
+        {
+            if (editingId.HasValue && currentId == editingId)
             {
-                var id = m.ParentCategoryId; var visited = new HashSet<long>(); while (id.HasValue && visited.Add(id.Value))
-                {
-                    if (editing.HasValue && id == editing) { ModelState.AddModelError(nameof(m.ParentCategoryId), "A category cannot be its own parent or a descendant."); break; }
-                    id = all.FirstOrDefault(x => x.CategoryId == id)?.ParentCategoryId;
-                }
+                ModelState.AddModelError(
+                    nameof(model.ParentCategoryId),
+                    "A category cannot be its own parent or a descendant.");
+                break;
             }
+
+            currentId = allCategories.FirstOrDefault(x => x.CategoryId == currentId)?.ParentCategoryId;
         }
     }
-    private async Task Parents(long? except = null) { ViewBag.ParentCategories = (await _categories.GetCategoriesAsync()).Where(x => x.CategoryId != except).OrderBy(x => x.Name).ToList(); }
-    private static string Norm(string? s) => (s ?? "").Trim().ToUpperInvariant();
+
+    private async Task LoadParentOptionsAsync(long? exceptId = null)
+    {
+        ViewBag.ParentCategories = (await _categories.GetCategoriesAsync())
+            .Where(x => x.CategoryId != exceptId)
+            .OrderBy(x => x.Name)
+            .ToList();
+    }
+
+    private static string Normalize(string? value) => (value ?? string.Empty).Trim().ToUpperInvariant();
 }

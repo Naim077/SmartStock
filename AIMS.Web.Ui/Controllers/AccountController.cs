@@ -61,6 +61,9 @@ public class AccountController : Controller
         if (!ModelState.IsValid)
             return View(model);
 
+        var email = model.Email.Trim();
+        var displayName = model.DisplayName.Trim();
+
         // Serialize the first-user check and all Identity/profile/role writes.
         // UserManager is backed by this same scoped ApplicationDbContext.
         await using var transaction = await _context.Database
@@ -81,8 +84,8 @@ public class AccountController : Controller
             user = new IdentityUser<Guid>
             {
                 Id = Guid.NewGuid(),
-                UserName = model.Email,
-                Email = model.Email,
+                UserName = email,
+                Email = email,
                 EmailConfirmed = false
             };
 
@@ -100,7 +103,7 @@ public class AccountController : Controller
             var profile = new UserProfile
             {
                 UserId = user.Id,
-                DisplayName = model.DisplayName,
+                DisplayName = displayName,
                 IsActive = true,
                 MustChangePassword = false,
                 CreatedUtc = DateTime.UtcNow
@@ -135,7 +138,7 @@ public class AccountController : Controller
             return View(model);
         }
 
-        await _signInManager.SignInAsync(user!, isPersistent: false);
+        await _signInManager.SignInAsync(user, isPersistent: false);
         return RedirectToAction("Index", "Dashboard");
     }
 
@@ -151,9 +154,7 @@ public class AccountController : Controller
     [HttpPost]
     [AllowAnonymous]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Login(
-        LoginViewModel model,
-        string? returnUrl = null)
+    public async Task<IActionResult> Login(LoginViewModel model, string? returnUrl = null)
     {
         ViewData["ReturnUrl"] = returnUrl;
         await SetRegistrationAvailabilityAsync();
@@ -162,19 +163,15 @@ public class AccountController : Controller
             return View(model);
 
         var result = await _signInManager.PasswordSignInAsync(
-            model.Email,
+            model.Email.Trim(),
             model.Password,
             model.RememberMe,
-            lockoutOnFailure: true
-        );
+            lockoutOnFailure: true);
 
         if (result.Succeeded)
         {
-            if (!string.IsNullOrEmpty(returnUrl) &&
-                Url.IsLocalUrl(returnUrl))
-            {
+            if (!string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl))
                 return LocalRedirect(returnUrl);
-            }
 
             return RedirectToAction("Index", "Dashboard");
         }
@@ -183,24 +180,13 @@ public class AccountController : Controller
         {
             ModelState.AddModelError(
                 string.Empty,
-                "Your account is temporarily locked. Please try again later."
-            );
+                "Your account is temporarily locked. Please try again later.");
 
             return View(model);
         }
 
-        ModelState.AddModelError(
-            string.Empty,
-            "Invalid email or password."
-        );
-
+        ModelState.AddModelError(string.Empty, "Invalid email or password.");
         return View(model);
-    }
-
-    private async Task SetRegistrationAvailabilityAsync()
-    {
-        // Public registration is only available while bootstrapping the first Owner.
-        ViewBag.CanSelfRegister = !await _userManager.Users.AnyAsync();
     }
 
     [HttpGet]
@@ -216,5 +202,11 @@ public class AccountController : Controller
     {
         await _signInManager.SignOutAsync();
         return RedirectToAction("Login", "Account");
+    }
+
+    private async Task SetRegistrationAvailabilityAsync()
+    {
+        // Public registration is only available while bootstrapping the first Owner.
+        ViewBag.CanSelfRegister = !await _userManager.Users.AnyAsync();
     }
 }

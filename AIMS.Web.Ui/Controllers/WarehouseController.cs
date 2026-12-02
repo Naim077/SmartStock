@@ -11,8 +11,10 @@ public class WarehouseController : Controller
 {
     private readonly IWarehouseFacade _warehouseFacade;
 
-    public WarehouseController(IWarehouseFacade warehouseFacade) =>
+    public WarehouseController(IWarehouseFacade warehouseFacade)
+    {
         _warehouseFacade = warehouseFacade;
+    }
 
     [HttpGet]
     public async Task<IActionResult> Index(bool includeInactive = false)
@@ -22,7 +24,10 @@ public class WarehouseController : Controller
     }
 
     [HttpGet]
-    public IActionResult Create() => View(new WarehouseFormViewModel());
+    public IActionResult Create()
+    {
+        return View(new WarehouseFormViewModel());
+    }
 
     [HttpPost]
     [ValidateAntiForgeryToken]
@@ -43,7 +48,7 @@ public class WarehouseController : Controller
         {
             Code = code,
             Name = model.Name.Trim(),
-            Address = model.Address,
+            Address = string.IsNullOrWhiteSpace(model.Address) ? null : model.Address.Trim(),
             IsActive = true,
             CreatedUtc = DateTime.UtcNow
         });
@@ -86,6 +91,7 @@ public class WarehouseController : Controller
         var code = model.Code.Trim().ToUpperInvariant();
         var duplicate = (await _warehouseFacade.GetWarehousesAsync(includeInactive: true))
             .Any(x => x.WarehouseId != id && x.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
+
         if (duplicate)
         {
             ModelState.AddModelError(nameof(model.Code), "A warehouse with this code already exists.");
@@ -108,8 +114,9 @@ public class WarehouseController : Controller
 
         warehouse.Code = code;
         warehouse.Name = model.Name.Trim();
-        warehouse.Address = model.Address;
+        warehouse.Address = string.IsNullOrWhiteSpace(model.Address) ? null : model.Address.Trim();
         warehouse.IsActive = model.IsActive;
+
         if (!await _warehouseFacade.UpdateWarehouseAsync(warehouse))
             return NotFound();
 
@@ -143,8 +150,13 @@ public class WarehouseController : Controller
         }
 
         warehouse.IsActive = !warehouse.IsActive;
-        await _warehouseFacade.UpdateWarehouseAsync(warehouse);
-        TempData["SuccessMessage"] = warehouse.IsActive ? "Warehouse activated." : "Warehouse deactivated. Historical stock and transaction records were preserved.";
+        if (!await _warehouseFacade.UpdateWarehouseAsync(warehouse))
+            return NotFound();
+
+        TempData["SuccessMessage"] = warehouse.IsActive
+            ? "Warehouse activated."
+            : "Warehouse deactivated. Historical stock and transaction records were preserved.";
+
         return RedirectToAction(nameof(Index));
     }
 }
