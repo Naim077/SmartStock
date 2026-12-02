@@ -1,3 +1,4 @@
+@using System.Text.Json
 @using AIMS.Entities
 @model List<Sale>
 @{
@@ -35,10 +36,23 @@
             @if (!Model.Any()) { <tr><td colspan="8">No sales records found.</td></tr> }
             @foreach (var sale in Model) {
                 var doc = docs[sale.DocumentId];
+                var qvPayload = JsonSerializer.Serialize(new[]
+                {
+                    new { label = "Invoice", value = doc.DocumentNo ?? $"SALE-{sale.DocumentId}" },
+                    new { label = "Customer", value = sale.CustomerNameSnapshot },
+                    new { label = "Warehouse", value = warehouseNames.GetValueOrDefault(sale.WarehouseId, "—") },
+                    new { label = "Line items", value = lineCounts.GetValueOrDefault(sale.DocumentId).ToString() },
+                    new { label = "Status", value = doc.Status },
+                    new { label = "Total", value = $"{doc.CurrencyCode} {sale.TotalAmount:N2}" },
+                    new { label = "Created", value = doc.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt") }
+                });
                 <tr><td>@(doc.DocumentNo ?? $"SALE-{sale.DocumentId}")</td><td>@sale.CustomerNameSnapshot</td><td>@(warehouseNames.TryGetValue(sale.WarehouseId, out var warehouseName) ? warehouseName : "—")</td>
                     <td>@(lineCounts.TryGetValue(sale.DocumentId, out var count) ? count : 0)</td>
                     <td>@doc.Status</td><td>BDT @sale.TotalAmount.ToString("N2")</td><td>@doc.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
                     <td>
+                        <button type="button" class="icon-button" title="View sale" aria-label="View invoice @(doc.DocumentNo ?? $"SALE-{sale.DocumentId}")" data-quick-view data-qv-title="@(doc.DocumentNo ?? $"SALE-{sale.DocumentId}")" data-qv-items="@qvPayload">
+                            <svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg>
+                        </button>
                         @if (doc.Status.Equals("Draft", StringComparison.OrdinalIgnoreCase))
                         {
                             <a asp-controller="Sales" asp-action="Edit" asp-route-id="@sale.DocumentId" class="button button-secondary">Edit</a>
