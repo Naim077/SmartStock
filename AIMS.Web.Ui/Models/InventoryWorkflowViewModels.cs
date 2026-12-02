@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 namespace AIMS.Web.Ui.Models;
+
 public sealed class GoodsReceiptEntryViewModel
 {
     public long PurchaseOrderId { get; set; }

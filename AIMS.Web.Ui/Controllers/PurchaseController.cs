@@ -193,9 +193,9 @@ namespace AIMS.Web.Ui.Controllers
                     CreatedByUserId = userId,
                     CreatedUtc = DateTime.UtcNow
                 };
-    
+
                 await _documentFacade.AddDocumentAsync(document);
-    
+
                 var purchaseOrder = new PurchaseOrder
                 {
                     DocumentId = document.DocumentId,
@@ -206,13 +206,13 @@ namespace AIMS.Web.Ui.Controllers
                     SupplierAddressSnapshot = supplier.Address,
                     PaymentTermsDaysSnapshot = supplier.PaymentTermsDays
                 };
-    
+
                 await _purchaseOrderFacade.AddPurchaseOrderAsync(purchaseOrder);
-    
+
                 for (var i = 0; i < productIds.Length; i++)
                 {
                     var product = selectedProducts[productIds[i]];
-    
+
                     // DocumentLine owns the identity LineId. PurchaseOrderLine reuses it
                     // because the SQL schema links these two rows by (LineId, DocumentId, ProductId).
                     var documentLine = new DocumentLine
@@ -221,9 +221,9 @@ namespace AIMS.Web.Ui.Controllers
                         LineNumber = checked((short)(i + 1)),
                         ProductId = product.ProductId
                     };
-    
+
                     await _documentLineFacade.AddDocumentLineAsync(documentLine);
-    
+
                     var purchaseOrderLine = new PurchaseOrderLine
                     {
                         LineId = documentLine.LineId,
@@ -236,11 +236,11 @@ namespace AIMS.Web.Ui.Controllers
                         NetReceivedQuantity = 0,
                         ClosedQuantity = 0
                     };
-    
+
                     await _purchaseOrderLineFacade.AddPurchaseOrderLineAsync(purchaseOrderLine);
                 }
-    
-    
+
+
                 await transaction.CommitAsync();
             }
             catch (Exception exception)

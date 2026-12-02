@@ -86,14 +86,25 @@ public sealed class InventoryPostingService : IInventoryPostingService
                 x.DocumentId == documentId && x.VersionNo == document.CurrentVersionNo);
             if (!versionExists)
             {
-                var json = JsonSerializer.Serialize(new { document.DocumentId, document.DocumentKind,
-                    document.DocumentNo, document.Status, document.CurrentVersionNo, document.CurrencyCode,
-                    document.CreatedByUserId, document.CreatedUtc });
+                var json = JsonSerializer.Serialize(new
+                {
+                    document.DocumentId,
+                    document.DocumentKind,
+                    document.DocumentNo,
+                    document.Status,
+                    document.CurrentVersionNo,
+                    document.CurrencyCode,
+                    document.CreatedByUserId,
+                    document.CreatedUtc
+                });
                 _db.DocumentVersions.Add(new DocumentVersion
                 {
-                    DocumentId = documentId, VersionNo = document.CurrentVersionNo,
-                    PayloadHash = SHA256.HashData(Encoding.UTF8.GetBytes(json)), SnapshotJson = json,
-                    CapturedByUserId = actorId, CapturedUtc = DateTime.UtcNow
+                    DocumentId = documentId,
+                    VersionNo = document.CurrentVersionNo,
+                    PayloadHash = SHA256.HashData(Encoding.UTF8.GetBytes(json)),
+                    SnapshotJson = json,
+                    CapturedByUserId = actorId,
+                    CapturedUtc = DateTime.UtcNow
                 });
                 await _db.SaveChangesAsync();
             }
@@ -215,9 +226,15 @@ public sealed class InventoryPostingService : IInventoryPostingService
             poLine.NetReceivedQuantity = Qty(poLine.NetReceivedQuantity + line.Quantity);
             _db.StockMovements.Add(new StockMovement
             {
-                PostingId = posting.PostingId, SourceLineId = line.LineId, ProductId = line.ProductId,
-                ProductBatchId = batch.ProductBatchId, Bucket = Available, MovementKind = "GoodsReceipt",
-                QuantityDelta = line.Quantity, ValueDelta = value, Reason = $"Goods receipt {document.DocumentId}"
+                PostingId = posting.PostingId,
+                SourceLineId = line.LineId,
+                ProductId = line.ProductId,
+                ProductBatchId = batch.ProductBatchId,
+                Bucket = Available,
+                MovementKind = "GoodsReceipt",
+                QuantityDelta = line.Quantity,
+                ValueDelta = value,
+                Reason = $"Goods receipt {document.DocumentId}"
             });
         }
 
@@ -283,14 +300,24 @@ public sealed class InventoryPostingService : IInventoryPostingService
                 remaining = Qty(remaining - take);
                 _db.SaleBatchAllocations.Add(new SaleBatchAllocation
                 {
-                    SaleLineId = line.LineId, SaleId = sale.DocumentId, ProductId = line.ProductId,
-                    ProductBatchId = batch.ProductBatchId, Quantity = take, InventoryValue = value
+                    SaleLineId = line.LineId,
+                    SaleId = sale.DocumentId,
+                    ProductId = line.ProductId,
+                    ProductBatchId = batch.ProductBatchId,
+                    Quantity = take,
+                    InventoryValue = value
                 });
                 _db.StockMovements.Add(new StockMovement
                 {
-                    PostingId = posting.PostingId, SourceLineId = line.LineId, ProductId = line.ProductId,
-                    ProductBatchId = batch.ProductBatchId, Bucket = Available, MovementKind = "Sale",
-                    QuantityDelta = -take, ValueDelta = -value, Reason = $"Sale {sale.DocumentId}"
+                    PostingId = posting.PostingId,
+                    SourceLineId = line.LineId,
+                    ProductId = line.ProductId,
+                    ProductBatchId = batch.ProductBatchId,
+                    Bucket = Available,
+                    MovementKind = "Sale",
+                    QuantityDelta = -take,
+                    ValueDelta = -value,
+                    Reason = $"Sale {sale.DocumentId}"
                 });
             }
             if (remaining > 0) return "Insufficient available stock after batch allocation.";
@@ -368,9 +395,15 @@ public sealed class InventoryPostingService : IInventoryPostingService
             pb.LastPostingId = posting.PostingId;
             _db.StockMovements.Add(new StockMovement
             {
-                PostingId = posting.PostingId, SourceLineId = line.LineId, ProductId = line.ProductId,
-                ProductBatchId = batch.ProductBatchId, Bucket = bucket, MovementKind = "SalesReturn",
-                QuantityDelta = line.Quantity, ValueDelta = value, Reason = $"Return from sale {sale.DocumentId}"
+                PostingId = posting.PostingId,
+                SourceLineId = line.LineId,
+                ProductId = line.ProductId,
+                ProductBatchId = batch.ProductBatchId,
+                Bucket = bucket,
+                MovementKind = "SalesReturn",
+                QuantityDelta = line.Quantity,
+                ValueDelta = value,
+                Reason = $"Return from sale {sale.DocumentId}"
             });
         }
         ret.PostingId = posting.PostingId;
@@ -404,9 +437,13 @@ public sealed class InventoryPostingService : IInventoryPostingService
             {
                 targetBatch = new ProductBatch
                 {
-                    ProductId = source.ProductId, WarehouseId = targetId, IsUnbatched = source.IsUnbatched,
-                    BatchNumber = source.BatchNumber, NormalizedBatchNumber = source.NormalizedBatchNumber,
-                    ExpiryDate = source.ExpiryDate, FirstReceivedUtc = source.FirstReceivedUtc
+                    ProductId = source.ProductId,
+                    WarehouseId = targetId,
+                    IsUnbatched = source.IsUnbatched,
+                    BatchNumber = source.BatchNumber,
+                    NormalizedBatchNumber = source.NormalizedBatchNumber,
+                    ExpiryDate = source.ExpiryDate,
+                    FirstReceivedUtc = source.FirstReceivedUtc
                 };
                 _db.ProductBatches.Add(targetBatch);
             }
@@ -455,15 +492,27 @@ public sealed class InventoryPostingService : IInventoryPostingService
 
             _db.StockMovements.Add(new StockMovement
             {
-                PostingId = posting.PostingId, SourceLineId = line.LineId, ProductId = line.ProductId,
-                ProductBatchId = src.ProductBatchId, Bucket = line.Bucket, MovementKind = "TransferOut",
-                QuantityDelta = -line.QuantityDelta, ValueDelta = -value, Reason = $"Transfer to warehouse {targetId}"
+                PostingId = posting.PostingId,
+                SourceLineId = line.LineId,
+                ProductId = line.ProductId,
+                ProductBatchId = src.ProductBatchId,
+                Bucket = line.Bucket,
+                MovementKind = "TransferOut",
+                QuantityDelta = -line.QuantityDelta,
+                ValueDelta = -value,
+                Reason = $"Transfer to warehouse {targetId}"
             });
             _db.StockMovements.Add(new StockMovement
             {
-                PostingId = posting.PostingId, SourceLineId = line.LineId, ProductId = line.ProductId,
-                ProductBatchId = dst.ProductBatchId, Bucket = targetBucket, MovementKind = "TransferIn",
-                QuantityDelta = line.QuantityDelta, ValueDelta = value, Reason = $"Transfer from warehouse {sourceId}"
+                PostingId = posting.PostingId,
+                SourceLineId = line.LineId,
+                ProductId = line.ProductId,
+                ProductBatchId = dst.ProductBatchId,
+                Bucket = targetBucket,
+                MovementKind = "TransferIn",
+                QuantityDelta = line.QuantityDelta,
+                ValueDelta = value,
+                Reason = $"Transfer from warehouse {sourceId}"
             });
         }
         await _db.SaveChangesAsync();
@@ -521,9 +570,15 @@ public sealed class InventoryPostingService : IInventoryPostingService
             pb.LastPostingId = posting.PostingId;
             _db.StockMovements.Add(new StockMovement
             {
-                PostingId = posting.PostingId, SourceLineId = line.LineId, ProductId = line.ProductId,
-                ProductBatchId = line.ProductBatchId, Bucket = line.Bucket, MovementKind = "StockAdjustment",
-                QuantityDelta = line.QuantityDelta, ValueDelta = valueDelta, Reason = change.Reason
+                PostingId = posting.PostingId,
+                SourceLineId = line.LineId,
+                ProductId = line.ProductId,
+                ProductBatchId = line.ProductBatchId,
+                Bucket = line.Bucket,
+                MovementKind = "StockAdjustment",
+                QuantityDelta = line.QuantityDelta,
+                ValueDelta = valueDelta,
+                Reason = change.Reason
             });
         }
 
@@ -534,17 +589,24 @@ public sealed class InventoryPostingService : IInventoryPostingService
             var payload = JsonSerializer.Serialize(new { document.DocumentId, document.CurrentVersionNo, change.ChangeKind, change.Reason, lines });
             _db.DocumentVersions.Add(new DocumentVersion
             {
-                DocumentId = document.DocumentId, VersionNo = document.CurrentVersionNo,
-                PayloadHash = SHA256.HashData(Encoding.UTF8.GetBytes(payload)), SnapshotJson = payload,
-                CapturedByUserId = posting.ActorUserId, CapturedUtc = posting.PostedUtc
+                DocumentId = document.DocumentId,
+                VersionNo = document.CurrentVersionNo,
+                PayloadHash = SHA256.HashData(Encoding.UTF8.GetBytes(payload)),
+                SnapshotJson = payload,
+                CapturedByUserId = posting.ActorUserId,
+                CapturedUtc = posting.PostedUtc
             });
             await _db.SaveChangesAsync();
         }
         _db.Approvals.Add(new Approval
         {
-            DocumentId = document.DocumentId, VersionNo = document.CurrentVersionNo,
-            Purpose = "StockAdjustment", Decision = "Approved", Reason = change.Reason,
-            ReviewedByUserId = posting.ActorUserId, ReviewedUtc = posting.PostedUtc
+            DocumentId = document.DocumentId,
+            VersionNo = document.CurrentVersionNo,
+            Purpose = "StockAdjustment",
+            Decision = "Approved",
+            Reason = change.Reason,
+            ReviewedByUserId = posting.ActorUserId,
+            ReviewedUtc = posting.PostedUtc
         });
         await _db.SaveChangesAsync();
         return null;
