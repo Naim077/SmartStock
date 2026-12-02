@@ -155,10 +155,25 @@ public class StockController : Controller
 
         var filteredIds = changes.Select(c => c.DocumentId).ToHashSet();
         ViewBag.Documents = documents;
-        ViewBag.LineCounts = lines
-            .Where(x => filteredIds.Contains(x.DocumentId))
+        var filteredLines = visibleLines.Where(x => filteredIds.Contains(x.DocumentId)).ToList();
+        ViewBag.LineCounts = filteredLines
             .GroupBy(x => x.DocumentId)
             .ToDictionary(x => x.Key, x => x.Count());
+        var productNames = (await _productFacade.GetProductsAsync())
+            .ToDictionary(x => x.ProductId, x => x.Name);
+        ViewBag.LineSummaries = filteredLines
+            .GroupBy(x => x.DocumentId)
+            .ToDictionary(group => group.Key, group =>
+            {
+                var items = group.Take(8).Select(line =>
+                {
+                    var productName = productNames.GetValueOrDefault(line.ProductId, "Product " + line.ProductId);
+                    return $"{productName} · {line.QuantityDelta:N2} [{line.Bucket}]";
+                }).ToList();
+                if (group.Count() > 8)
+                    items.Add($"+{group.Count() - 8} more line(s)");
+                return string.Join("; ", items);
+            });
         ViewBag.Search = search ?? string.Empty;
 
         return View(changes.OrderByDescending(x => documents[x.DocumentId].CreatedUtc).ToList());
