@@ -60,7 +60,7 @@
                             <a asp-controller="Sales" asp-action="Edit" asp-route-id="@sale.DocumentId" class="button button-secondary">Edit</a>
                             <form asp-controller="Sales" asp-action="Delete" asp-route-id="@sale.DocumentId" method="post" style="display:inline">
                                 @Html.AntiForgeryToken()
-                                <button type="submit" class="button button-secondary" onclick="return confirm('Delete this draft sale?')">Delete</button>
+                                <button type="submit" class="button button-secondary" data-confirm="Delete this draft sale? This cannot be undone." data-confirm-title="Delete draft sale" data-confirm-action="Delete" data-confirm-danger="true">Delete</button>
                             </form>
                         }
                         else { <span>Posted record</span> }
