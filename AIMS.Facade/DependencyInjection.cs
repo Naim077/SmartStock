@@ -65,6 +65,7 @@ namespace AIMS.Facade
             services.AddScoped<ISupplierFacade, SupplierFacade>();
             services.AddScoped<IUserPermissionFacade, UserPermissionFacade>();
             services.AddScoped<IUserProfileFacade, UserProfileFacade>();
+            services.AddScoped<IWarehouseFacade, WarehouseFacade>();
             return services;
         }
     }

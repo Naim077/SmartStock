@@ -10,6 +10,10 @@ public class SaleEntryViewModel
     [Range(1, long.MaxValue)]
     public long CustomerId { get; set; }
 
+    [Required]
+    [Range(1, long.MaxValue)]
+    public long WarehouseId { get; set; }
+
     public List<SaleEntryLineViewModel> Lines { get; set; } = new();
 }
 

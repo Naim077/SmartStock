@@ -21,9 +21,9 @@ namespace AIMS.Facade.Implementation
             return await _productStockBalanceRepository.GetAllAsync();
         }
 
-        public async Task<ProductStockBalance?> GetProductStockBalanceByIdAsync(long productId)
+        public async Task<ProductStockBalance?> GetProductStockBalanceByIdAsync(long warehouseId, long productId)
         {
-            return await _productStockBalanceRepository.GetByIdAsync(productId);
+            return await _productStockBalanceRepository.GetByIdAsync(warehouseId, productId);
         }
 
         public async Task AddProductStockBalanceAsync(ProductStockBalance productStockBalance)
@@ -35,7 +35,7 @@ namespace AIMS.Facade.Implementation
         public async Task<bool> UpdateProductStockBalanceAsync(ProductStockBalance productStockBalance)
         {
             ArgumentNullException.ThrowIfNull(productStockBalance);
-            var existing = await _productStockBalanceRepository.GetByIdAsync(productStockBalance.ProductId);
+            var existing = await _productStockBalanceRepository.GetByIdAsync(productStockBalance.WarehouseId, productStockBalance.ProductId);
             if (existing == null)
                 return false;
 
@@ -43,13 +43,13 @@ namespace AIMS.Facade.Implementation
             return true;
         }
 
-        public async Task<bool> DeleteProductStockBalanceAsync(long productId)
+        public async Task<bool> DeleteProductStockBalanceAsync(long warehouseId, long productId)
         {
-            var existing = await _productStockBalanceRepository.GetByIdAsync(productId);
+            var existing = await _productStockBalanceRepository.GetByIdAsync(warehouseId, productId);
             if (existing == null)
                 return false;
 
-            await _productStockBalanceRepository.DeleteAsync(productId);
+            await _productStockBalanceRepository.DeleteAsync(warehouseId, productId);
             return true;
         }
     }

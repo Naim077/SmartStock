@@ -3,6 +3,7 @@
 @{
     var products = (IEnumerable<Product>)ViewBag.Products;
     var batches = (IEnumerable<ProductBatch>)ViewBag.Batches;
+    var warehouses = ((IEnumerable<Warehouse>)ViewBag.Warehouses).ToDictionary(x => x.WarehouseId, x => x.Name);
     var isEdit = Model.DocumentId > 0;
 }
 <form asp-controller="Stock" asp-action="@ViewBag.FormAction" asp-route-id="@(isEdit ? Model.DocumentId : null)" method="post" class="card" style="padding:24px">
@@ -28,7 +29,7 @@
                     </select></td>
                     <td><select name="Lines[@i].ProductBatchId" class="form-control" required>
                         <option value="">Select batch</option>
-                        @foreach (var batch in batches) { <option value="@batch.ProductBatchId" selected="@(Model.Lines[i].ProductBatchId == batch.ProductBatchId)">@batch.ProductBatchId - @(batch.IsUnbatched ? "Unbatched" : batch.BatchNumber ?? "Batch")</option> }
+                        @foreach (var batch in batches) { <option value="@batch.ProductBatchId" selected="@(Model.Lines[i].ProductBatchId == batch.ProductBatchId)">@batch.ProductBatchId - @(batch.IsUnbatched ? "Unbatched" : batch.BatchNumber ?? "Batch") — @warehouses.GetValueOrDefault(batch.WarehouseId, "Warehouse") — @warehouses.GetValueOrDefault(batch.WarehouseId, "Warehouse")</option> }
                     </select></td>
                     <td><input name="Lines[@i].Bucket" value="@Model.Lines[i].Bucket" class="form-control" placeholder="Stock bucket" required /></td>
                     <td><input name="Lines[@i].QuantityDelta" value="@Model.Lines[i].QuantityDelta" type="number" step="0.01" class="form-control" required /></td>
@@ -45,7 +46,7 @@
             </select></td>
             <td><select name="Lines[__index__].ProductBatchId" class="form-control" required>
                 <option value="">Select batch</option>
-                @foreach (var batch in batches) { <option value="@batch.ProductBatchId">@batch.ProductBatchId - @(batch.IsUnbatched ? "Unbatched" : batch.BatchNumber ?? "Batch")</option> }
+                @foreach (var batch in batches) { <option value="@batch.ProductBatchId">@batch.ProductBatchId - @(batch.IsUnbatched ? "Unbatched" : batch.BatchNumber ?? "Batch") — @warehouses.GetValueOrDefault(batch.WarehouseId, "Warehouse")</option> }
             </select></td>
             <td><input name="Lines[__index__].Bucket" class="form-control" placeholder="Stock bucket" required /></td>
             <td><input name="Lines[__index__].QuantityDelta" value="0" type="number" step="0.01" class="form-control" required /></td>

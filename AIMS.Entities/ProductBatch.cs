@@ -12,6 +12,7 @@ public class ProductBatch
     [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
     public long ProductBatchId { get; set; }
     public long ProductId { get; set; }
+    public long WarehouseId { get; set; }
     public bool IsUnbatched { get; set; }
     [Column(TypeName = "nvarchar(max)")]
     public string? BatchNumber { get; set; }

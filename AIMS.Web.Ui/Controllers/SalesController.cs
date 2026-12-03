@@ -1,15 +1,14 @@
+using System.Security.Claims;
 using AIMS.DataAccess;
 using AIMS.Entities;
 using AIMS.Facade.Interface;
 using AIMS.Web.Ui.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using System.Security.Claims;
 
 namespace AIMS.Web.Ui.Controllers;
 
-[Authorize]
+[Authorize(Roles = "Owner,Manager,Sales Staff")]
 public class SalesController : Controller
 {
     private readonly ISaleFacade _saleFacade;
@@ -20,6 +19,7 @@ public class SalesController : Controller
     private readonly IProductFacade _productFacade;
     private readonly IBusinessSettingsFacade _settingsFacade;
     private readonly ApplicationDbContext _db;
+    private readonly IWarehouseFacade _warehouseFacade;
 
     public SalesController(
         ISaleFacade saleFacade,
@@ -29,7 +29,8 @@ public class SalesController : Controller
         ICustomerFacade customerFacade,
         IProductFacade productFacade,
         IBusinessSettingsFacade settingsFacade,
-        ApplicationDbContext db)
+        ApplicationDbContext db,
+        IWarehouseFacade warehouseFacade)
     {
         _saleFacade = saleFacade;
         _documentFacade = documentFacade;
@@ -39,42 +40,71 @@ public class SalesController : Controller
         _productFacade = productFacade;
         _settingsFacade = settingsFacade;
         _db = db;
+        _warehouseFacade = warehouseFacade;
     }
 
     [HttpGet]
     public async Task<IActionResult> Index(string? search, string? status)
     {
-        var sales = await _saleFacade.GetSalesAsync();
+        var accessibleWarehouses = await GetAccessibleWarehousesAsync();
+        var accessibleWarehouseIds = accessibleWarehouses.Select(x => x.WarehouseId).ToHashSet();
+        ViewBag.WarehouseNames = accessibleWarehouses.ToDictionary(x => x.WarehouseId, x => x.Name);
+
+        var sales = (await _saleFacade.GetSalesAsync())
+            .Where(x => accessibleWarehouseIds.Contains(x.WarehouseId))
+            .ToList();
         var allDocuments = await _documentFacade.GetDocumentsAsync();
         var documents = allDocuments
-            .Where(x => x.DocumentKind.Equals("Sale", StringComparison.OrdinalIgnoreCase) ||
-                        x.DocumentKind.Equals("SalesInvoice", StringComparison.OrdinalIgnoreCase))
+            .Where(IsSaleDocument)
             .ToDictionary(x => x.DocumentId);
         var lines = await _saleLineFacade.GetSaleLinesAsync();
 
         sales = sales.Where(x => documents.ContainsKey(x.DocumentId)).ToList();
+
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim();
-            sales = sales.Where(x =>
-                (x.CustomerNameSnapshot ?? "").Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                (documents[x.DocumentId].DocumentNo ?? "").Contains(term, StringComparison.OrdinalIgnoreCase))
+            sales = sales
+                .Where(x =>
+                    (x.CustomerNameSnapshot ?? string.Empty).Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    (documents[x.DocumentId].DocumentNo ?? string.Empty).Contains(term, StringComparison.OrdinalIgnoreCase))
                 .ToList();
         }
 
         if (!string.IsNullOrWhiteSpace(status) && !status.Equals("All", StringComparison.OrdinalIgnoreCase))
-            sales = sales.Where(x => documents[x.DocumentId].Status.Equals(status, StringComparison.OrdinalIgnoreCase)).ToList();
+        {
+            sales = sales
+                .Where(x => documents[x.DocumentId].Status.Equals(status, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
 
+        var saleIds = sales.Select(x => x.DocumentId).ToHashSet();
         ViewBag.Documents = documents;
-        ViewBag.LineCounts = lines.Where(x => sales.Any(s => s.DocumentId == x.DocumentId))
-            .GroupBy(x => x.DocumentId).ToDictionary(x => x.Key, x => x.Count());
-        ViewBag.Search = search ?? "";
+        var saleLines = lines.Where(x => saleIds.Contains(x.DocumentId)).ToList();
+        ViewBag.LineCounts = saleLines
+            .GroupBy(x => x.DocumentId)
+            .ToDictionary(x => x.Key, x => x.Count());
+        ViewBag.LineSummaries = saleLines
+            .GroupBy(x => x.DocumentId)
+            .ToDictionary(group => group.Key, group =>
+            {
+                var items = group.Take(8)
+                    .Select(line => $"{line.ProductNameSnapshot} × {line.Quantity:N2} {line.UnitSnapshot}")
+                    .ToList();
+                if (group.Count() > 8)
+                    items.Add($"+{group.Count() - 8} more item(s)");
+                return string.Join("; ", items);
+            });
+        ViewBag.Search = search ?? string.Empty;
         ViewBag.SelectedStatus = status ?? "All";
         ViewBag.Statuses = documents.Values.Select(x => x.Status).Distinct().OrderBy(x => x).ToList();
         ViewBag.TotalSales = sales.Count;
         ViewBag.TotalRevenue = sales
-            .Where(x => !new[] { "Draft", "Cancelled", "Void" }.Contains(documents[x.DocumentId].Status, StringComparer.OrdinalIgnoreCase))
+            .Where(x => !new[] { "Draft", "Cancelled", "Void" }.Contains(
+                documents[x.DocumentId].Status,
+                StringComparer.OrdinalIgnoreCase))
             .Sum(x => x.TotalAmount);
+
         return View(sales.OrderByDescending(x => documents[x.DocumentId].CreatedUtc).ToList());
     }
 
@@ -82,14 +112,23 @@ public class SalesController : Controller
     public async Task<IActionResult> Create()
     {
         await LoadSaleFormData();
-        return View(new SaleEntryViewModel { Lines = new() { new SaleEntryLineViewModel() } });
+        var warehouses = (List<Warehouse>)ViewBag.Warehouses;
+        var defaultWarehouseId = await GetDefaultWarehouseIdAsync(warehouses);
+
+        return View(new SaleEntryViewModel
+        {
+            WarehouseId = defaultWarehouseId,
+            Lines = new List<SaleEntryLineViewModel> { new() }
+        });
     }
 
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Create(SaleEntryViewModel model)
     {
+        model.Lines ??= new List<SaleEntryLineViewModel>();
         ValidateSaleLines(model);
+
         var customer = await _customerFacade.GetCustomerByIdAsync(model.CustomerId);
         if (customer == null || !customer.IsActive)
             ModelState.AddModelError(nameof(model.CustomerId), "Select an active customer.");
@@ -97,8 +136,14 @@ public class SalesController : Controller
         var products = await _productFacade.GetProductsAsync();
         var productLookup = products.Where(x => x.IsActive).ToDictionary(x => x.ProductId);
         ValidateSelectedProducts(model, productLookup);
+        ApplyServerPricesAndValidate(model, productLookup);
 
-        if (!ModelState.IsValid || customer == null)
+        var accessibleWarehouses = await GetAccessibleWarehousesAsync();
+        var selectedWarehouse = accessibleWarehouses.FirstOrDefault(x => x.WarehouseId == model.WarehouseId);
+        if (selectedWarehouse == null)
+            ModelState.AddModelError(nameof(model.WarehouseId), "Select a warehouse assigned to your account.");
+
+        if (!ModelState.IsValid || customer == null || selectedWarehouse == null)
         {
             await LoadSaleFormData();
             return View(model);
@@ -128,9 +173,10 @@ public class SalesController : Controller
             {
                 DocumentId = document.DocumentId,
                 CustomerId = customer.CustomerId,
+                WarehouseId = selectedWarehouse.WarehouseId,
                 CustomerNameSnapshot = customer.Name,
-                InvoiceDiscountAmount = 0,
-                TotalAmount = CalculateTotal(model)
+                InvoiceDiscountAmount = 0m,
+                TotalAmount = CalculateTotal(model, productLookup)
             };
             await _saleFacade.AddSaleAsync(sale);
 
@@ -157,13 +203,19 @@ public class SalesController : Controller
         if (document == null || sale == null || !IsSaleDocument(document) || !IsDraft(document))
             return NotFound();
 
+        if (!(await GetAccessibleWarehousesAsync()).Any(x => x.WarehouseId == sale.WarehouseId))
+            return Forbid();
+
         var saleLines = (await _saleLineFacade.GetSaleLinesAsync())
-            .Where(x => x.DocumentId == id).OrderBy(x => x.LineId).ToList();
+            .Where(x => x.DocumentId == id)
+            .OrderBy(x => x.LineId)
+            .ToList();
 
         await LoadSaleFormData();
         return View(new SaleEntryViewModel
         {
             DocumentId = id,
+            WarehouseId = sale.WarehouseId,
             CustomerId = sale.CustomerId,
             Lines = saleLines.Select(x => new SaleEntryLineViewModel
             {
@@ -182,12 +234,18 @@ public class SalesController : Controller
         if (id != model.DocumentId)
             return BadRequest();
 
+        model.Lines ??= new List<SaleEntryLineViewModel>();
+
         var document = await _documentFacade.GetDocumentByIdAsync(id);
         var sale = await _saleFacade.GetSaleByIdAsync(id);
         if (document == null || sale == null || !IsSaleDocument(document) || !IsDraft(document))
             return NotFound();
 
+        if (!(await GetAccessibleWarehousesAsync()).Any(x => x.WarehouseId == sale.WarehouseId))
+            return Forbid();
+
         ValidateSaleLines(model);
+
         var customer = await _customerFacade.GetCustomerByIdAsync(model.CustomerId);
         if (customer == null || !customer.IsActive)
             ModelState.AddModelError(nameof(model.CustomerId), "Select an active customer.");
@@ -195,8 +253,14 @@ public class SalesController : Controller
         var products = await _productFacade.GetProductsAsync();
         var productLookup = products.Where(x => x.IsActive).ToDictionary(x => x.ProductId);
         ValidateSelectedProducts(model, productLookup);
+        ApplyServerPricesAndValidate(model, productLookup);
 
-        if (!ModelState.IsValid || customer == null)
+        var accessibleWarehouses = await GetAccessibleWarehousesAsync();
+        var selectedWarehouse = accessibleWarehouses.FirstOrDefault(x => x.WarehouseId == model.WarehouseId);
+        if (selectedWarehouse == null)
+            ModelState.AddModelError(nameof(model.WarehouseId), "Select a warehouse assigned to your account.");
+
+        if (!ModelState.IsValid || customer == null || selectedWarehouse == null)
         {
             await LoadSaleFormData();
             return View(model);
@@ -206,9 +270,10 @@ public class SalesController : Controller
         try
         {
             sale.CustomerId = customer.CustomerId;
+            sale.WarehouseId = selectedWarehouse.WarehouseId;
             sale.CustomerNameSnapshot = customer.Name;
-            sale.InvoiceDiscountAmount = 0;
-            sale.TotalAmount = CalculateTotal(model);
+            sale.InvoiceDiscountAmount = 0m;
+            sale.TotalAmount = CalculateTotal(model, productLookup);
             await _saleFacade.UpdateSaleAsync(sale);
 
             await DeleteSaleLines(id);
@@ -239,6 +304,9 @@ public class SalesController : Controller
             return RedirectToAction(nameof(Index));
         }
 
+        if (!(await GetAccessibleWarehousesAsync()).Any(x => x.WarehouseId == sale.WarehouseId))
+            return Forbid();
+
         await using var transaction = await _db.Database.BeginTransactionAsync();
         try
         {
@@ -266,36 +334,104 @@ public class SalesController : Controller
 
     private void ValidateSaleLines(SaleEntryViewModel model)
     {
-        if (model.Lines == null || model.Lines.Count == 0)
+        if (model.Lines.Count == 0)
         {
             ModelState.AddModelError(nameof(model.Lines), "Add at least one sale item.");
             return;
         }
 
-        if (model.Lines.Any(x => x.Quantity <= 0 || x.UnitPrice < 0 || x.DiscountAmount < 0 ||
-                                 x.DiscountAmount > x.Quantity * x.UnitPrice))
-            ModelState.AddModelError(nameof(model.Lines), "Quantities, prices and line discounts must be valid. A discount cannot exceed its line amount.");
+        if (model.Lines.Any(x => x.Quantity <= 0 || x.DiscountAmount < 0))
+            ModelState.AddModelError(nameof(model.Lines), "Quantities must be positive and line discounts cannot be negative.");
     }
 
-    private void ValidateSelectedProducts(SaleEntryViewModel model, Dictionary<long, Product> products)
+    private void ValidateSelectedProducts(SaleEntryViewModel model, IReadOnlyDictionary<long, Product> products)
     {
-        foreach (var line in model.Lines ?? new())
+        foreach (var line in model.Lines)
+        {
             if (!products.ContainsKey(line.ProductId))
                 ModelState.AddModelError(nameof(model.Lines), $"Product {line.ProductId} is not active or does not exist.");
+        }
     }
 
-    private static decimal CalculateTotal(SaleEntryViewModel model) =>
-        model.Lines.Sum(x => (x.Quantity * x.UnitPrice) - x.DiscountAmount);
+    // Never trust the unit price posted by the browser. Refresh it from the
+    // current product record and validate discounts against that server value.
+    private void ApplyServerPricesAndValidate(
+        SaleEntryViewModel model,
+        IReadOnlyDictionary<long, Product> products)
+    {
+        foreach (var line in model.Lines)
+        {
+            if (!products.TryGetValue(line.ProductId, out var product))
+                continue;
+
+            if (product.SellingUnitPrice < 0)
+            {
+                ModelState.AddModelError(nameof(model.Lines), $"Product {product.Name} has an invalid selling price.");
+                continue;
+            }
+
+            line.UnitPrice = product.SellingUnitPrice;
+
+            if (line.DiscountAmount > line.Quantity * product.SellingUnitPrice)
+                ModelState.AddModelError(nameof(model.Lines), $"The discount for {product.Name} cannot exceed the line amount.");
+        }
+    }
+
+    private static decimal CalculateTotal(
+        SaleEntryViewModel model,
+        IReadOnlyDictionary<long, Product> products)
+    {
+        return model.Lines.Sum(x =>
+        {
+            var gross = Money(x.Quantity * products[x.ProductId].SellingUnitPrice);
+            var discount = Money(x.DiscountAmount);
+            return Money(gross - discount);
+        });
+    }
+
+    private static decimal Money(decimal value) =>
+        decimal.Round(value, 2, MidpointRounding.AwayFromZero);
+
+    private async Task<List<Warehouse>> GetAccessibleWarehousesAsync()
+    {
+        var warehouses = await _warehouseFacade.GetWarehousesAsync();
+        if (User.IsInRole("Owner"))
+            return warehouses;
+
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+            return new List<Warehouse>();
+
+        var assignedIds = (await _warehouseFacade.GetAssignedWarehouseIdsAsync(userId)).ToHashSet();
+        return warehouses.Where(x => assignedIds.Contains(x.WarehouseId)).ToList();
+    }
+
+    private async Task<long> GetDefaultWarehouseIdAsync(List<Warehouse> warehouses)
+    {
+        if (Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+        {
+            var primary = (await _warehouseFacade.GetAssignmentsForUserAsync(userId))
+                .FirstOrDefault(x => x.IsPrimary && warehouses.Any(w => w.WarehouseId == x.WarehouseId));
+            if (primary != null)
+                return primary.WarehouseId;
+        }
+
+        return warehouses.FirstOrDefault()?.WarehouseId ?? 0;
+    }
 
     private async Task LoadSaleFormData()
     {
+        ViewBag.Warehouses = await GetAccessibleWarehousesAsync();
         ViewBag.Customers = (await _customerFacade.GetCustomersAsync())
-            .Where(x => x.IsActive).OrderBy(x => x.Name).ToList();
+            .Where(x => x.IsActive)
+            .OrderBy(x => x.Name)
+            .ToList();
         ViewBag.Products = (await _productFacade.GetProductsAsync())
-            .Where(x => x.IsActive).OrderBy(x => x.Name).ToList();
+            .Where(x => x.IsActive)
+            .OrderBy(x => x.Name)
+            .ToList();
     }
 
-    private async Task ReplaceSaleLines(long documentId, SaleEntryViewModel model, Dictionary<long, Product> products)
+    private async Task ReplaceSaleLines(long documentId, SaleEntryViewModel model, IReadOnlyDictionary<long, Product> products)
     {
         short number = 1;
         foreach (var line in model.Lines)
@@ -309,8 +445,11 @@ public class SalesController : Controller
             };
             await _documentLineFacade.AddDocumentLineAsync(documentLine);
 
-            var gross = line.Quantity * line.UnitPrice;
-            var net = gross - line.DiscountAmount;
+            var serverUnitPrice = product.SellingUnitPrice;
+            var gross = Money(line.Quantity * serverUnitPrice);
+            var discount = Money(line.DiscountAmount);
+            var net = Money(gross - discount);
+
             var saleLine = new SaleLine
             {
                 LineId = documentLine.LineId,
@@ -319,13 +458,13 @@ public class SalesController : Controller
                 ProductNameSnapshot = product.Name,
                 UnitSnapshot = product.BaseUnit,
                 Quantity = line.Quantity,
-                UnitPrice = line.UnitPrice,
+                UnitPrice = serverUnitPrice,
                 GrossAmount = gross,
-                ExplicitDiscountAmount = line.DiscountAmount,
-                InvoiceDiscountAllocation = 0,
+                ExplicitDiscountAmount = discount,
+                InvoiceDiscountAllocation = 0m,
                 NetAmount = net,
-                WacAtPosting = 0,
-                CogsValue = 0
+                WacAtPosting = 0m,
+                CogsValue = 0m
             };
             await _saleLineFacade.AddSaleLineAsync(saleLine);
         }
@@ -334,12 +473,14 @@ public class SalesController : Controller
     private async Task DeleteSaleLines(long documentId)
     {
         var lines = (await _saleLineFacade.GetSaleLinesAsync())
-            .Where(x => x.DocumentId == documentId).ToList();
+            .Where(x => x.DocumentId == documentId)
+            .ToList();
         foreach (var line in lines)
             await _saleLineFacade.DeleteSaleLineAsync(line.LineId);
 
         var documentLines = (await _documentLineFacade.GetDocumentLinesAsync())
-            .Where(x => x.DocumentId == documentId).ToList();
+            .Where(x => x.DocumentId == documentId)
+            .ToList();
         foreach (var line in documentLines)
             await _documentLineFacade.DeleteDocumentLineAsync(line.LineId);
     }

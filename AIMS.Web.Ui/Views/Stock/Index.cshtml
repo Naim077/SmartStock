@@ -7,6 +7,18 @@
 }
 <main class="main-content" id="main-content">
     <section class="page-heading"><div><span class="eyebrow">INVENTORY</span><h1>Stock overview</h1><p class="page-description">Current product quantities and inventory value.</p></div><div class="page-actions"><a asp-controller="Stock" asp-action="Adjustments" class="button button-secondary">Adjustment drafts</a><a asp-controller="Stock" asp-action="CreateAdjustment" class="button button-primary">New adjustment</a></div></section>
+    <form method="get" class="card" style="padding:12px 16px;margin-bottom:16px;display:flex;gap:12px;align-items:end">
+        <label>Warehouse
+            <select name="warehouseId" class="form-control" onchange="this.form.submit()">
+                @foreach (var warehouse in (IEnumerable<Warehouse>)ViewBag.Warehouses)
+                {
+                    <option value="@warehouse.WarehouseId" selected="@(warehouse.WarehouseId == (long)ViewBag.SelectedWarehouseId)">@warehouse.Name (@warehouse.Code)</option>
+                }
+            </select>
+        </label>
+        <input type="hidden" name="search" value="@ViewBag.Search" />
+        <input type="hidden" name="stockStatus" value="@ViewBag.StockStatus" />
+    </form>
     <section class="stats-grid">
         <article class="stat-card"><div class="stat-label">Products shown</div><div class="stat-value">@ViewBag.TotalProducts</div></article>
         <article class="stat-card"><div class="stat-label">Inventory value</div><div class="stat-value">BDT @(((decimal)ViewBag.InventoryValue).ToString("N2"))</div></article>
@@ -15,6 +27,7 @@
     <section class="card">
         <div class="card-header"><h2 class="card-title">Product stock</h2>
             <form method="get" asp-controller="Stock" asp-action="Index" class="page-actions">
+                <input type="hidden" name="warehouseId" value="@ViewBag.SelectedWarehouseId" />
                 <input name="search" value="@ViewBag.Search" placeholder="Search product or SKU" />
                 <select name="stockStatus"><option value="All">All stock</option><option value="Available">Available</option><option value="Out">Out of stock</option></select>
                 <button class="button button-secondary" type="submit">Filter</button>

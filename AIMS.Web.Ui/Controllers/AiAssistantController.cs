@@ -1,17 +1,19 @@
+using System.Security.Claims;
 using AIMS.Facade.Interface;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using System.Security.Claims;
 
 namespace AIMS.Web.Ui.Controllers;
 
-[Authorize]
+[Authorize(Roles = "Owner,Manager")]
 public class AiAssistantController : Controller
 {
     private readonly IAiChatLogFacade _chatLogFacade;
     private readonly IAiToolCallLogFacade _toolCallLogFacade;
 
-    public AiAssistantController(IAiChatLogFacade chatLogFacade, IAiToolCallLogFacade toolCallLogFacade)
+    public AiAssistantController(
+        IAiChatLogFacade chatLogFacade,
+        IAiToolCallLogFacade toolCallLogFacade)
     {
         _chatLogFacade = chatLogFacade;
         _toolCallLogFacade = toolCallLogFacade;
@@ -20,12 +22,12 @@ public class AiAssistantController : Controller
     [HttpGet]
     public async Task<IActionResult> Index()
     {
-        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (!Guid.TryParse(userId, out var id))
+        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!Guid.TryParse(userIdValue, out var userId))
             return Forbid();
 
         var history = (await _chatLogFacade.GetAiChatLogsAsync())
-            .Where(x => x.UserId == id)
+            .Where(x => x.UserId == userId)
             .OrderByDescending(x => x.StartedUtc)
             .Take(50)
             .ToList();
@@ -38,6 +40,9 @@ public class AiAssistantController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Delete(long id)
     {
+        if (id <= 0)
+            return NotFound();
+
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
             return Forbid();
 
@@ -55,7 +60,8 @@ public class AiAssistantController : Controller
         {
             // Tool-call rows reference the parent chat row and must be deleted first.
             var toolCalls = (await _toolCallLogFacade.GetAiToolCallLogsAsync())
-                .Where(x => x.AiChatLogId == id).ToList();
+                .Where(x => x.AiChatLogId == id)
+                .ToList();
 
             foreach (var toolCall in toolCalls)
                 await _toolCallLogFacade.DeleteAiToolCallLogAsync(toolCall.ToolCallId);

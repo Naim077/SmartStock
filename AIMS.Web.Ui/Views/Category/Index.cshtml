@@ -1,0 +1,125 @@
+@using System.Text.Json
+@model AIMS.Web.Ui.Models.CategoryIndexViewModel
+@{
+    ViewData["Title"] = "Categories";
+    Layout = "_PrivateLayout";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div>
+            <span class="eyebrow">INVENTORY / CATALOG</span>
+            <h1>Categories</h1>
+            <p class="page-description">Manage product categories and their parent-child hierarchy.</p>
+        </div>
+        <div class="page-actions">
+            <a asp-action="Create" class="button button-primary">
+                <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
+                Add category
+            </a>
+            <a asp-controller="Product" asp-action="Index" class="button button-secondary">Products</a>
+        </div>
+    </section>
+
+    @if (TempData["SuccessMessage"] != null)
+    {
+        <div class="notice notice-success">@TempData["SuccessMessage"]</div>
+    }
+    @if (TempData["ErrorMessage"] != null)
+    {
+        <div class="notice notice-warning">@TempData["ErrorMessage"]</div>
+    }
+
+    <section class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">Category directory</h2>
+                <p class="card-subtitle">Parent and child groupings stored in the database.</p>
+            </div>
+            <div class="page-actions">
+                <div class="search-field">
+                    <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
+                    <input type="search" placeholder="Filter categories..." data-table-filter="#category-table" data-filter-count="#category-count" autocomplete="off" />
+                </div>
+                <span class="status status-neutral" id="category-count">@Model.Categories.Count categories</span>
+            </div>
+        </div>
+        <div class="table-wrap">
+            <table class="data-table" id="category-table">
+                <thead>
+                    <tr>
+                        <th>Name</th>
+                        <th>Parent category</th>
+                        <th>Products</th>
+                        <th class="text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (Model.Categories.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="4">
+                                <div class="empty-state">
+                                    <svg class="icon" aria-hidden="true"><use href="#i-layers"></use></svg>
+                                    <strong>No categories found</strong>
+                                    <p>Create your first product category to organize your inventory catalog.</p>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var category in Model.Categories)
+                        {
+                            var parent = Model.Categories.FirstOrDefault(x => x.CategoryId == category.ParentCategoryId);
+                            var productCount = Model.ProductCounts.TryGetValue(category.CategoryId, out var count) ? count : 0;
+                            var childCount = Model.Categories.Count(x => x.ParentCategoryId == category.CategoryId);
+                            var qvPayload = JsonSerializer.Serialize(new[]
+                            {
+                                new { label = "Category ID", value = $"CAT-{category.CategoryId:D4}" },
+                                new { label = "Name", value = category.Name },
+                                new { label = "Parent category", value = parent?.Name ?? "Top-level" },
+                                new { label = "Assigned products", value = productCount.ToString() },
+                                new { label = "Child categories", value = childCount.ToString() }
+                            });
+
+                            <tr data-filter-row>
+                                <td><strong>@category.Name</strong></td>
+                                <td>@(parent?.Name ?? "Top-level")</td>
+                                <td>@productCount</td>
+                                <td>
+                                    <div class="row-actions">
+                                        <button type="button"
+                                                class="icon-button"
+                                                title="View category"
+                                                aria-label="View @category.Name"
+                                                data-quick-view
+                                                data-qv-title="@category.Name"
+                                                data-qv-items="@qvPayload">
+                                            <svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg>
+                                        </button>
+                                        <a asp-action="Edit" asp-route-id="@category.CategoryId" class="icon-button" title="Edit category" aria-label="Edit @category.Name">
+                                            <svg class="icon" aria-hidden="true"><use href="#i-edit"></use></svg>
+                                        </a>
+                                        <form asp-action="Delete" asp-route-id="@category.CategoryId" method="post">
+                                            @Html.AntiForgeryToken()
+                                            <button type="submit"
+                                                    class="icon-button text-danger"
+                                                    title="Delete category"
+                                                    aria-label="Delete @category.Name"
+                                                    data-confirm="Delete '@category.Name'? Products or child categories must be reassigned first."
+                                                    data-confirm-title="Delete category"
+                                                    data-confirm-action="Delete"
+                                                    data-confirm-danger="true">
+                                                <svg class="icon" aria-hidden="true"><use href="#i-trash"></use></svg>
+                                            </button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+</main>

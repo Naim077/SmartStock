@@ -1,0 +1,18 @@
+@{
+    ViewData["Title"] = "Access denied";
+    Layout = "_Layout";
+}
+
+<main class="container py-5" style="max-width: 720px;">
+    <section class="card shadow-sm border-0">
+        <div class="card-body p-4 p-md-5">
+            <p class="text-uppercase text-muted small fw-semibold mb-2">403 · Access denied</p>
+            <h1 class="h3 mb-3">You do not have permission to open this page.</h1>
+            <p class="text-muted mb-4">
+                Your account is signed in, but it does not have a role authorized for this operation.
+                Contact the system Owner if you believe this is incorrect.
+            </p>
+            <a class="btn btn-primary" asp-controller="Account" asp-action="Login">Return to sign in</a>
+        </div>
+    </section>
+</main>

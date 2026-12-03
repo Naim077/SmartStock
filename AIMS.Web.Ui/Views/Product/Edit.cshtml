@@ -1,0 +1,27 @@
+@model AIMS.Web.Ui.Models.ProductFormViewModel
+@{
+    ViewData["Title"] = "Edit product";
+    Layout = "_PrivateLayout";
+    ViewBag.FormAction = "Edit";
+}
+<partial name="_ProductForm" model="Model" />
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+    <script>
+        $(function () {
+            const $scale = $('#quantity-scale');
+            const $increment = $('#quantity-increment');
+
+            function syncIncrement() {
+                const fractional = Number($scale.val()) > 0;
+                $increment.prop('disabled', !fractional).prop('required', fractional);
+                if (!fractional) {
+                    $increment.val('');
+                }
+            }
+
+            $scale.on('change', syncIncrement);
+            syncIncrement();
+        });
+    </script>
+}

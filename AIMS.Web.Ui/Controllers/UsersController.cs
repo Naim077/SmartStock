@@ -1,28 +1,31 @@
+using System.Security.Claims;
 using AIMS.Entities;
 using AIMS.Facade.Interface;
 using AIMS.Web.Ui.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
-using System.Security.Claims;
 
 namespace AIMS.Web.Ui.Controllers;
 
-[Authorize]
+[Authorize(Roles = "Owner")]
 public class UsersController : Controller
 {
     private readonly IUserProfileFacade _profileFacade;
     private readonly UserManager<IdentityUser<Guid>> _userManager;
     private readonly RoleManager<IdentityRole<Guid>> _roleManager;
+    private readonly IWarehouseFacade _warehouseFacade;
 
     public UsersController(
         IUserProfileFacade profileFacade,
         UserManager<IdentityUser<Guid>> userManager,
-        RoleManager<IdentityRole<Guid>> roleManager)
+        RoleManager<IdentityRole<Guid>> roleManager,
+        IWarehouseFacade warehouseFacade)
     {
         _profileFacade = profileFacade;
         _userManager = userManager;
         _roleManager = roleManager;
+        _warehouseFacade = warehouseFacade;
     }
 
     [HttpGet]
@@ -37,20 +40,34 @@ public class UsersController : Controller
         {
             if (identities.TryGetValue(profile.UserId, out var identity))
             {
-                emails[profile.UserId] = identity.Email ?? "";
+                emails[profile.UserId] = identity.Email ?? string.Empty;
                 roles[profile.UserId] = string.Join(", ", await _userManager.GetRolesAsync(identity));
             }
         }
 
         ViewBag.Emails = emails;
         ViewBag.Roles = roles;
+
+        var warehouses = await _warehouseFacade.GetWarehousesAsync();
+        var warehouseNames = warehouses.ToDictionary(x => x.WarehouseId, x => x.Name);
+        var warehouseAssignments = new Dictionary<Guid, string>();
+
+        foreach (var profile in profiles)
+        {
+            var assignmentIds = await _warehouseFacade.GetAssignedWarehouseIdsAsync(profile.UserId);
+            warehouseAssignments[profile.UserId] = string.Join(
+                ", ",
+                assignmentIds.Where(warehouseNames.ContainsKey).Select(id => warehouseNames[id]));
+        }
+
+        ViewBag.WarehouseAssignments = warehouseAssignments;
         return View(profiles.OrderBy(x => x.DisplayName).ToList());
     }
 
     [HttpGet]
     public async Task<IActionResult> Create()
     {
-        await LoadRoles();
+        await LoadRolesAsync();
         return View(new UserFormViewModel());
     }
 
@@ -58,26 +75,34 @@ public class UsersController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Create(UserFormViewModel model)
     {
+        model.WarehouseIds ??= new List<long>();
+
         if (string.IsNullOrWhiteSpace(model.Password) || model.Password.Length < 8)
             ModelState.AddModelError(nameof(model.Password), "A password with at least 8 characters is required.");
 
-        if (await _userManager.FindByEmailAsync(model.Email) != null)
+        if (!string.IsNullOrWhiteSpace(model.Email) &&
+            await _userManager.FindByEmailAsync(model.Email.Trim()) != null)
+        {
             ModelState.AddModelError(nameof(model.Email), "This email is already registered.");
+        }
 
         if (!string.IsNullOrWhiteSpace(model.Role) && !await _roleManager.RoleExistsAsync(model.Role))
             ModelState.AddModelError(nameof(model.Role), "Select a role that exists in the system.");
 
+        await ValidateWarehouseSelectionAsync(model);
+
         if (!ModelState.IsValid)
         {
-            await LoadRoles();
+            await LoadRolesAsync();
             return View(model);
         }
 
+        var email = model.Email.Trim();
         var user = new IdentityUser<Guid>
         {
             Id = Guid.NewGuid(),
-            UserName = model.Email.Trim(),
-            Email = model.Email.Trim(),
+            UserName = email,
+            Email = email,
             EmailConfirmed = false,
             LockoutEnabled = true
         };
@@ -86,7 +111,7 @@ public class UsersController : Controller
         if (!createResult.Succeeded)
         {
             AddIdentityErrors(createResult);
-            await LoadRoles();
+            await LoadRolesAsync();
             return View(model);
         }
 
@@ -109,6 +134,9 @@ public class UsersController : Controller
                     throw new InvalidOperationException(string.Join("; ", roleResult.Errors.Select(x => x.Description)));
             }
 
+            if (!await _warehouseFacade.ReplaceAssignmentsForUserAsync(user.Id, model.WarehouseIds))
+                throw new InvalidOperationException("The selected warehouse assignments are invalid or inactive.");
+
             if (!model.IsActive)
                 await _userManager.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue);
 
@@ -123,7 +151,7 @@ public class UsersController : Controller
 
             await _userManager.DeleteAsync(user);
             ModelState.AddModelError(string.Empty, "The user profile or role could not be saved. The new account was rolled back.");
-            await LoadRoles();
+            await LoadRolesAsync();
             return View(model);
         }
     }
@@ -136,15 +164,17 @@ public class UsersController : Controller
         if (profile == null || identity == null)
             return NotFound();
 
-        await LoadRoles();
+        await LoadRolesAsync();
         var currentRoles = await _userManager.GetRolesAsync(identity);
+
         return View(new UserFormViewModel
         {
             UserId = id,
             DisplayName = profile.DisplayName,
-            Email = identity.Email ?? "",
+            Email = identity.Email ?? string.Empty,
             IsActive = profile.IsActive,
-            Role = currentRoles.FirstOrDefault()
+            Role = currentRoles.FirstOrDefault(),
+            WarehouseIds = await _warehouseFacade.GetAssignedWarehouseIdsAsync(id)
         });
     }
 
@@ -155,13 +185,30 @@ public class UsersController : Controller
         if (id != model.UserId)
             return BadRequest();
 
+        model.WarehouseIds ??= new List<long>();
+
         var profile = await _profileFacade.GetUserProfileByIdAsync(id);
         var identity = await _userManager.FindByIdAsync(id.ToString());
         if (profile == null || identity == null)
             return NotFound();
 
+        var currentRoles = await _userManager.GetRolesAsync(identity);
+        var requestedRoleIsOwner = string.Equals(model.Role, "Owner", StringComparison.OrdinalIgnoreCase);
+
+        if (profile.IsActive &&
+            currentRoles.Contains("Owner", StringComparer.OrdinalIgnoreCase) &&
+            (!model.IsActive || !requestedRoleIsOwner) &&
+            !await HasAnotherActiveOwnerAsync(id))
+        {
+            ModelState.AddModelError(
+                nameof(model.Role),
+                "At least one other active Owner must exist before this account can be deactivated or demoted.");
+        }
+
         if (!string.IsNullOrWhiteSpace(model.Role) && !await _roleManager.RoleExistsAsync(model.Role))
             ModelState.AddModelError(nameof(model.Role), "Select a role that exists in the system.");
+
+        await ValidateWarehouseSelectionAsync(model);
 
         if (!string.IsNullOrWhiteSpace(model.Password) && model.Password.Length < 8)
             ModelState.AddModelError(nameof(model.Password), "A new password must contain at least 8 characters.");
@@ -169,13 +216,16 @@ public class UsersController : Controller
         if (!model.IsActive && User.FindFirstValue(ClaimTypes.NameIdentifier) == id.ToString())
             ModelState.AddModelError(nameof(model.IsActive), "You cannot deactivate your own signed-in account.");
 
-        var emailOwner = await _userManager.FindByEmailAsync(model.Email);
-        if (emailOwner != null && emailOwner.Id != id)
-            ModelState.AddModelError(nameof(model.Email), "This email is already used by another account.");
+        if (!string.IsNullOrWhiteSpace(model.Email))
+        {
+            var emailOwner = await _userManager.FindByEmailAsync(model.Email.Trim());
+            if (emailOwner != null && emailOwner.Id != id)
+                ModelState.AddModelError(nameof(model.Email), "This email is already used by another account.");
+        }
 
         if (!ModelState.IsValid)
         {
-            await LoadRoles();
+            await LoadRolesAsync();
             return View(model);
         }
 
@@ -186,9 +236,10 @@ public class UsersController : Controller
             if (!passwordResult.Succeeded)
             {
                 AddIdentityErrors(passwordResult);
-                await LoadRoles();
+                await LoadRolesAsync();
                 return View(model);
             }
+
             profile.MustChangePassword = true;
         }
 
@@ -197,31 +248,28 @@ public class UsersController : Controller
         identity.UserName = newEmail;
         identity.NormalizedEmail = _userManager.NormalizeEmail(newEmail);
         identity.NormalizedUserName = _userManager.NormalizeName(newEmail);
+
         var identityResult = await _userManager.UpdateAsync(identity);
         if (!identityResult.Succeeded)
         {
             AddIdentityErrors(identityResult);
-            await LoadRoles();
+            await LoadRolesAsync();
             return View(model);
         }
 
         profile.DisplayName = model.DisplayName.Trim();
         profile.IsActive = model.IsActive;
-        if (!model.IsActive)
-            profile.DeactivatedUtc = DateTime.UtcNow;
-        else
-            profile.DeactivatedUtc = null;
+        profile.DeactivatedUtc = model.IsActive ? null : DateTime.UtcNow;
 
         await _profileFacade.UpdateUserProfileAsync(profile);
 
-        var currentRoles = await _userManager.GetRolesAsync(identity);
         if (currentRoles.Count > 0)
         {
             var removeResult = await _userManager.RemoveFromRolesAsync(identity, currentRoles);
             if (!removeResult.Succeeded)
             {
                 AddIdentityErrors(removeResult);
-                await LoadRoles();
+                await LoadRolesAsync();
                 return View(model);
             }
         }
@@ -232,16 +280,23 @@ public class UsersController : Controller
             if (!addResult.Succeeded)
             {
                 AddIdentityErrors(addResult);
-                await LoadRoles();
+                await LoadRolesAsync();
                 return View(model);
             }
         }
 
         await _userManager.SetLockoutEnabledAsync(identity, true);
-        await _userManager.SetLockoutEndDateAsync(identity,
+        await _userManager.SetLockoutEndDateAsync(
+            identity,
             model.IsActive ? null : DateTimeOffset.MaxValue);
 
-        TempData["SuccessMessage"] = "User profile and role updated successfully.";
+        if (!await _warehouseFacade.ReplaceAssignmentsForUserAsync(id, model.WarehouseIds))
+        {
+            TempData["ErrorMessage"] = "The user was updated, but warehouse assignments could not be saved. Reopen the user and assign active warehouses.";
+            return RedirectToAction(nameof(Edit), new { id });
+        }
+
+        TempData["SuccessMessage"] = "User profile, role and warehouse assignments updated successfully.";
         return RedirectToAction(nameof(Index));
     }
 
@@ -259,6 +314,15 @@ public class UsersController : Controller
         if (User.FindFirstValue(ClaimTypes.NameIdentifier) == id.ToString())
         {
             TempData["ErrorMessage"] = "You cannot deactivate your own signed-in account.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        var targetRoles = await _userManager.GetRolesAsync(identity);
+        if (profile.IsActive &&
+            targetRoles.Contains("Owner", StringComparer.OrdinalIgnoreCase) &&
+            !await HasAnotherActiveOwnerAsync(id))
+        {
+            TempData["ErrorMessage"] = "The last active Owner cannot be deactivated. Assign another active Owner first.";
             return RedirectToAction(nameof(Index));
         }
 
@@ -290,13 +354,51 @@ public class UsersController : Controller
         return RedirectToAction(nameof(Index));
     }
 
-    private async Task LoadRoles()
+    private async Task ValidateWarehouseSelectionAsync(UserFormViewModel model)
+    {
+        if (!string.Equals(model.Role, "Owner", StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(model.Role) &&
+            model.WarehouseIds.Count == 0)
+        {
+            ModelState.AddModelError(nameof(model.WarehouseIds), "Assign at least one active warehouse to this user.");
+            return;
+        }
+
+        var activeIds = (await _warehouseFacade.GetWarehousesAsync())
+            .Select(x => x.WarehouseId)
+            .ToHashSet();
+
+        if (model.WarehouseIds.Distinct().Count() != model.WarehouseIds.Count ||
+            model.WarehouseIds.Any(id => !activeIds.Contains(id)))
+        {
+            ModelState.AddModelError(
+                nameof(model.WarehouseIds),
+                "Select only existing, active warehouses. Duplicate assignments are not allowed.");
+        }
+    }
+
+    private async Task<bool> HasAnotherActiveOwnerAsync(Guid excludedUserId)
+    {
+        var owners = await _userManager.GetUsersInRoleAsync("Owner");
+
+        foreach (var owner in owners.Where(x => x.Id != excludedUserId))
+        {
+            var ownerProfile = await _profileFacade.GetUserProfileByIdAsync(owner.Id);
+            if (ownerProfile?.IsActive == true)
+                return true;
+        }
+
+        return false;
+    }
+
+    private async Task LoadRolesAsync()
     {
         ViewBag.RoleList = _roleManager.Roles
             .Where(x => x.Name != null)
             .Select(x => x.Name!)
             .OrderBy(x => x)
             .ToList();
+        ViewBag.WarehouseList = await _warehouseFacade.GetWarehousesAsync();
     }
 
     private void AddIdentityErrors(IdentityResult result)

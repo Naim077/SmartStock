@@ -1,3 +1,4 @@
+@using System.Text.Json
 @using AIMS.Entities
 @model List<StockChange>
 @{
@@ -5,11 +6,15 @@
     Layout = "_PrivateLayout";
     var documents = (Dictionary<long, Document>)ViewBag.Documents;
     var counts = (Dictionary<long, int>)ViewBag.LineCounts;
+    var warehouses = (Dictionary<long, string>)ViewBag.WarehouseByDocument;
+    var lineSummaries = ViewBag.LineSummaries as Dictionary<long, string> ?? new Dictionary<long, string>();
 }
 <main class="main-content" id="main-content">
     <section class="page-heading">
         <div><span class="eyebrow">INVENTORY CONTROL</span><h1>Stock adjustments</h1><p class="page-description">Create and maintain unposted stock adjustment documents.</p></div>
         <div class="page-actions">
+            <a asp-controller="InventoryWorkflow" asp-action="Index" class="button button-secondary">Inventory workflows</a>
+            <a asp-controller="InventoryWorkflow" asp-action="Approvals" class="button button-secondary">Approvals</a>
             <a asp-controller="Stock" asp-action="Index" class="button button-secondary">Stock overview</a>
             <a asp-controller="Stock" asp-action="CreateAdjustment" class="button button-primary">New adjustment</a>
         </div>
@@ -24,23 +29,38 @@
             </form>
         </div>
         <div class="table-wrap"><table class="data-table">
-            <thead><tr><th>Document</th><th>Type</th><th>Reason</th><th>Lines</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Document</th><th>Warehouse</th><th>Type</th><th>Reason</th><th>Lines</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead>
             <tbody>
-            @if (!Model.Any()) { <tr><td colspan="7">No stock adjustment drafts found.</td></tr> }
+            @if (!Model.Any()) { <tr><td colspan="8">No stock adjustment drafts found.</td></tr> }
             @foreach (var change in Model)
             {
                 var doc = documents[change.DocumentId];
+                var qvPayload = JsonSerializer.Serialize(new[]
+                {
+                    new { label = "Document", value = $"ADJ-{change.DocumentId}" },
+                    new { label = "Warehouse", value = warehouses.GetValueOrDefault(change.DocumentId, "—") },
+                    new { label = "Adjustment type", value = change.ChangeKind },
+                    new { label = "Reason", value = change.Reason },
+                    new { label = "Evidence reference", value = change.EvidenceReference ?? "—" },
+                    new { label = "Lines", value = counts.GetValueOrDefault(change.DocumentId).ToString() },
+                    new { label = "Line details", value = lineSummaries.GetValueOrDefault(change.DocumentId, "—") },
+                    new { label = "Status", value = doc.Status },
+                    new { label = "Created", value = doc.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt") }
+                });
                 <tr>
-                    <td>ADJ-@change.DocumentId</td><td>@change.ChangeKind</td><td>@change.Reason</td>
+                    <td>ADJ-@change.DocumentId</td><td>@(warehouses.TryGetValue(change.DocumentId, out var warehouse) ? warehouse : "—")</td><td>@change.ChangeKind</td><td>@change.Reason</td>
                     <td>@(counts.TryGetValue(change.DocumentId, out var count) ? count : 0)</td><td>@doc.Status</td>
                     <td>@doc.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
                     <td>
+                        <button type="button" class="icon-button" title="View stock adjustment" aria-label="View adjustment ADJ-@change.DocumentId" data-quick-view data-qv-title="Adjustment ADJ-@change.DocumentId" data-qv-items="@qvPayload">
+                            <svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg>
+                        </button>
                         @if (doc.Status.Equals("Draft", StringComparison.OrdinalIgnoreCase))
                         {
                             <a asp-controller="Stock" asp-action="EditAdjustment" asp-route-id="@change.DocumentId" class="button button-secondary">Edit</a>
                             <form asp-controller="Stock" asp-action="DeleteAdjustment" asp-route-id="@change.DocumentId" method="post" style="display:inline">
                                 @Html.AntiForgeryToken()
-                                <button type="submit" class="button button-secondary" onclick="return confirm('Delete this draft adjustment?')">Delete</button>
+                                <button type="submit" class="button button-secondary" data-confirm="Delete this draft adjustment? This cannot be undone." data-confirm-title="Delete draft adjustment" data-confirm-action="Delete" data-confirm-danger="true">Delete</button>
                             </form>
                         }
                         else { <span>Workflow controlled</span> }

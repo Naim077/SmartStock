@@ -11,6 +11,7 @@ public class PurchaseOrder
     [Key]
     public long DocumentId { get; set; }
     public long SupplierId { get; set; }
+    public long WarehouseId { get; set; }
     public DateTime? ExpectedDate { get; set; }
     [Column(TypeName = "nvarchar(max)")]
     public string SupplierNameSnapshot { get; set; } = null!;

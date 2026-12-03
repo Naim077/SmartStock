@@ -1,0 +1,10 @@
+@model AIMS.Web.Ui.Models.CategoryFormViewModel
+@{
+    ViewData["Title"] = "Edit category";
+    Layout = "_PrivateLayout";
+    ViewBag.FormAction = "Edit";
+}
+<partial name="_CategoryForm" model="Model" />
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

@@ -20,9 +20,9 @@ namespace AIMS.DataAccess.Implementation
             return await _dbContext.ProductStockBalances.ToListAsync();
         }
 
-        public async Task<ProductStockBalance?> GetByIdAsync(long productId)
+        public async Task<ProductStockBalance?> GetByIdAsync(long warehouseId, long productId)
         {
-            return await _dbContext.ProductStockBalances.FindAsync(new object[] { productId });
+            return await _dbContext.ProductStockBalances.FindAsync(new object[] { warehouseId, productId });
         }
 
         public async Task AddAsync(ProductStockBalance productStockBalance)
@@ -37,9 +37,9 @@ namespace AIMS.DataAccess.Implementation
             await _dbContext.SaveChangesAsync();
         }
 
-        public async Task DeleteAsync(long productId)
+        public async Task DeleteAsync(long warehouseId, long productId)
         {
-            var productStockBalance = await _dbContext.ProductStockBalances.FindAsync(new object[] { productId });
+            var productStockBalance = await _dbContext.ProductStockBalances.FindAsync(new object[] { warehouseId, productId });
             if (productStockBalance == null)
                 return;
 

@@ -1,15 +1,14 @@
+using System.Security.Claims;
 using AIMS.DataAccess;
 using AIMS.Entities;
 using AIMS.Facade.Interface;
 using AIMS.Web.Ui.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using System.Security.Claims;
 
 namespace AIMS.Web.Ui.Controllers;
 
-[Authorize]
+[Authorize(Roles = "Owner,Manager,Storekeeper")]
 public class StockController : Controller
 {
     private readonly IProductFacade _productFacade;
@@ -21,6 +20,7 @@ public class StockController : Controller
     private readonly IProductBatchFacade _batchFacade;
     private readonly IBusinessSettingsFacade _settingsFacade;
     private readonly ApplicationDbContext _db;
+    private readonly IWarehouseFacade _warehouseFacade;
 
     public StockController(
         IProductFacade productFacade,
@@ -31,7 +31,8 @@ public class StockController : Controller
         IDocumentLineFacade documentLineFacade,
         IProductBatchFacade batchFacade,
         IBusinessSettingsFacade settingsFacade,
-        ApplicationDbContext db)
+        ApplicationDbContext db,
+        IWarehouseFacade warehouseFacade)
     {
         _productFacade = productFacade;
         _stockFacade = stockFacade;
@@ -42,32 +43,61 @@ public class StockController : Controller
         _batchFacade = batchFacade;
         _settingsFacade = settingsFacade;
         _db = db;
+        _warehouseFacade = warehouseFacade;
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index(string? search, string? stockStatus)
+    public async Task<IActionResult> Index(string? search, string? stockStatus, long? warehouseId)
     {
+        var warehouses = await GetAccessibleWarehousesAsync();
+        if (warehouses.Count == 0)
+            return Forbid();
+
+        var selectedWarehouseId = warehouseId ?? await GetDefaultWarehouseIdAsync(warehouses);
+        if (!warehouses.Any(x => x.WarehouseId == selectedWarehouseId))
+            return Forbid();
+
         var products = await _productFacade.GetProductsAsync();
-        var balances = (await _stockFacade.GetProductStockBalancesAsync()).ToDictionary(x => x.ProductId);
+        var balances = (await _stockFacade.GetProductStockBalancesAsync())
+            .Where(x => x.WarehouseId == selectedWarehouseId)
+            .ToDictionary(x => x.ProductId);
+
+        ViewBag.Warehouses = warehouses;
+        ViewBag.SelectedWarehouseId = selectedWarehouseId;
+
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim();
-            products = products.Where(p => p.Name.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                                           p.Sku.Contains(term, StringComparison.OrdinalIgnoreCase)).ToList();
+            products = products
+                .Where(p =>
+                    p.Name.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    p.Sku.Contains(term, StringComparison.OrdinalIgnoreCase))
+                .ToList();
         }
 
-        if (stockStatus == "Out")
-            products = products.Where(p => !balances.ContainsKey(p.ProductId) || balances[p.ProductId].Quantity <= 0).ToList();
-        else if (stockStatus == "Available")
-            products = products.Where(p => balances.ContainsKey(p.ProductId) && balances[p.ProductId].Quantity > 0).ToList();
+        if (string.Equals(stockStatus, "Out", StringComparison.OrdinalIgnoreCase))
+        {
+            products = products
+                .Where(p => !balances.ContainsKey(p.ProductId) || balances[p.ProductId].Quantity <= 0)
+                .ToList();
+        }
+        else if (string.Equals(stockStatus, "Available", StringComparison.OrdinalIgnoreCase))
+        {
+            products = products
+                .Where(p => balances.ContainsKey(p.ProductId) && balances[p.ProductId].Quantity > 0)
+                .ToList();
+        }
 
         ViewBag.Balances = balances;
-        ViewBag.Search = search ?? "";
+        ViewBag.Search = search ?? string.Empty;
         ViewBag.StockStatus = stockStatus ?? "All";
         ViewBag.TotalProducts = products.Count;
-        ViewBag.InventoryValue = products.Where(p => balances.ContainsKey(p.ProductId))
+        ViewBag.InventoryValue = products
+            .Where(p => balances.ContainsKey(p.ProductId))
             .Sum(p => balances[p.ProductId].InventoryValue);
-        ViewBag.OutOfStock = products.Count(p => !balances.ContainsKey(p.ProductId) || balances[p.ProductId].Quantity <= 0);
+        ViewBag.OutOfStock = products
+            .Count(p => !balances.ContainsKey(p.ProductId) || balances[p.ProductId].Quantity <= 0);
+
         return View(products.OrderBy(p => p.Name).ToList());
     }
 
@@ -80,20 +110,72 @@ public class StockController : Controller
             .ToDictionary(x => x.DocumentId);
 
         changes = changes.Where(x => documents.ContainsKey(x.DocumentId)).ToList();
+
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim();
-            changes = changes.Where(x => x.Reason.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                                         x.ChangeKind.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                                         (x.EvidenceReference ?? "").Contains(term, StringComparison.OrdinalIgnoreCase))
+            changes = changes
+                .Where(x =>
+                    x.Reason.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    x.ChangeKind.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    (x.EvidenceReference ?? string.Empty).Contains(term, StringComparison.OrdinalIgnoreCase))
                 .ToList();
         }
 
+        var accessibleBatches = await GetAccessibleBatchesAsync();
+        var accessibleBatchIds = accessibleBatches.Select(x => x.ProductBatchId).ToHashSet();
         var lines = await _changeLineFacade.GetStockChangeLinesAsync();
+        var changeIds = changes.Select(x => x.DocumentId).ToHashSet();
+        var visibleLines = lines.Where(x => changeIds.Contains(x.DocumentId)).ToList();
+
+        var permittedDocumentIds = visibleLines
+            .GroupBy(x => x.DocumentId)
+            .Where(group => group.All(line => accessibleBatchIds.Contains(line.ProductBatchId)))
+            .Select(group => group.Key)
+            .ToHashSet();
+
+        changes = changes.Where(x => permittedDocumentIds.Contains(x.DocumentId)).ToList();
+
+        var warehouseNames = (await GetAccessibleWarehousesAsync())
+            .ToDictionary(x => x.WarehouseId, x => x.Name);
+        var batchWarehouseIds = accessibleBatches.ToDictionary(x => x.ProductBatchId, x => x.WarehouseId);
+
+        ViewBag.WarehouseByDocument = visibleLines
+            .Where(x => batchWarehouseIds.ContainsKey(x.ProductBatchId))
+            .GroupBy(x => x.DocumentId)
+            .ToDictionary(
+                group => group.Key,
+                group =>
+                {
+                    var warehouseIds = group.Select(x => batchWarehouseIds[x.ProductBatchId]).Distinct().ToList();
+                    return warehouseIds.Count == 1 && warehouseNames.TryGetValue(warehouseIds[0], out var name)
+                        ? name
+                        : "Multiple warehouses";
+                });
+
+        var filteredIds = changes.Select(c => c.DocumentId).ToHashSet();
         ViewBag.Documents = documents;
-        ViewBag.LineCounts = lines.Where(x => changes.Any(c => c.DocumentId == x.DocumentId))
-            .GroupBy(x => x.DocumentId).ToDictionary(x => x.Key, x => x.Count());
-        ViewBag.Search = search ?? "";
+        var filteredLines = visibleLines.Where(x => filteredIds.Contains(x.DocumentId)).ToList();
+        ViewBag.LineCounts = filteredLines
+            .GroupBy(x => x.DocumentId)
+            .ToDictionary(x => x.Key, x => x.Count());
+        var productNames = (await _productFacade.GetProductsAsync())
+            .ToDictionary(x => x.ProductId, x => x.Name);
+        ViewBag.LineSummaries = filteredLines
+            .GroupBy(x => x.DocumentId)
+            .ToDictionary(group => group.Key, group =>
+            {
+                var items = group.Take(8).Select(line =>
+                {
+                    var productName = productNames.GetValueOrDefault(line.ProductId, "Product " + line.ProductId);
+                    return $"{productName} · {line.QuantityDelta:N2} [{line.Bucket}]";
+                }).ToList();
+                if (group.Count() > 8)
+                    items.Add($"+{group.Count() - 8} more line(s)");
+                return string.Join("; ", items);
+            });
+        ViewBag.Search = search ?? string.Empty;
+
         return View(changes.OrderByDescending(x => documents[x.DocumentId].CreatedUtc).ToList());
     }
 
@@ -101,16 +183,21 @@ public class StockController : Controller
     public async Task<IActionResult> CreateAdjustment()
     {
         await LoadAdjustmentFormData();
-        return View(new StockAdjustmentViewModel { Lines = new() { new StockAdjustmentLineViewModel() } });
+        return View(new StockAdjustmentViewModel
+        {
+            Lines = new List<StockAdjustmentLineViewModel> { new() }
+        });
     }
 
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> CreateAdjustment(StockAdjustmentViewModel model)
     {
+        model.Lines ??= new List<StockAdjustmentLineViewModel>();
+
         var products = await _productFacade.GetProductsAsync();
         var activeProducts = products.Where(x => x.IsActive).ToDictionary(x => x.ProductId);
-        var batches = await _batchFacade.GetProductBatchesAsync();
+        var batches = await GetAccessibleBatchesAsync();
         ValidateAdjustment(model, activeProducts, batches);
 
         if (!ModelState.IsValid)
@@ -145,7 +232,8 @@ public class StockController : Controller
                 ChangeKind = model.ChangeKind.Trim(),
                 Reason = model.Reason.Trim(),
                 EvidenceReference = string.IsNullOrWhiteSpace(model.EvidenceReference)
-                    ? null : model.EvidenceReference.Trim()
+                    ? null
+                    : model.EvidenceReference.Trim()
             };
             await _changeFacade.AddStockChangeAsync(change);
 
@@ -173,7 +261,13 @@ public class StockController : Controller
             return NotFound();
 
         var lines = (await _changeLineFacade.GetStockChangeLinesAsync())
-            .Where(x => x.DocumentId == id).OrderBy(x => x.LineId).ToList();
+            .Where(x => x.DocumentId == id)
+            .OrderBy(x => x.LineId)
+            .ToList();
+
+        var accessibleBatchIds = (await GetAccessibleBatchesAsync()).Select(x => x.ProductBatchId).ToHashSet();
+        if (lines.Any(x => !accessibleBatchIds.Contains(x.ProductBatchId)))
+            return Forbid();
 
         await LoadAdjustmentFormData();
         return View(new StockAdjustmentViewModel
@@ -199,14 +293,23 @@ public class StockController : Controller
         if (id != model.DocumentId)
             return BadRequest();
 
+        model.Lines ??= new List<StockAdjustmentLineViewModel>();
+
         var document = await _documentFacade.GetDocumentByIdAsync(id);
         var change = await _changeFacade.GetStockChangeByIdAsync(id);
         if (document == null || change == null || !IsAdjustmentDraft(document))
             return NotFound();
 
+        var existingLines = (await _changeLineFacade.GetStockChangeLinesAsync())
+            .Where(x => x.DocumentId == id)
+            .ToList();
+        var accessibleBatchIds = (await GetAccessibleBatchesAsync()).Select(x => x.ProductBatchId).ToHashSet();
+        if (existingLines.Any(x => !accessibleBatchIds.Contains(x.ProductBatchId)))
+            return Forbid();
+
         var products = await _productFacade.GetProductsAsync();
         var activeProducts = products.Where(x => x.IsActive).ToDictionary(x => x.ProductId);
-        var batches = await _batchFacade.GetProductBatchesAsync();
+        var batches = await GetAccessibleBatchesAsync();
         ValidateAdjustment(model, activeProducts, batches);
 
         if (!ModelState.IsValid)
@@ -221,7 +324,8 @@ public class StockController : Controller
             change.ChangeKind = model.ChangeKind.Trim();
             change.Reason = model.Reason.Trim();
             change.EvidenceReference = string.IsNullOrWhiteSpace(model.EvidenceReference)
-                ? null : model.EvidenceReference.Trim();
+                ? null
+                : model.EvidenceReference.Trim();
             await _changeFacade.UpdateStockChangeAsync(change);
 
             await DeleteAdjustmentLines(id);
@@ -252,6 +356,13 @@ public class StockController : Controller
             return RedirectToAction(nameof(Adjustments));
         }
 
+        var accessibleBatchIds = (await GetAccessibleBatchesAsync()).Select(x => x.ProductBatchId).ToHashSet();
+        var existingLines = (await _changeLineFacade.GetStockChangeLinesAsync())
+            .Where(x => x.DocumentId == id)
+            .ToList();
+        if (existingLines.Any(x => !accessibleBatchIds.Contains(x.ProductBatchId)))
+            return Forbid();
+
         await using var transaction = await _db.Database.BeginTransactionAsync();
         try
         {
@@ -276,14 +387,32 @@ public class StockController : Controller
 
     private void ValidateAdjustment(
         StockAdjustmentViewModel model,
-        Dictionary<long, Product> products,
+        IReadOnlyDictionary<long, Product> products,
         List<ProductBatch> batches)
     {
-        if (model.Lines == null || model.Lines.Count == 0)
+        if (string.IsNullOrWhiteSpace(model.ChangeKind))
+            ModelState.AddModelError(nameof(model.ChangeKind), "Change type is required.");
+        else if (string.Equals(model.ChangeKind.Trim(), "Transfer", StringComparison.OrdinalIgnoreCase))
+            ModelState.AddModelError(nameof(model.ChangeKind), "Use warehouse transfers for moving stock between warehouses.");
+
+        if (string.IsNullOrWhiteSpace(model.Reason))
+            ModelState.AddModelError(nameof(model.Reason), "Reason is required.");
+
+        if (model.Lines.Count == 0)
         {
             ModelState.AddModelError(nameof(model.Lines), "Add at least one adjustment line.");
             return;
         }
+
+        var lineWarehouseIds = model.Lines
+            .Select(line => batches.FirstOrDefault(batch => batch.ProductBatchId == line.ProductBatchId))
+            .Where(batch => batch != null)
+            .Select(batch => batch!.WarehouseId)
+            .Distinct()
+            .ToList();
+
+        if (lineWarehouseIds.Count > 1)
+            ModelState.AddModelError(nameof(model.Lines), "A single stock adjustment must contain batches from one warehouse only.");
 
         foreach (var line in model.Lines)
         {
@@ -302,11 +431,48 @@ public class StockController : Controller
         }
     }
 
+    private async Task<List<Warehouse>> GetAccessibleWarehousesAsync()
+    {
+        var warehouses = await _warehouseFacade.GetWarehousesAsync();
+        if (User.IsInRole("Owner"))
+            return warehouses;
+
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+            return new List<Warehouse>();
+
+        var assignedIds = (await _warehouseFacade.GetAssignedWarehouseIdsAsync(userId)).ToHashSet();
+        return warehouses.Where(x => assignedIds.Contains(x.WarehouseId)).ToList();
+    }
+
+    private async Task<long> GetDefaultWarehouseIdAsync(List<Warehouse> warehouses)
+    {
+        if (Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+        {
+            var primary = (await _warehouseFacade.GetAssignmentsForUserAsync(userId))
+                .FirstOrDefault(x => x.IsPrimary && warehouses.Any(w => w.WarehouseId == x.WarehouseId));
+            if (primary != null)
+                return primary.WarehouseId;
+        }
+
+        return warehouses.FirstOrDefault()?.WarehouseId ?? 0;
+    }
+
+    private async Task<List<ProductBatch>> GetAccessibleBatchesAsync()
+    {
+        var warehouseIds = (await GetAccessibleWarehousesAsync()).Select(x => x.WarehouseId).ToHashSet();
+        return (await _batchFacade.GetProductBatchesAsync())
+            .Where(x => warehouseIds.Contains(x.WarehouseId))
+            .ToList();
+    }
+
     private async Task LoadAdjustmentFormData()
     {
         ViewBag.Products = (await _productFacade.GetProductsAsync())
-            .Where(x => x.IsActive).OrderBy(x => x.Name).ToList();
-        ViewBag.Batches = (await _batchFacade.GetProductBatchesAsync()).ToList();
+            .Where(x => x.IsActive)
+            .OrderBy(x => x.Name)
+            .ToList();
+        ViewBag.Batches = await GetAccessibleBatchesAsync();
+        ViewBag.Warehouses = await GetAccessibleWarehousesAsync();
     }
 
     private async Task ReplaceAdjustmentLines(long documentId, StockAdjustmentViewModel model)
@@ -338,12 +504,14 @@ public class StockController : Controller
     private async Task DeleteAdjustmentLines(long documentId)
     {
         var lines = (await _changeLineFacade.GetStockChangeLinesAsync())
-            .Where(x => x.DocumentId == documentId).ToList();
+            .Where(x => x.DocumentId == documentId)
+            .ToList();
         foreach (var line in lines)
             await _changeLineFacade.DeleteStockChangeLineAsync(line.LineId);
 
         var documentLines = (await _documentLineFacade.GetDocumentLinesAsync())
-            .Where(x => x.DocumentId == documentId).ToList();
+            .Where(x => x.DocumentId == documentId)
+            .ToList();
         foreach (var line in documentLines)
             await _documentLineFacade.DeleteDocumentLineAsync(line.LineId);
     }

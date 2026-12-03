@@ -13,6 +13,7 @@ public class StockChangeLine
     public long DocumentId { get; set; }
     public long ProductId { get; set; }
     public long ProductBatchId { get; set; }
+    public long? DestinationProductBatchId { get; set; }
     [Column(TypeName = "nvarchar(max)")]
     public string Bucket { get; set; } = null!;
     [Column(TypeName = "nvarchar(max)")]

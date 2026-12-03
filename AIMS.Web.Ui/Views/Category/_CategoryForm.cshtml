@@ -1,0 +1,51 @@
+@model AIMS.Web.Ui.Models.CategoryFormViewModel
+@using AIMS.Entities
+@{
+    var parents = ViewBag.ParentCategories as List<Category> ?? new List<Category>();
+    var actionName = ViewBag.FormAction as string ?? "Create";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div>
+            <span class="eyebrow">INVENTORY / CATALOG</span>
+            <h1>@ViewData["Title"]</h1>
+            <p class="page-description">Enter category details and optional parent category.</p>
+        </div>
+        <a asp-action="Index" class="button button-secondary">
+            <svg class="icon" aria-hidden="true"><use href="#i-arrow-left"></use></svg>
+            Back
+        </a>
+    </section>
+
+    <form asp-action="@actionName" asp-route-id="@Model.CategoryId" method="post" class="card" style="padding:24px;max-width:760px">
+        @Html.AntiForgeryToken()
+        <input asp-for="CategoryId" type="hidden" />
+        <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+
+        <div class="form-grid">
+            <label>
+                Category name
+                <input asp-for="Name" class="form-control" maxlength="100" required />
+                <span asp-validation-for="Name" class="text-danger"></span>
+            </label>
+            <label>
+                Parent category
+                <select asp-for="ParentCategoryId" class="form-control">
+                    <option value="">No parent (top-level)</option>
+                    @foreach (var parent in parents)
+                    {
+                        <option value="@parent.CategoryId">@parent.Name</option>
+                    }
+                </select>
+                <span asp-validation-for="ParentCategoryId" class="text-danger"></span>
+            </label>
+        </div>
+
+        <div class="page-actions" style="margin-top:24px">
+            <a asp-action="Index" class="button button-secondary">Cancel</a>
+            <button class="button button-primary" type="submit">
+                @(actionName == "Edit" ? "Save changes" : "Create category")
+            </button>
+        </div>
+    </form>
+</main>

@@ -1,3 +1,4 @@
+@using System.Text.Json
 @using AIMS.Entities
 @model List<Sale>
 @{
@@ -5,7 +6,9 @@
     Layout = "_PrivateLayout";
     var docs = (Dictionary<long, Document>)ViewBag.Documents;
     var lineCounts = (Dictionary<long, int>)ViewBag.LineCounts;
+    var lineSummaries = ViewBag.LineSummaries as Dictionary<long, string> ?? new Dictionary<long, string>();
     var statuses = (IEnumerable<string>)ViewBag.Statuses;
+    var warehouseNames = ViewBag.WarehouseNames as Dictionary<long, string> ?? new Dictionary<long, string>();
 }
 <main class="main-content" id="main-content">
     <section class="page-heading">
@@ -29,21 +32,35 @@
             </form>
         </div>
         <div class="table-wrap"><table class="data-table">
-            <thead><tr><th>Invoice</th><th>Customer</th><th>Items</th><th>Status</th><th>Total</th><th>Created</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Invoice</th><th>Customer</th><th>Warehouse</th><th>Items</th><th>Status</th><th>Total</th><th>Created</th><th>Actions</th></tr></thead>
             <tbody>
-            @if (!Model.Any()) { <tr><td colspan="7">No sales records found.</td></tr> }
+            @if (!Model.Any()) { <tr><td colspan="8">No sales records found.</td></tr> }
             @foreach (var sale in Model) {
                 var doc = docs[sale.DocumentId];
-                <tr><td>@(doc.DocumentNo ?? $"SALE-{sale.DocumentId}")</td><td>@sale.CustomerNameSnapshot</td>
+                var qvPayload = JsonSerializer.Serialize(new[]
+                {
+                    new { label = "Invoice", value = doc.DocumentNo ?? $"SALE-{sale.DocumentId}" },
+                    new { label = "Customer", value = sale.CustomerNameSnapshot },
+                    new { label = "Warehouse", value = warehouseNames.GetValueOrDefault(sale.WarehouseId, "—") },
+                    new { label = "Line items", value = lineCounts.GetValueOrDefault(sale.DocumentId).ToString() },
+                    new { label = "Items", value = lineSummaries.GetValueOrDefault(sale.DocumentId, "—") },
+                    new { label = "Status", value = doc.Status },
+                    new { label = "Total", value = $"{doc.CurrencyCode} {sale.TotalAmount:N2}" },
+                    new { label = "Created", value = doc.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt") }
+                });
+                <tr><td>@(doc.DocumentNo ?? $"SALE-{sale.DocumentId}")</td><td>@sale.CustomerNameSnapshot</td><td>@(warehouseNames.TryGetValue(sale.WarehouseId, out var warehouseName) ? warehouseName : "—")</td>
                     <td>@(lineCounts.TryGetValue(sale.DocumentId, out var count) ? count : 0)</td>
                     <td>@doc.Status</td><td>BDT @sale.TotalAmount.ToString("N2")</td><td>@doc.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
                     <td>
+                        <button type="button" class="icon-button" title="View sale" aria-label="View invoice @(doc.DocumentNo ?? $"SALE-{sale.DocumentId}")" data-quick-view data-qv-title="@(doc.DocumentNo ?? $"SALE-{sale.DocumentId}")" data-qv-items="@qvPayload">
+                            <svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg>
+                        </button>
                         @if (doc.Status.Equals("Draft", StringComparison.OrdinalIgnoreCase))
                         {
                             <a asp-controller="Sales" asp-action="Edit" asp-route-id="@sale.DocumentId" class="button button-secondary">Edit</a>
                             <form asp-controller="Sales" asp-action="Delete" asp-route-id="@sale.DocumentId" method="post" style="display:inline">
                                 @Html.AntiForgeryToken()
-                                <button type="submit" class="button button-secondary" onclick="return confirm('Delete this draft sale?')">Delete</button>
+                                <button type="submit" class="button button-secondary" data-confirm="Delete this draft sale? This cannot be undone." data-confirm-title="Delete draft sale" data-confirm-action="Delete" data-confirm-danger="true">Delete</button>
                             </form>
                         }
                         else { <span>Posted record</span> }

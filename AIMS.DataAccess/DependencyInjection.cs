@@ -70,6 +70,8 @@ namespace AIMS.DataAccess
             services.AddScoped<ISupplierRepository, SupplierRepository>();
             services.AddScoped<IUserPermissionRepository, UserPermissionRepository>();
             services.AddScoped<IUserProfileRepository, UserProfileRepository>();
+            services.AddScoped<IWarehouseRepository, WarehouseRepository>();
+            services.AddScoped<IInventoryPostingService, InventoryPostingService>();
             return services;
         }
     }
