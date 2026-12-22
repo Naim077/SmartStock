@@ -6,11 +6,11 @@
   const SIDEBAR_PREF_KEY = "smartstock.ai.sidebarOpen";
   const LAST_SESSION_KEY = "smartstock.ai.lastSessionId";
 
-  const askUrl = root.dataset.askUrl;
-  const sessionUrlTemplate = root.dataset.sessionUrlTemplate;
-  const deleteSessionUrlTemplate = root.dataset.deleteSessionUrlTemplate;
-  const initialActiveSessionId = (root.dataset.activeSessionId || "").trim();
-  const isReady = root.dataset.isReady === "true";
+  const askUrl = $(root).attr('data-ask-url');
+  const sessionUrlTemplate = $(root).attr('data-session-url-template');
+  const deleteSessionUrlTemplate = $(root).attr('data-delete-session-url-template');
+  const initialActiveSessionId = ($(root).attr('data-active-session-id') || "").trim();
+  const isReady = $(root).attr('data-is-ready') === "true";
 
   const form = $('#ai-chat-form').get(0);
   const input = $('#ai-question-input').get(0);
@@ -157,7 +157,7 @@
 
   function setSidebarOpen(open, persist = true) {
     $(root).toggleClass("is-sidebar-collapsed", !open);
-    sidebarToggleBtn?.setAttribute("aria-expanded", open ? "true" : "false");
+    $(sidebarToggleBtn).attr("aria-expanded", open ? "true" : "false");
     if (persist && !isMobileViewport()) {
       safeStorageSet(SIDEBAR_PREF_KEY, open ? "true" : "false");
     }
@@ -460,7 +460,7 @@
       const count = Array.isArray(data.turns) ? data.turns.length : 0;
       if (activeSubtitleEl) {
         const dt = data.lastUpdatedUtc ? new Date(data.lastUpdatedUtc).toLocaleString() : "";
-        activeSubtitleEl.textContent = `${count} ${count === 1 ? "message" : "messages"}${dt ? ` · Last updated ${dt}` : ""}`;
+        $(activeSubtitleEl).text(`${count} ${count === 1 ? "message" : "messages"}${dt ? ` · Last updated ${dt}` : ""}`);
       }
 
       (data.turns || []).forEach((turn) => {
