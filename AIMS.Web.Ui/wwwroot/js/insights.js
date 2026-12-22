@@ -198,7 +198,7 @@
   function initReports(root) {
     let type = 'sales';
     const filters = { from: S.daysFromToday(-6), to: S.today(), query: '', expiryDays: 30 };
-    const byId = id => root.querySelector(`#${id}`);
+    const byId = id => $(root).find(`#${id}`).get(0);
     const from = byId('report-from');
     const to = byId('report-to');
     const period = byId('report-period');
@@ -224,30 +224,30 @@
       $(byId('report-context-value')).text(report.contextValue);
       $(byId('report-context-note')).text(report.contextNote);
       $(byId('report-results-title')).text(report.title);
-      byId('report-results-subtitle').textContent = `${report.scope}${filters.query ? ` / search: ${filters.query}` : ''}`;
+      $(byId('report-results-subtitle')).text(`${report.scope}${filters.query ? ` / search: ${filters.query}` : ''}`);
       $(byId('report-table-caption')).text(`${report.title}. ${report.scope}. Browser-local sample data.`);
-      byId('report-table-head').innerHTML = `<tr>${report.columns.map((column, index) => `<th scope="col"${report.numeric.includes(index) ? ' class="text-right"' : ''}>${e(column)}</th>`).join('')}</tr>`;
-      byId('report-table-body').innerHTML = report.rows.length ? report.rows.map(row => `<tr>${row.html.map((cell, index) => `<td${report.numeric.includes(index) ? ' class="text-right"' : ''}>${cell}</td>`).join('')}</tr>`).join('') : S.emptyRow(report.columns.length, 'No records match the applied report filters.');
+      $(byId('report-table-head')).html(`<tr>${report.columns.map((column, index) => `<th scope="col"${report.numeric.includes(index) ? ' class="text-right"' : ''}>${e(column)}</th>`).join('')}</tr>`);
+      $(byId('report-table-body')).html(report.rows.length ? report.rows.map(row => `<tr>${row.html.map((cell, index) => `<td${report.numeric.includes(index) ? ' class="text-right"' : ''}>${cell}</td>`).join('')}</tr>`).join('') : S.emptyRow(report.columns.length, 'No records match the applied report filters.'));
       $(byId('report-row-count')).text(`${S.number(report.rows.length)} matching ${report.rows.length === 1 ? 'row' : 'rows'} / all matching rows shown`);
       $(byId('report-scope')).text(type === 'sales' ? 'Transaction-date history' : 'Current snapshot');
       $(byId('report-source-note')).html(`${S.icon('info')}<span>${e(report.source)} CSV contains the current filtered view; Print opens the browser print dialog.</span>`);
       $(root).find('[data-report-type]').toArray().forEach(button => {
-        const active = button.dataset.reportType === type;
+        const active = $(button).attr('data-report-type') === type;
         $(button).toggleClass('is-active', active);
         $(button).attr('aria-selected', String(active));
         button.tabIndex = active ? 0 : -1;
       });
-      byId('report-panel').setAttribute('aria-labelledby', `report-tab-${type}`);
+      $(byId('report-panel')).attr('aria-labelledby', `report-tab-${type}`);
     }
     function activate(button) {
-      type = button.dataset.reportType;
+      type = $(button).attr('data-report-type');
       filters.query = '';
       byId('report-search').value = '';
       $(error).prop('hidden', true);
       render();
     }
     $(byId('report-tabs')).on('click', event => {
-      const button = event.target.closest('[data-report-type]');
+      const button = $(event.target).closest('[data-report-type]').get(0);
       if (button) activate(button);
     });
     $(byId('report-tabs')).on('keydown', event => {
@@ -361,7 +361,7 @@
     let rows = [];
     let visible = [];
     const selected = new Set();
-    const byId = id => root.querySelector(`#${id}`);
+    const byId = id => $(root).find(`#${id}`).get(0);
     function renderSelection() {
       const chosen = rows.filter(row => selected.has(row.product.id) && canSelect(row));
       $(byId('reorder-selection-count')).text(chosen.length ? `${S.number(chosen.length)} ${chosen.length === 1 ? 'product' : 'products'} selected across all views` : 'No products selected');
@@ -377,8 +377,8 @@
       $(all).prop('checked', eligible.length > 0 && selectedVisible === eligible.length);
       all.indeterminate = selectedVisible > 0 && selectedVisible < eligible.length;
       $(root).find('[data-reorder-select]').toArray().forEach(input => {
-        $(input).prop('checked', selected.has(input.dataset.reorderSelect));
-        input.closest('tr').classList.toggle('is-selected', input.checked);
+        $(input).prop('checked', selected.has($(input).attr('data-reorder-select')));
+        $(input).closest('tr').toggleClass('is-selected', input.checked);
       });
     }
     function render() {
@@ -386,26 +386,26 @@
       selected.forEach(id => { if (!rows.some(row => row.product.id === id && canSelect(row))) selected.delete(id); });
       visible = rows.filter(row => (view === 'all' || view === 'drafts' && row.drafts > 0 || view === 'needs' && needsReview(row)) && matches(`${row.product.name} ${row.product.sku} ${row.supplier?.name || ''}`, query));
       const ready = rows.filter(canSelect);
-      byId('reorder-stats').innerHTML = statCards([
+      $(byId('reorder-stats')).html(statCards([
         { label: 'Ready for review', value: `${S.number(ready.length)} products`, meta: 'Additional quantities, after existing drafts', icon: 'box', tone: 'green' },
         { label: 'Estimated draft value', value: S.money(total(ready, row => row.cost)), meta: 'At current default purchase costs', icon: 'cart', tone: 'blue' },
         { label: 'Lead-time risks', value: `${S.number(rows.filter(row => row.risk).length)} products`, meta: 'On-hand coverage at or below usual lead time', icon: 'alert', tone: 'amber' },
         { label: 'Already in drafts', value: `${S.number(total(rows, row => row.drafts), 2)} units`, meta: 'Unapproved; not counted as incoming stock', icon: 'layers', tone: 'purple' }
-      ]);
-      byId('reorder-summary').textContent = `${horizon}-day horizon / metrics cover all ${rows.length} active products${rows.some(row => row.problems.length) ? ` / ${rows.filter(row => row.problems.length).length} need input` : ''}`;
+      ]));
+      $(byId('reorder-summary')).text(`${horizon}-day horizon / metrics cover all ${rows.length} active products${rows.some(row => row.problems.length) ? ` / ${rows.filter(row => row.problems.length).length} need input` : ''}`);
       $(root).find('[data-reorder-view]').toArray().forEach(button => {
-        const active = button.dataset.reorderView === view;
+        const active = $(button).attr('data-reorder-view') === view;
         $(button).toggleClass('is-active', active);
         $(button).attr('aria-pressed', String(active));
       });
       const counts = { needs: rows.filter(needsReview).length, drafts: rows.filter(row => row.drafts > 0).length, all: rows.length };
-      $(root).find('[data-reorder-count]').toArray().forEach(element => { $(element).text(counts[element.dataset.reorderCount]); });
-      byId('reorder-table-body').innerHTML = visible.length ? visible.map(row => {
+      $(root).find('[data-reorder-count]').toArray().forEach(element => { $(element).text(counts[$(element).attr('data-reorder-count')]); });
+      $(byId('reorder-table-body')).html(visible.length ? visible.map(row => {
         const enabled = canSelect(row);
         const draftText = row.problems.length ? 'Input needed' : row.quantity > 0 ? `${S.number(row.quantity)} units` : row.need > 0 && row.drafts > 0 ? 'Covered by existing draft' : 'No additional draft';
         const detail = row.problems.length ? row.problems.join(' ') : row.quantity > 0 ? `${S.money(row.cost)} estimated${row.drafts ? ` / ${S.number(row.drafts)} already drafted` : ''}` : row.drafts > 0 ? 'Review unapproved orders in Purchases' : row.incoming > 0 ? 'Approved orders cover the target' : 'On-hand stock covers the target';
         return `<tr${row.problems.length ? ' class="is-blocked"' : ''}><td><input type="checkbox" class="insights-checkbox" data-reorder-select="${e(row.product.id)}" aria-label="${e(enabled ? `Select ${row.product.name}` : `${row.product.name}: ${draftText}`)}"${enabled ? '' : ' disabled'}></td><td>${productCell(row.product)}</td><td><span class="cell-title">${e(row.supplier?.name || 'Supplier required')}</span><span class="cell-subtitle">${row.supplier && validNumber(row.supplier.leadTime) ? `${e(S.number(row.leadTime, 1))}-day lead time` : 'Lead time unavailable'}${row.supplier && row.supplier.status !== 'active' ? ' / inactive' : ''}</span></td><td class="insights-supply"><span class="cell-title">${validNumber(row.product.stock) ? e(S.number(row.stock, 2)) : 'Invalid'} on hand</span><span class="cell-subtitle">${e(S.number(row.incoming, 2))} approved incoming</span>${row.drafts ? `<span class="cell-subtitle insights-draft-warning">${e(S.number(row.drafts, 2))} in unapproved drafts</span>` : ''}</td><td>${validNumber(row.product.dailyDemand) ? `${e(S.number(row.demand, 2))} / day` : '<span class="text-muted">Not set</span>'}</td><td><span class="cell-title">${row.coverage === null ? validNumber(row.product.dailyDemand) && row.demand === 0 ? 'No daily draw' : 'Unavailable' : `${e(S.number(row.coverage, 1))} days`}</span><span class="cell-subtitle">Before any receipts</span></td><td class="insights-new-draft"><span class="cell-title">${e(draftText)}</span><span class="cell-subtitle insights-row-note">${e(detail)}</span></td><td>${priorityBadge(row)}${row.target !== null ? `<span class="cell-subtitle insights-row-note">Target: ${e(S.number(row.target))} units</span>` : ''}</td></tr>`;
-      }).join('') : S.emptyRow(8, 'No active products match this view. Try All products or clear the search.');
+      }).join('') : S.emptyRow(8, 'No active products match this view. Try All products or clear the search.'));
       $(byId('reorder-visible-count')).text(`${visible.length} matching products / selection uses only eligible rows`);
       $(byId('reorder-updated')).text(`Calculated ${S.date(S.today())}, ${time()} / local data`);
       renderSelection();
@@ -446,8 +446,8 @@
       });
     }
     $(byId('reorder-tabs')).on('click', event => {
-      const button = event.target.closest('[data-reorder-view]');
-      if (button) { view = button.dataset.reorderView; render(); }
+      const button = $(event.target).closest('[data-reorder-view]').get(0);
+      if (button) { view = $(button).attr('data-reorder-view'); render(); }
     });
     $(byId('reorder-search')).on('input', event => { query = event.target.value; render(); });
     $(byId('reorder-horizon')).on('change', event => {
@@ -462,10 +462,10 @@
       renderSelection();
     });
     $(byId('reorder-table-body')).on('change', event => {
-      const input = event.target.closest('[data-reorder-select]');
-      if (!input || !rows.some(row => row.product.id === input.dataset.reorderSelect && canSelect(row))) return;
-      if (input.checked) selected.add(input.dataset.reorderSelect);
-      else selected.delete(input.dataset.reorderSelect);
+      const input = $(event.target).closest('[data-reorder-select]').get(0);
+      if (!input || !rows.some(row => row.product.id === $(input).attr('data-reorder-select') && canSelect(row))) return;
+      if (input.checked) selected.add($(input).attr('data-reorder-select'));
+      else selected.delete($(input).attr('data-reorder-select'));
       renderSelection();
     });
     $(root).find('[data-reorder-review]').toArray().forEach(button => $(button).on('click', review));
@@ -578,7 +578,7 @@
     $(input).on('keydown', event => {
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); ask(input.value); }
     });
-    $(root).find('[data-assistant-prompt]').toArray().forEach(button => $(button).on('click', () => ask(button.dataset.assistantPrompt)));
+    $(root).find('[data-assistant-prompt]').toArray().forEach(button => $(button).on('click', () => ask($(button).attr('data-assistant-prompt'))));
     $(root).find('#assistant-reset').on('click', () => {
       exchanges = 0;
       $(messages).html(welcome);
@@ -601,8 +601,8 @@
   S.ready(() => {
     const ids = { reports: 'reports-page', 'smart-reorder': 'reorder-page', 'ai-assistant': 'assistant-page' };
     const root = $('#' + ids[S.page]).get(0);
-    if (!root || root.dataset.insightsBound) return;
-    root.dataset.insightsBound = 'true';
+    if (!root || $(root).attr('data-insights-bound')) return;
+    $(root).attr('data-insights-bound', 'true');
     if (S.page === 'reports') initReports(root);
     else if (S.page === 'smart-reorder') initReorder(root);
     else initAssistant(root);
