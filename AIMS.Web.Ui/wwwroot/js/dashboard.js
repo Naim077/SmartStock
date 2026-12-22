@@ -70,17 +70,17 @@
       $(byId('health-low')).text(low);
       $(byId('health-out')).text(out);
       const divisor = products.length || 1;
-      byId('stock-donut').style.background = `conic-gradient(#65846b 0% ${healthy / divisor * 100}%, #d8b878 ${healthy / divisor * 100}% ${(healthy + low) / divisor * 100}%, #c68070 ${(healthy + low) / divisor * 100}% 100%)`;
-      byId('stock-donut').setAttribute('aria-label', `${healthy} in stock, ${low} low stock, ${out} out of stock`);
+      $(byId('stock-donut')).css('background', `conic-gradient(#65846b 0% ${healthy / divisor * 100}%, #d8b878 ${healthy / divisor * 100}% ${(healthy + low) / divisor * 100}%, #c68070 ${(healthy + low) / divisor * 100}% 100%)`);
+      $(byId('stock-donut')).attr('aria-label', `${healthy} in stock, ${low} low stock, ${out} out of stock`);
       $(byId('health-unit-count')).text(`${SS.number(products.reduce((sum, product) => sum + product.stock, 0), 3)} units on hand`);
       $(byId('reorder-banner-copy')).text(attention.length ? `Review ${attention.length} products that could use a restock. You stay in control of every order.` : 'Your active products are above their reorder levels. Review future demand before ordering.');
       $(byId('attention-count')).text(`${attention.length} products`);
       $(byId('dashboard-low-stock')).html(attention.slice(0, 5).map(product => `<tr><td><a href="products.html?q=${encodeURIComponent(product.sku)}">${SS.productCell(product)}</a></td><td><div class="stock-quantity"><strong>${SS.number(product.stock, 3)}</strong><span class="stock-meter"><span style="width:${Math.min(100, product.stock / Math.max(1, product.reorder) * 100)}%"></span></span></div></td><td>${SS.badge(SS.stockStatus(product))}</td><td><a href="smart-reorder.html" class="icon-button" aria-label="Review restock for ${SS.escape(product.name)}">${SS.icon('arrow-up-right')}</a></td></tr>`).join('') || SS.emptyRow(4, 'All active products are above their reorder levels.'));
-      byId('dashboard-activity').innerHTML = state.audit.slice(0, 5).map(entry => {
+      $(byId('dashboard-activity')).html(state.audit.slice(0, 5).map(entry => {
         const elapsed = Math.floor((Date.now() - new Date(entry.date).getTime()) / 86400000);
         const relative = elapsed < 1 ? 'Today' : elapsed === 1 ? 'Yesterday' : `${elapsed}d ago`;
         return `<div class="activity-item"><span class="activity-symbol">${SS.icon(entry.module === 'Stock' ? 'stock' : entry.module === 'Purchases' ? 'truck' : entry.module === 'Sales' ? 'receipt' : 'check')}</span><div><strong>${SS.escape(entry.action)}</strong><p>${SS.escape(entry.actor)} &middot; ${SS.escape(entry.module)}</p></div><time datetime="${SS.escape(entry.date)}">${relative}</time></div>`;
-      }).join('');
+      }).join(''));
       renderChart();
     }
     $(byId('dashboard-period')).on('change', event => { period = Number(event.target.value); renderChart(); });
