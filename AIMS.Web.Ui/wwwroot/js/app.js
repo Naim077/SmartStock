@@ -1,6 +1,7 @@
 /* SmartStock UI preview. Browser-local sample data, not an authenticated backend. */
 (() => {
   'use strict';
+  const $ = window.jQuery;
   const KEY = 'smartstock-ui-preview-v1';
   const copy = value => JSON.parse(JSON.stringify(value));
   const today = () => daysFromToday(0);
@@ -151,40 +152,40 @@
   }
   const stockStatus = product => product.stock <= 0 ? 'out' : product.stock <= product.reorder ? 'low' : 'healthy';
   const date = value => value ? new Date(String(value).length === 10 ? `${value}T12:00:00` : value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '-';
-  const onChange = callback => window.addEventListener('smartstock:change', callback);
-  const ready = callback => document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', callback, { once: true }) : callback();
+  const onChange = callback => $(window).on('smartstock:change', callback);
+  const ready = callback => document.readyState === 'loading' ? $(document).on('DOMContentLoaded', callback, { once: true }) : callback();
   const emptyRow = (columns, message = 'No results found. Try another search or filter.') => `<tr><td colspan="${Number(columns)}"><div class="empty-state">${icon('search')}<strong>Nothing to show yet</strong><p>${escape(message)}</p></div></td></tr>`;
 
   function toast(message, type = 'success') {
-    const host = document.getElementById('toast-region');
+    const host = $('#toast-region').get(0);
     if (!host) return;
-    const element = document.createElement('div');
+    const element = $('<div>').get(0);
     element.className = `toast toast-${type}`;
-    element.innerHTML = `${icon(type === 'success' ? 'check-circle' : 'info')}<span>${escape(message)}</span><button class="icon-button" aria-label="Dismiss notification">${icon('close')}</button>`;
+    $(element).html(`${icon(type === 'success' ? 'check-circle' : 'info')}<span>${escape(message)}</span><button class="icon-button" aria-label="Dismiss notification">${icon('close')}</button>`);
     host.append(element);
-    element.querySelector('button').addEventListener('click', () => element.remove());
+    $(element).find('button').on('click', () => element.remove());
     setTimeout(() => element.remove(), 5500);
   }
   let modalSubmit = null;
   let modalFocus = null;
   function openModal({ title, body, submitLabel = 'Save changes', onSubmit = null, wide = false, danger = false }) {
-    const dialog = document.getElementById('app-modal');
+    const dialog = $('#app-modal').get(0);
     if (!dialog) return;
     modalFocus = document.activeElement;
     modalSubmit = onSubmit;
-    dialog.classList.toggle('modal-wide', wide);
-    document.getElementById('modal-title').textContent = title;
-    document.getElementById('modal-body').innerHTML = body;
-    document.getElementById('modal-error').hidden = true;
-    const submit = document.getElementById('modal-submit');
-    submit.textContent = submitLabel;
-    submit.hidden = !onSubmit;
+    $(dialog).toggleClass('modal-wide', wide);
+    $($('#modal-title').get(0)).text(title);
+    $($('#modal-body').get(0)).html(body);
+    $($('#modal-error').get(0)).prop('hidden', true);
+    const submit = $('#modal-submit').get(0);
+    $(submit).text(submitLabel);
+    $(submit).prop('hidden', !onSubmit);
     submit.className = danger ? 'button button-danger' : 'button button-primary';
-    document.getElementById('modal-cancel').textContent = onSubmit ? 'Cancel' : 'Close';
+    $($('#modal-cancel').get(0)).text(onSubmit ? 'Cancel' : 'Close');
     if (!dialog.open) dialog.showModal();
-    requestAnimationFrame(() => (dialog.querySelector('input:not([type="hidden"]),select,textarea') || dialog.querySelector('[data-close-modal]')).focus());
+    requestAnimationFrame(() => (dialog.querySelector('input:not([type="hidden"]),select,textarea') || $(dialog).find('[data-close-modal]').get(0)).focus());
   }
-  function closeModal() { document.getElementById('app-modal')?.close(); }
+  function closeModal() { $('#app-modal').get(0)?.close(); }
   function confirm(message, onConfirm, options = {}) {
     openModal({ title: options.title || 'Confirm this action', body: `<div class="confirmation"><span class="confirmation-icon">${icon(options.danger ? 'alert' : 'check-circle')}</span><p>${escape(message)}</p><small>This changes the local demo only.</small></div>`, submitLabel: options.label || 'Confirm', danger: !!options.danger, onSubmit: () => onConfirm() });
   }
@@ -195,8 +196,8 @@
       return `"${text.replace(/"/g, '""')}"`;
     }).join(',')).join('\r\n');
     const url = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8;' }));
-    const link = document.createElement('a');
-    link.href = url; link.download = filename; document.body.append(link); link.click(); link.remove();
+    const link = $('<a>').get(0);
+    link.href = url; link.download = filename; $('body').append(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     toast('CSV export is ready.');
   }
@@ -212,46 +213,46 @@
     return alerts;
   }
   function refreshShell() {
-    document.querySelectorAll('[data-business-name]').forEach(element => { element.textContent = state.settings.businessName; });
-    document.querySelectorAll('[data-owner-name]').forEach(element => { element.textContent = state.settings.ownerName; });
-    document.querySelectorAll('[data-owner-initials]').forEach(element => { element.textContent = initials(state.settings.ownerName); });
+    $(document).find('[data-business-name]').toArray().forEach(element => { $(element).text(state.settings.businessName); });
+    $(document).find('[data-owner-name]').toArray().forEach(element => { $(element).text(state.settings.ownerName); });
+    $(document).find('[data-owner-initials]').toArray().forEach(element => { $(element).text(initials(state.settings.ownerName)); });
     const count = getAlerts().length;
-    document.querySelectorAll('[data-alert-count]').forEach(element => { element.textContent = count; element.hidden = !count; });
-    document.querySelectorAll('[data-low-count]').forEach(element => { element.textContent = state.products.filter(product => product.status === 'active' && stockStatus(product) !== 'healthy').length; });
+    $(document).find('[data-alert-count]').toArray().forEach(element => { $(element).text(count); element.hidden = !count; });
+    $(document).find('[data-low-count]').toArray().forEach(element => { $(element).text(state.products.filter(product => product.status === 'active' && stockStatus(product) !== 'healthy').length); });
     document.documentElement.dataset.theme = state.settings.theme || 'light';
-    const banner = document.getElementById('storage-warning');
-    if (banner) banner.hidden = storageAvailable;
+    const banner = $('#storage-warning').get(0);
+    if (banner) $(banner).prop('hidden', storageAvailable);
   }
   ready(() => {
     refreshShell();
-    document.addEventListener('keydown', event => {
-      if (event.key === 'Escape') document.querySelector('.profile-menu')?.removeAttribute('open');
-      if (event.key === '/' && !/input|textarea|select/i.test(document.activeElement?.tagName || '') && !document.getElementById('app-modal')?.open) { event.preventDefault(); document.getElementById('global-search')?.focus(); }
+    $(document).on('keydown', event => {
+      if (event.key === 'Escape') $(document).find('.profile-menu').get(0)?.removeAttribute('open');
+      if (event.key === '/' && !/input|textarea|select/i.test(document.activeElement?.tagName || '') && !$('#app-modal').get(0)?.open) { event.preventDefault(); $('#global-search').get(0)?.focus(); }
     });
-    document.addEventListener('click', event => { if (!event.target.closest('.profile-menu')) document.querySelector('.profile-menu')?.removeAttribute('open'); });
-    document.getElementById('global-search-form')?.addEventListener('submit', event => {
+    $(document).on('click', event => { if (!event.target.closest('.profile-menu')) $(document).find('.profile-menu').get(0)?.removeAttribute('open'); });
+    $('#global-search-form').on('submit', event => {
       event.preventDefault();
-      const query = document.getElementById('global-search').value.trim();
+      const query = $('#global-search').get(0).value.trim();
       if (query) location.href = `products.html?q=${encodeURIComponent(query)}`;
     });
-    document.getElementById('notification-button')?.addEventListener('click', () => {
+    $('#notification-button').on('click', () => {
       const alerts = getAlerts();
       openModal({ title: `Stock notifications (${alerts.length})`, body: alerts.length ? `<div class="notification-list">${alerts.map(alert => `<a href="${alert.href}" class="notification-item"><span class="item-icon tone-${alert.type === 'danger' ? 'rose' : 'amber'}">${icon('alert')}</span><span><strong>${escape(alert.title)}</strong><small>${escape(alert.detail)}</small></span>${icon('arrow-right')}</a>`).join('')}</div>` : '<div class="empty-state"><strong>All caught up</strong><p>No stock notifications right now.</p></div>' });
     });
-    document.querySelectorAll('[data-close-modal]').forEach(button => button.addEventListener('click', closeModal));
-    const dialog = document.getElementById('app-modal');
-    dialog?.addEventListener('close', () => { modalSubmit = null; if (modalFocus?.isConnected) modalFocus.focus(); });
-    dialog?.addEventListener('click', event => { if (event.target === dialog) { const bounds = dialog.getBoundingClientRect(); if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) closeModal(); } });
-    document.getElementById('modal-form')?.addEventListener('submit', event => {
+    $(document).find('[data-close-modal]').toArray().forEach(button => $(button).on('click', closeModal));
+    const dialog = $('#app-modal').get(0);
+    $(dialog).on('close', () => { modalSubmit = null; if (modalFocus?.isConnected) modalFocus.focus(); });
+    $(dialog).on('click', event => { if (event.target === dialog) { const bounds = dialog.getBoundingClientRect(); if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) closeModal(); } });
+    $('#modal-form').on('submit', event => {
       event.preventDefault();
       if (!modalSubmit) { closeModal(); return; }
       try { if (modalSubmit(new FormData(event.currentTarget), event.currentTarget) !== false) closeModal(); }
-      catch (error) { const message = document.getElementById('modal-error'); message.textContent = error.message || 'Please check the form and try again.'; message.hidden = false; message.focus(); }
+      catch (error) { const message = $('#modal-error').get(0); $(message).text(error.message || 'Please check the form and try again.'); message.hidden = false; message.focus(); }
     });
-    document.getElementById('help-button')?.addEventListener('click', () => openModal({ title: 'Your SmartStock workspace', body: '<div class="prose"><p>This is a desktop-focused HTML, CSS and vanilla JavaScript admin preview. Changes are saved only in this browser.</p><h3>A few useful shortcuts</h3><p>Press <kbd>/</kbd> to find a product. Use the sidebar to explore every module. Review stock notifications from the bell.</p><div class="notice"><strong>Demo, not a connected business system</strong><p>No authentication, supplier messages, real payments, live AI or server backups are connected. Do not enter real credentials or sensitive information.</p></div></div>' }));
+    $('#help-button').on('click', () => openModal({ title: 'Your SmartStock workspace', body: '<div class="prose"><p>This is a desktop-focused HTML, CSS and vanilla JavaScript admin preview. Changes are saved only in this browser.</p><h3>A few useful shortcuts</h3><p>Press <kbd>/</kbd> to find a product. Use the sidebar to explore every module. Review stock notifications from the bell.</p><div class="notice"><strong>Demo, not a connected business system</strong><p>No authentication, supplier messages, real payments, live AI or server backups are connected. Do not enter real credentials or sensitive information.</p></div></div>' }));
   });
   onChange(refreshShell);
-  window.addEventListener('storage', event => { if (event.key === KEY) { state = read(); window.dispatchEvent(new CustomEvent('smartstock:change')); } });
+  $(window).on('storage', event => { if (event.key === KEY) { state = read(); window.dispatchEvent(new CustomEvent('smartstock:change')); } });
   window.SS = {
     get state() { return state; }, get page() { return document.body.dataset.page; },
     ready, onChange, update, read, uid, nextNumber, today, daysFromToday, escape, number, money, round, date, icon, badge, stockStatus, productCell, initials, emptyRow,
