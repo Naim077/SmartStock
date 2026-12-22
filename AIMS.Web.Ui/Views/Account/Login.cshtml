@@ -113,18 +113,19 @@
         </div>
     </main>
 
+    <script src="~/lib/jquery/dist/jquery.min.js"></script>
     <script>
-            (() => {
-                const toggle = document.getElementById('toggle-password');
-                const password = document.getElementById('login-password');
-                if (!toggle || !password) return;
-                toggle.addEventListener('click', () => {
-                    const showing = password.type === 'text';
-                    password.type = showing ? 'password' : 'text';
-                    toggle.setAttribute('aria-pressed', String(!showing));
-                    toggle.setAttribute('aria-label', showing ? 'Show password' : 'Hide password');
-                });
-            })();
+        $(function () {
+            $('#toggle-password').on('click', function () {
+                const $toggle = $(this);
+                const $password = $('#login-password');
+                const showing = $password.attr('type') === 'text';
+
+                $password.attr('type', showing ? 'password' : 'text');
+                $toggle.attr('aria-pressed', String(!showing));
+                $toggle.attr('aria-label', showing ? 'Show password' : 'Hide password');
+            });
+        });
     </script>
 </body>
 </html>
