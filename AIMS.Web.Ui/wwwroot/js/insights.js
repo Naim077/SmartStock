@@ -1,6 +1,7 @@
 /* Read-only local insights, plus explicitly reviewed draft purchase orders. */
 (() => {
   'use strict';
+  const $ = window.jQuery;
   const S = window.SS;
   if (!S) return;
   const e = S.escape;
@@ -207,33 +208,33 @@
 
     function render() {
       const report = buildReport(type, filters);
-      byId('report-date-form').hidden = type !== 'sales';
-      byId('report-snapshot-controls').hidden = type === 'sales';
-      byId('report-expiry-field').hidden = type !== 'expiry';
-      byId('report-snapshot-label').textContent = `Current snapshot / ${S.date(S.today())}`;
-      byId('report-stats').innerHTML = statCards(report.stats);
-      byId('report-chart-title').textContent = report.chartTitle;
-      byId('report-chart-subtitle').textContent = report.chartSubtitle;
-      byId('report-chart').innerHTML = chartMarkup(report.bars, report.chartTitle, report.emptyChart);
-      byId('report-chart-footnote').textContent = report.chartNote;
-      root.querySelector('.insights-chart-legend').innerHTML = `<span aria-hidden="true"></span>${e(report.chartLegend)}`;
-      byId('report-context-title').textContent = report.contextTitle;
-      byId('report-context-description').textContent = report.contextDescription;
-      byId('report-context-label').textContent = report.contextLabel;
-      byId('report-context-value').textContent = report.contextValue;
-      byId('report-context-note').textContent = report.contextNote;
-      byId('report-results-title').textContent = report.title;
+      $(byId('report-date-form')).prop('hidden', type !== 'sales');
+      $(byId('report-snapshot-controls')).prop('hidden', type === 'sales');
+      $(byId('report-expiry-field')).prop('hidden', type !== 'expiry');
+      $(byId('report-snapshot-label')).text(`Current snapshot / ${S.date(S.today())}`);
+      $(byId('report-stats')).html(statCards(report.stats));
+      $(byId('report-chart-title')).text(report.chartTitle);
+      $(byId('report-chart-subtitle')).text(report.chartSubtitle);
+      $(byId('report-chart')).html(chartMarkup(report.bars, report.chartTitle, report.emptyChart));
+      $(byId('report-chart-footnote')).text(report.chartNote);
+      $($(root).find('.insights-chart-legend').get(0)).html(`<span aria-hidden="true"></span>${e(report.chartLegend)}`);
+      $(byId('report-context-title')).text(report.contextTitle);
+      $(byId('report-context-description')).text(report.contextDescription);
+      $(byId('report-context-label')).text(report.contextLabel);
+      $(byId('report-context-value')).text(report.contextValue);
+      $(byId('report-context-note')).text(report.contextNote);
+      $(byId('report-results-title')).text(report.title);
       byId('report-results-subtitle').textContent = `${report.scope}${filters.query ? ` / search: ${filters.query}` : ''}`;
-      byId('report-table-caption').textContent = `${report.title}. ${report.scope}. Browser-local sample data.`;
+      $(byId('report-table-caption')).text(`${report.title}. ${report.scope}. Browser-local sample data.`);
       byId('report-table-head').innerHTML = `<tr>${report.columns.map((column, index) => `<th scope="col"${report.numeric.includes(index) ? ' class="text-right"' : ''}>${e(column)}</th>`).join('')}</tr>`;
       byId('report-table-body').innerHTML = report.rows.length ? report.rows.map(row => `<tr>${row.html.map((cell, index) => `<td${report.numeric.includes(index) ? ' class="text-right"' : ''}>${cell}</td>`).join('')}</tr>`).join('') : S.emptyRow(report.columns.length, 'No records match the applied report filters.');
-      byId('report-row-count').textContent = `${S.number(report.rows.length)} matching ${report.rows.length === 1 ? 'row' : 'rows'} / all matching rows shown`;
-      byId('report-scope').textContent = type === 'sales' ? 'Transaction-date history' : 'Current snapshot';
-      byId('report-source-note').innerHTML = `${S.icon('info')}<span>${e(report.source)} CSV contains the current filtered view; Print opens the browser print dialog.</span>`;
-      root.querySelectorAll('[data-report-type]').forEach(button => {
+      $(byId('report-row-count')).text(`${S.number(report.rows.length)} matching ${report.rows.length === 1 ? 'row' : 'rows'} / all matching rows shown`);
+      $(byId('report-scope')).text(type === 'sales' ? 'Transaction-date history' : 'Current snapshot');
+      $(byId('report-source-note')).html(`${S.icon('info')}<span>${e(report.source)} CSV contains the current filtered view; Print opens the browser print dialog.</span>`);
+      $(root).find('[data-report-type]').toArray().forEach(button => {
         const active = button.dataset.reportType === type;
-        button.classList.toggle('is-active', active);
-        button.setAttribute('aria-selected', String(active));
+        $(button).toggleClass('is-active', active);
+        $(button).attr('aria-selected', String(active));
         button.tabIndex = active ? 0 : -1;
       });
       byId('report-panel').setAttribute('aria-labelledby', `report-tab-${type}`);
@@ -242,16 +243,16 @@
       type = button.dataset.reportType;
       filters.query = '';
       byId('report-search').value = '';
-      error.hidden = true;
+      $(error).prop('hidden', true);
       render();
     }
-    byId('report-tabs').addEventListener('click', event => {
+    $(byId('report-tabs')).on('click', event => {
       const button = event.target.closest('[data-report-type]');
       if (button) activate(button);
     });
-    byId('report-tabs').addEventListener('keydown', event => {
+    $(byId('report-tabs')).on('keydown', event => {
       if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-      const buttons = [...root.querySelectorAll('[data-report-type]')];
+      const buttons = [...$(root).find('[data-report-type]').toArray()];
       const index = buttons.indexOf(document.activeElement);
       if (index < 0) return;
       event.preventDefault();
@@ -259,22 +260,22 @@
       activate(buttons[next]);
       buttons[next].focus();
     });
-    byId('report-date-form').addEventListener('submit', event => {
+    $(byId('report-date-form')).on('submit', event => {
       event.preventDefault();
       const start = day(from.value);
       const end = day(to.value);
       if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || end - start > 365) {
-        error.textContent = 'Choose valid dates in order, with a range no longer than 366 days. The previous applied report is unchanged.';
-        error.hidden = false;
+        $(error).text('Choose valid dates in order, with a range no longer than 366 days. The previous applied report is unchanged.');
+        $(error).prop('hidden', false);
         return;
       }
       filters.from = from.value;
       filters.to = to.value;
-      error.hidden = true;
+      $(error).prop('hidden', true);
       render();
     });
-    [from, to].forEach(input => input.addEventListener('input', () => { period.value = 'custom'; }));
-    period.addEventListener('change', () => {
+    [from, to].forEach(input => $(input).on('input', () => { period.value = 'custom'; }));
+    $(period).on('change', () => {
       if (period.value === 'custom') { from.focus(); return; }
       const days = Number(period.value);
       if (![7, 30, 90].includes(days)) return;
@@ -282,20 +283,20 @@
       filters.to = S.today();
       from.value = filters.from;
       to.value = filters.to;
-      error.hidden = true;
+      $(error).prop('hidden', true);
       render();
     });
-    byId('report-expiry-days').addEventListener('change', event => {
+    $(byId('report-expiry-days')).on('change', event => {
       const days = Number(event.target.value);
       if ([7, 30, 90, 180].includes(days)) { filters.expiryDays = days; render(); }
     });
-    byId('report-search').addEventListener('input', event => { filters.query = event.target.value; render(); });
-    byId('report-export').addEventListener('click', () => {
+    $(byId('report-search')).on('input', event => { filters.query = event.target.value; render(); });
+    $(byId('report-export')).on('click', () => {
       const report = buildReport(type, filters);
       const scope = type === 'sales' ? `${filters.from}_to_${filters.to}` : `snapshot_${S.today()}`;
       S.downloadCSV(`smartstock-${type}-${scope}.csv`, [[report.title], ['Scope', report.scope], ['Source', report.source], ['Search', filters.query || 'All records'], [], report.columns, ...report.rows.map(row => row.csv)]);
     });
-    byId('report-print').addEventListener('click', () => { render(); window.print(); });
+    $(byId('report-print')).on('click', () => { render(); window.print(); });
     S.onChange(render);
     render();
   }
@@ -363,20 +364,20 @@
     const byId = id => root.querySelector(`#${id}`);
     function renderSelection() {
       const chosen = rows.filter(row => selected.has(row.product.id) && canSelect(row));
-      byId('reorder-selection-count').textContent = chosen.length ? `${S.number(chosen.length)} ${chosen.length === 1 ? 'product' : 'products'} selected across all views` : 'No products selected';
-      byId('reorder-selection-value').textContent = chosen.length ? `${S.money(total(chosen, row => row.cost))} estimated / ${new Set(chosen.map(row => row.supplier.id)).size} supplier-grouped local drafts` : 'Select eligible rows to review supplier-grouped draft orders.';
-      root.querySelectorAll('[data-reorder-review]').forEach(button => {
-        button.disabled = !chosen.length;
-        button.querySelector('span').textContent = chosen.length ? `Review ${chosen.length} selected` : 'Review selected';
+      $(byId('reorder-selection-count')).text(chosen.length ? `${S.number(chosen.length)} ${chosen.length === 1 ? 'product' : 'products'} selected across all views` : 'No products selected');
+      $(byId('reorder-selection-value')).text(chosen.length ? `${S.money(total(chosen, row => row.cost))} estimated / ${new Set(chosen.map(row => row.supplier.id)).size} supplier-grouped local drafts` : 'Select eligible rows to review supplier-grouped draft orders.');
+      $(root).find('[data-reorder-review]').toArray().forEach(button => {
+        $(button).prop('disabled', !chosen.length);
+        $($(button).find('span').get(0)).text(chosen.length ? `Review ${chosen.length} selected` : 'Review selected');
       });
       const eligible = visible.filter(canSelect);
       const selectedVisible = eligible.filter(row => selected.has(row.product.id)).length;
       const all = byId('reorder-select-all');
-      all.disabled = !eligible.length;
-      all.checked = eligible.length > 0 && selectedVisible === eligible.length;
+      $(all).prop('disabled', !eligible.length);
+      $(all).prop('checked', eligible.length > 0 && selectedVisible === eligible.length);
       all.indeterminate = selectedVisible > 0 && selectedVisible < eligible.length;
-      root.querySelectorAll('[data-reorder-select]').forEach(input => {
-        input.checked = selected.has(input.dataset.reorderSelect);
+      $(root).find('[data-reorder-select]').toArray().forEach(input => {
+        $(input).prop('checked', selected.has(input.dataset.reorderSelect));
         input.closest('tr').classList.toggle('is-selected', input.checked);
       });
     }
@@ -392,21 +393,21 @@
         { label: 'Already in drafts', value: `${S.number(total(rows, row => row.drafts), 2)} units`, meta: 'Unapproved; not counted as incoming stock', icon: 'layers', tone: 'purple' }
       ]);
       byId('reorder-summary').textContent = `${horizon}-day horizon / metrics cover all ${rows.length} active products${rows.some(row => row.problems.length) ? ` / ${rows.filter(row => row.problems.length).length} need input` : ''}`;
-      root.querySelectorAll('[data-reorder-view]').forEach(button => {
+      $(root).find('[data-reorder-view]').toArray().forEach(button => {
         const active = button.dataset.reorderView === view;
-        button.classList.toggle('is-active', active);
-        button.setAttribute('aria-pressed', String(active));
+        $(button).toggleClass('is-active', active);
+        $(button).attr('aria-pressed', String(active));
       });
       const counts = { needs: rows.filter(needsReview).length, drafts: rows.filter(row => row.drafts > 0).length, all: rows.length };
-      root.querySelectorAll('[data-reorder-count]').forEach(element => { element.textContent = counts[element.dataset.reorderCount]; });
+      $(root).find('[data-reorder-count]').toArray().forEach(element => { $(element).text(counts[element.dataset.reorderCount]); });
       byId('reorder-table-body').innerHTML = visible.length ? visible.map(row => {
         const enabled = canSelect(row);
         const draftText = row.problems.length ? 'Input needed' : row.quantity > 0 ? `${S.number(row.quantity)} units` : row.need > 0 && row.drafts > 0 ? 'Covered by existing draft' : 'No additional draft';
         const detail = row.problems.length ? row.problems.join(' ') : row.quantity > 0 ? `${S.money(row.cost)} estimated${row.drafts ? ` / ${S.number(row.drafts)} already drafted` : ''}` : row.drafts > 0 ? 'Review unapproved orders in Purchases' : row.incoming > 0 ? 'Approved orders cover the target' : 'On-hand stock covers the target';
         return `<tr${row.problems.length ? ' class="is-blocked"' : ''}><td><input type="checkbox" class="insights-checkbox" data-reorder-select="${e(row.product.id)}" aria-label="${e(enabled ? `Select ${row.product.name}` : `${row.product.name}: ${draftText}`)}"${enabled ? '' : ' disabled'}></td><td>${productCell(row.product)}</td><td><span class="cell-title">${e(row.supplier?.name || 'Supplier required')}</span><span class="cell-subtitle">${row.supplier && validNumber(row.supplier.leadTime) ? `${e(S.number(row.leadTime, 1))}-day lead time` : 'Lead time unavailable'}${row.supplier && row.supplier.status !== 'active' ? ' / inactive' : ''}</span></td><td class="insights-supply"><span class="cell-title">${validNumber(row.product.stock) ? e(S.number(row.stock, 2)) : 'Invalid'} on hand</span><span class="cell-subtitle">${e(S.number(row.incoming, 2))} approved incoming</span>${row.drafts ? `<span class="cell-subtitle insights-draft-warning">${e(S.number(row.drafts, 2))} in unapproved drafts</span>` : ''}</td><td>${validNumber(row.product.dailyDemand) ? `${e(S.number(row.demand, 2))} / day` : '<span class="text-muted">Not set</span>'}</td><td><span class="cell-title">${row.coverage === null ? validNumber(row.product.dailyDemand) && row.demand === 0 ? 'No daily draw' : 'Unavailable' : `${e(S.number(row.coverage, 1))} days`}</span><span class="cell-subtitle">Before any receipts</span></td><td class="insights-new-draft"><span class="cell-title">${e(draftText)}</span><span class="cell-subtitle insights-row-note">${e(detail)}</span></td><td>${priorityBadge(row)}${row.target !== null ? `<span class="cell-subtitle insights-row-note">Target: ${e(S.number(row.target))} units</span>` : ''}</td></tr>`;
       }).join('') : S.emptyRow(8, 'No active products match this view. Try All products or clear the search.');
-      byId('reorder-visible-count').textContent = `${visible.length} matching products / selection uses only eligible rows`;
-      byId('reorder-updated').textContent = `Calculated ${S.date(S.today())}, ${time()} / local data`;
+      $(byId('reorder-visible-count')).text(`${visible.length} matching products / selection uses only eligible rows`);
+      $(byId('reorder-updated')).text(`Calculated ${S.date(S.today())}, ${time()} / local data`);
       renderSelection();
     }
     function review() {
@@ -438,37 +439,37 @@
           }, 'Reorder drafts created', 'Purchases', `${groups.size} supplier-grouped local drafts from ${chosen.length} products; ${reviewedHorizon}-day horizon. No stock or payable posted.`);
           selected.clear();
           render();
-          byId('reorder-success').innerHTML = `<strong>${e(created.join(', '))} created as ${created.length === 1 ? 'a local draft' : 'local drafts'}.</strong> No stock or payable changed. <a href="purchases.html">Review purchase orders</a>`;
-          byId('reorder-success').hidden = false;
+          $(byId('reorder-success')).html(`<strong>${e(created.join(', '))} created as ${created.length === 1 ? 'a local draft' : 'local drafts'}.</strong> No stock or payable changed. <a href="purchases.html">Review purchase orders</a>`);
+          $(byId('reorder-success')).prop('hidden', false);
           S.toast(`${created.length} local purchase ${created.length === 1 ? 'draft' : 'drafts'} created. No supplier was contacted.`);
         }
       });
     }
-    byId('reorder-tabs').addEventListener('click', event => {
+    $(byId('reorder-tabs')).on('click', event => {
       const button = event.target.closest('[data-reorder-view]');
       if (button) { view = button.dataset.reorderView; render(); }
     });
-    byId('reorder-search').addEventListener('input', event => { query = event.target.value; render(); });
-    byId('reorder-horizon').addEventListener('change', event => {
+    $(byId('reorder-search')).on('input', event => { query = event.target.value; render(); });
+    $(byId('reorder-horizon')).on('change', event => {
       const value = Number(event.target.value);
       if (![7, 14, 30].includes(value)) return;
       horizon = value;
       selected.clear();
       render();
     });
-    byId('reorder-select-all').addEventListener('change', event => {
+    $(byId('reorder-select-all')).on('change', event => {
       visible.filter(canSelect).forEach(row => event.target.checked ? selected.add(row.product.id) : selected.delete(row.product.id));
       renderSelection();
     });
-    byId('reorder-table-body').addEventListener('change', event => {
+    $(byId('reorder-table-body')).on('change', event => {
       const input = event.target.closest('[data-reorder-select]');
       if (!input || !rows.some(row => row.product.id === input.dataset.reorderSelect && canSelect(row))) return;
       if (input.checked) selected.add(input.dataset.reorderSelect);
       else selected.delete(input.dataset.reorderSelect);
       renderSelection();
     });
-    root.querySelectorAll('[data-reorder-review]').forEach(button => button.addEventListener('click', review));
-    byId('reorder-refresh').addEventListener('click', () => { render(); S.toast('Suggestions recalculated from the current local workspace.'); });
+    $(root).find('[data-reorder-review]').toArray().forEach(button => $(button).on('click', review));
+    $(byId('reorder-refresh')).on('click', () => { render(); S.toast('Suggestions recalculated from the current local workspace.'); });
     S.onChange(render);
     render();
   }
@@ -540,15 +541,15 @@
   }
 
   function initAssistant(root) {
-    const input = root.querySelector('#assistant-input');
-    const send = root.querySelector('#assistant-send');
-    const messages = root.querySelector('#assistant-messages');
-    const history = root.querySelector('#assistant-history-count');
-    const context = root.querySelector('#assistant-data-context');
+    const input = $(root).find('#assistant-input').get(0);
+    const send = $(root).find('#assistant-send').get(0);
+    const messages = $(root).find('#assistant-messages').get(0);
+    const history = $(root).find('#assistant-history-count').get(0);
+    const context = $(root).find('#assistant-data-context').get(0);
     const welcome = messages.innerHTML;
     let exchanges = 0;
     function updateContext(changed = false) {
-      context.textContent = `${S.state.products.length} products / ${S.state.invoices.length} invoice records / browser-local data.${changed && exchanges ? ' Workspace changed; ask again for a fresh snapshot. Earlier answers are unchanged.' : ' Answers are read-only snapshots, not live model responses.'}`;
+      $(context).text(`${S.state.products.length} products / ${S.state.invoices.length} invoice records / browser-local data.${changed && exchanges ? ' Workspace changed; ask again for a fresh snapshot. Earlier answers are unchanged.' : ' Answers are read-only snapshots, not live model responses.'}`);
     }
     function ask(value) {
       const prompt = value.trim();
@@ -556,50 +557,50 @@
       if (prompt.length > 600) { S.toast('Keep questions to 600 characters or fewer.', 'warning'); input.focus(); return; }
       const answer = assistantAnswer(prompt);
       if (!exchanges) {
-        messages.innerHTML = '';
-        messages.hidden = false;
-        history.parentElement.hidden = false;
-        root.classList.add('has-conversation');
+        $(messages).html('');
+        $(messages).prop('hidden', false);
+        $(history.parentElement).prop('hidden', false);
+        $(root).addClass('has-conversation');
       }
       const stamp = time();
       messages.insertAdjacentHTML('beforeend', `<article class="assistant-message assistant-message-user"><span class="assistant-message-avatar" aria-hidden="true">${e(S.initials(S.state.settings.ownerName))}</span><div class="assistant-message-body"><div class="assistant-message-meta"><strong>You</strong><span>${e(stamp)}</span></div><p>${e(prompt)}</p></div></article><article class="assistant-message assistant-message-reply"><span class="assistant-message-avatar" aria-hidden="true">${S.icon('sparkles')}</span><div class="assistant-message-body"><div class="assistant-message-meta"><strong>SmartStock preview</strong><span>${e(stamp)} / scripted response</span></div>${answerMarkup(answer)}</div></article>`);
       exchanges += 1;
       while (messages.children.length > 16) messages.firstElementChild.remove();
-      history.textContent = `${exchanges > 8 ? 'Latest 8' : exchanges} ${exchanges === 1 ? 'interaction' : 'interactions'} / this tab only`;
+      $(history).text(`${exchanges > 8 ? 'Latest 8' : exchanges} ${exchanges === 1 ? 'interaction' : 'interactions'} / this tab only`);
       input.value = '';
-      send.disabled = true;
+      $(send).prop('disabled', true);
       updateContext();
       input.focus({ preventScroll: true });
       messages.lastElementChild.scrollIntoView({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     }
-    root.querySelector('#assistant-form').addEventListener('submit', event => { event.preventDefault(); ask(input.value); });
-    input.addEventListener('input', () => { send.disabled = !input.value.trim(); });
-    input.addEventListener('keydown', event => {
+    $(root).find('#assistant-form').on('submit', event => { event.preventDefault(); ask(input.value); });
+    $(input).on('input', () => { $(send).prop('disabled', !input.value.trim()); });
+    $(input).on('keydown', event => {
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); ask(input.value); }
     });
-    root.querySelectorAll('[data-assistant-prompt]').forEach(button => button.addEventListener('click', () => ask(button.dataset.assistantPrompt)));
-    root.querySelector('#assistant-reset').addEventListener('click', () => {
+    $(root).find('[data-assistant-prompt]').toArray().forEach(button => $(button).on('click', () => ask(button.dataset.assistantPrompt)));
+    $(root).find('#assistant-reset').on('click', () => {
       exchanges = 0;
-      messages.innerHTML = welcome;
-      messages.hidden = true;
-      history.parentElement.hidden = true;
-      root.classList.remove('has-conversation');
-      history.textContent = 'This tab only';
+      $(messages).html(welcome);
+      $(messages).prop('hidden', true);
+      $(history.parentElement).prop('hidden', true);
+      $(root).removeClass('has-conversation');
+      $(history).text('This tab only');
       input.value = '';
-      send.disabled = true;
+      $(send).prop('disabled', true);
       updateContext();
       input.focus();
       S.toast('The conversation in this tab was cleared.');
     });
     S.onChange(() => updateContext(true));
-    messages.hidden = true;
-    history.parentElement.hidden = true;
+    $(messages).prop('hidden', true);
+    $(history.parentElement).prop('hidden', true);
     updateContext();
   }
 
   S.ready(() => {
     const ids = { reports: 'reports-page', 'smart-reorder': 'reorder-page', 'ai-assistant': 'assistant-page' };
-    const root = document.getElementById(ids[S.page]);
+    const root = $('#' + ids[S.page]).get(0);
     if (!root || root.dataset.insightsBound) return;
     root.dataset.insightsBound = 'true';
     if (S.page === 'reports') initReports(root);
