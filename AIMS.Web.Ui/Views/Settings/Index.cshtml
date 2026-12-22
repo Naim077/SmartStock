@@ -27,10 +27,67 @@
             <label>Chat retention months<input asp-for="ChatRetentionMonths" class="form-control" /></label>
         </div>
         <h2 class="card-title" style="margin-top:24px">AI and notifications</h2>
+        @{
+            var aiStatus = ViewBag.AiStatus as AIMS.Web.Ui.Services.AiAssistantStatus;
+            var hasSavedDbKey = aiStatus?.ApiKeySource == "database";
+            var decryptError = aiStatus?.ApiKeySource == "decrypt_error";
+        }
+        @if (aiStatus != null)
+        {
+            var noticeClass = decryptError
+                ? "notice-warning"
+                : aiStatus.HasApiKey
+                    ? "notice-success"
+                    : "notice-info";
+            var sourceLabel = aiStatus.ApiKeySource switch
+            {
+                "database" => "saved securely in database",
+                "environment" => "loaded from environment variable",
+                "configuration" => "loaded from app configuration",
+                "decrypt_error" => "could not be decrypted — enter a new key below",
+                _ => "not configured yet"
+            };
+            <div class="notice @noticeClass" style="margin-top:12px">
+                <strong>AI API Key Status:</strong>
+                @if (aiStatus.HasApiKey)
+                {
+                    <text>Configured for provider "@aiStatus.Provider" (@sourceLabel@(!string.IsNullOrEmpty(aiStatus.MaskedApiKeyHint) ? $", {aiStatus.MaskedApiKeyHint}" : "")).</text>
+                }
+                else
+                {
+                    <text>Not configured (@sourceLabel). Paste your API key below and click Save settings.</text>
+                }
+            </div>
+        }
         <div class="form-grid">
             <label><input asp-for="LlmEnabled" /> Enable LLM integration</label>
-            <label>LLM provider<input asp-for="LlmProvider" class="form-control" /></label>
-            <label>LLM model<input asp-for="LlmModel" class="form-control" /></label>
+            <label>LLM provider
+                <input asp-for="LlmProvider" class="form-control" list="llm-provider-options" placeholder="gemini, openai, or openai-compatible" />
+                <datalist id="llm-provider-options">
+                    <option value="gemini"></option>
+                    <option value="openai"></option>
+                    <option value="openai-compatible"></option>
+                </datalist>
+            </label>
+            <label>LLM model<input asp-for="LlmModel" class="form-control" placeholder="e.g. gemini-2.5-flash or gpt-4o-mini" /></label>
+            <label class="form-grid-full">
+                AI API key
+                <div style="display:flex;gap:8px;align-items:center">
+                    <input type="password"
+                           id="llmApiKey"
+                           name="llmApiKey"
+                           class="form-control"
+                           maxlength="512"
+                           autocomplete="new-password"
+                           placeholder="@(hasSavedDbKey ? "Leave blank to keep saved key, or paste a new key to replace it" : "Paste your Gemini or OpenAI API key")" />
+                    <button type="button" class="button button-secondary" id="toggle-ai-key-visibility" style="flex-shrink:0">Show</button>
+                </div>
+                <small>Encrypted with ASP.NET Core Data Protection before saving to the database and never displayed again.</small>
+            </label>
+            @if (hasSavedDbKey || decryptError)
+            {
+                <label class="form-grid-full"><input type="checkbox" name="clearLlmApiKey" value="true" /> Remove saved API key from database</label>
+            }
             <label>Requests per minute<input asp-for="LlmRequestsPerMinute" class="form-control" /></label>
             <label>Monthly token budget<input asp-for="LlmMonthlyTokenBudget" class="form-control" /></label>
             <label><input asp-for="SmtpEnabled" /> Enable SMTP</label>
@@ -38,7 +95,21 @@
             <label>SMTP port<input asp-for="SmtpPort" class="form-control" /></label>
             <label><input asp-for="LegalHold" /> Legal hold</label>
         </div>
-        <p class="page-description">Secret references are intentionally not editable here. Configure credentials through your secure secret store.</p>
+        <p class="page-description">SMTP secret references are intentionally not editable here. The AI API key above is encrypted at rest and never shown back in the browser.</p>
         <div class="page-actions"><button type="submit" class="button button-primary">Save settings</button></div>
     </form>
 </main>
+@section Scripts {
+    <script>
+        (function () {
+            const btn = document.getElementById('toggle-ai-key-visibility');
+            const input = document.getElementById('llmApiKey');
+            if (!btn || !input) return;
+            btn.addEventListener('click', function () {
+                const isHidden = input.type === 'password';
+                input.type = isHidden ? 'text' : 'password';
+                btn.textContent = isHidden ? 'Hide' : 'Show';
+            });
+        })();
+    </script>
+}

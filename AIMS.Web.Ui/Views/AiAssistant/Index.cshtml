@@ -1,26 +1,189 @@
-@using AIMS.Entities
-@model List<AiChatLog>
+@model AIMS.Web.Ui.Models.AiAssistantPageViewModel
 @{
     ViewData["Title"] = "AI Assistant";
     Layout = "_PrivateLayout";
+    var status = Model.Status;
+    var warehouseLabel = status.AccessibleWarehouses.Count > 0
+        ? string.Join(", ", status.AccessibleWarehouses)
+        : "None assigned";
+
+    var sessionsJson = System.Text.Json.JsonSerializer.Serialize(
+        Model.Sessions.Select(s => new
+        {
+            sessionId = s.SessionId,
+            title = s.Title,
+            startedUtc = s.StartedUtc,
+            lastUpdatedUtc = s.LastUpdatedUtc,
+            turnCount = s.TurnCount,
+            lastStatus = s.LastStatus,
+            anyLegalHold = s.AnyLegalHold
+        }));
 }
+
+@section Styles {
+    <link rel="stylesheet" href="~/css/ai-assistant.css" asp-append-version="true" />
+}
+
 <main class="main-content" id="main-content">
-    <section class="page-heading"><div><span class="eyebrow">AI INVENTORY ASSISTANT</span><h1>AI Assistant</h1><p class="page-description">Review saved conversations. Chat generation requires an AI service integration.</p></div></section>
-    @if (TempData["SuccessMessage"] != null) { <div class="notice notice-success">@TempData["SuccessMessage"]</div> }
-    @if (TempData["ErrorMessage"] != null) { <div class="notice notice-warning">@TempData["ErrorMessage"]</div> }
-    <div class="notice notice-warning">The chat interface is not connected to an AI provider yet. This page currently displays saved conversation history only.</div>
-    <section class="card"><div class="card-header"><h2 class="card-title">Your recent conversations</h2></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Started</th><th>Question</th><th>Status</th><th>Provider / model</th><th>Duration</th><th>Actions</th></tr></thead><tbody>
-    @if (!Model.Any()) { <tr><td colspan="6">No assistant conversations found.</td></tr> }
-    @foreach (var chat in Model) { <tr><td>@chat.StartedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")</td><td>@chat.QuestionRedacted</td><td>@chat.Status</td><td>@(chat.Provider ?? "—") / @(chat.Model ?? "—")</td><td>@(chat.LatencyMilliseconds.HasValue ? $"{chat.LatencyMilliseconds} ms" : "—")</td>
-        <td>
-            @if (!chat.LegalHold)
+    <section class="page-heading" style="margin-bottom:16px">
+        <div>
+            <span class="eyebrow">AI INVENTORY ASSISTANT</span>
+            <h1>AI Assistant</h1>
+            <p class="page-description">Chat with your live inventory, sales, batches, purchase orders, and reorder suggestions. Pick up any saved conversation right where you left off.</p>
+        </div>
+        @if (Model.IsOwner)
+        {
+            <div class="page-actions">
+                <a asp-controller="Settings" asp-action="Index" class="button button-secondary">
+                    <svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg>
+                    AI settings
+                </a>
+            </div>
+        }
+    </section>
+
+    @if (TempData["SuccessMessage"] != null)
+    {
+        <div class="notice notice-success">@TempData["SuccessMessage"]</div>
+    }
+    @if (TempData["ErrorMessage"] != null)
+    {
+        <div class="notice notice-warning">@TempData["ErrorMessage"]</div>
+    }
+
+    <div class="ai-status-strip">
+        <span class="ai-pill @(status.IsReady ? "ai-pill-ready" : "ai-pill-warn")">
+            <span class="ai-dot"></span>
+            @(status.IsReady ? "API Connected" : "Setup Required")
+        </span>
+        <span class="ai-pill">Provider: <strong>@status.Provider</strong></span>
+        <span class="ai-pill">Model: <strong>@status.Model</strong></span>
+        <span class="ai-pill">Scope: <strong>@warehouseLabel</strong></span>
+        @if (status.RequestsPerMinuteLimit > 0)
+        {
+            <span class="ai-pill">Limit: <strong>@status.RequestsPerMinuteLimit req/min</strong></span>
+        }
+        @if (status.MonthlyTokenBudget > 0)
+        {
+            <span class="ai-pill">Monthly tokens: <strong>@status.MonthlyTokensUsed.ToString("N0") / @status.MonthlyTokenBudget.ToString("N0")</strong></span>
+        }
+    </div>
+
+    @if (!status.IsReady && !string.IsNullOrWhiteSpace(status.StatusMessage))
+    {
+        <div class="notice notice-warning">
+            <strong>AI Assistant is not ready yet:</strong> @status.StatusMessage
+            @if (!status.HasApiKey && Model.IsOwner)
             {
-                <form asp-controller="AiAssistant" asp-action="Delete" asp-route-id="@chat.AiChatLogId" method="post">
-                    @Html.AntiForgeryToken()
-                    <button type="submit" class="button button-secondary" onclick="return confirm('Delete this conversation history?')">Delete history</button>
-                </form>
+                <p>Open <a asp-controller="Settings" asp-action="Index" style="text-decoration:underline;font-weight:600">Settings &rarr; AI and notifications</a> to enter your API key, enable LLM integration, and save.</p>
             }
-            else { <span>Legal hold</span> }
-        </td></tr> }
-    </tbody></table></div></section>
+        </div>
+    }
+
+    <div id="ai-assistant-root"
+         class="ai-workspace"
+         data-ask-url="@Url.Action("Ask", "AiAssistant")"
+         data-session-url-template="@Url.Action("Session", "AiAssistant", new { id = "__ID__" })"
+         data-delete-session-url-template="@Url.Action("DeleteSession", "AiAssistant", new { id = "__ID__" })"
+         data-active-session-id="@(Model.ActiveSessionId?.ToString() ?? "")"
+         data-is-ready="@(status.IsReady ? "true" : "false")">
+
+        <div class="ai-sidebar-backdrop" id="ai-sidebar-backdrop" aria-hidden="true"></div>
+
+        <aside class="ai-history-sidebar" id="ai-history-sidebar" aria-label="Chat history">
+            <div class="ai-history-header">
+                <strong>Chat history</strong>
+                <button type="button" class="icon-button" id="ai-sidebar-close-btn" aria-label="Collapse chat history" title="Collapse chat history">
+                    <svg class="icon" aria-hidden="true"><use href="#i-chevron-left"></use></svg>
+                </button>
+            </div>
+
+            <button type="button" class="button button-secondary button-sm ai-new-chat-side" id="ai-new-chat-side-btn">
+                <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
+                New chat
+            </button>
+
+            <div class="ai-history-search">
+                <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
+                <input type="search" id="ai-history-search-input" placeholder="Search chats..." aria-label="Search chat history" autocomplete="off" />
+            </div>
+
+            <nav class="ai-session-list" id="ai-session-list" aria-label="Saved conversations"></nav>
+        </aside>
+
+        <section class="ai-chat-card" aria-label="AI Assistant chat">
+            <header class="ai-chat-header">
+                <div class="ai-chat-header-left">
+                    <button type="button"
+                            class="button button-secondary button-sm ai-sidebar-toggle"
+                            id="ai-sidebar-toggle"
+                            aria-controls="ai-history-sidebar"
+                            aria-expanded="true"
+                            title="Toggle chat history">
+                        <svg class="icon" aria-hidden="true"><use href="#i-history"></use></svg>
+                        <span>History</span>
+                    </button>
+                    <div class="ai-active-title-wrap">
+                        <h2 class="ai-active-title" id="ai-active-title">New conversation</h2>
+                        <p class="ai-active-subtitle" id="ai-active-subtitle">Read-only assistant backed by live SmartStock data</p>
+                    </div>
+                </div>
+                <div class="ai-chat-header-right">
+                    <button type="button" class="button button-secondary button-sm" id="ai-new-chat-btn">
+                        <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
+                        New chat
+                    </button>
+                    <span class="status @(status.IsReady ? "status-success" : "status-warning")">
+                        @(status.IsReady ? "Ready" : "Offline")
+                    </span>
+                </div>
+            </header>
+
+            <div class="ai-chat-messages" id="ai-chat-messages" aria-live="polite">
+                <div class="ai-welcome" id="ai-welcome">
+                    <div class="ai-welcome-icon">
+                        <svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg>
+                    </div>
+                    <h3>How can I help with your inventory today?</h3>
+                    <p>I can summarize stock levels, flag low or out-of-stock SKUs, track expiring batches, analyze recent sales, check open purchase orders, and explain Smart Reorder suggestions.</p>
+                    <div class="ai-prompt-chips">
+                        <button type="button" class="ai-chip" data-prompt="Give me an executive summary of our current inventory health." @(status.IsReady ? "" : "disabled")>Inventory summary</button>
+                        <button type="button" class="ai-chip" data-prompt="Which products are currently low in stock or out of stock?" @(status.IsReady ? "" : "disabled")>Low &amp; out-of-stock items</button>
+                        <button type="button" class="ai-chip" data-prompt="Summarize our posted sales over the last 30 days including top products." @(status.IsReady ? "" : "disabled")>Sales last 30 days</button>
+                        <button type="button" class="ai-chip" data-prompt="Are there any expired or soon-to-expire batches I should prioritize?" @(status.IsReady ? "" : "disabled")>Expiring batches</button>
+                        <button type="button" class="ai-chip" data-prompt="List our open purchase orders and highlight any pending receipts." @(status.IsReady ? "" : "disabled")>Open purchase orders</button>
+                        <button type="button" class="ai-chip" data-prompt="Review the latest reorder suggestions and active inventory alerts." @(status.IsReady ? "" : "disabled")>Reorder suggestions</button>
+                    </div>
+                </div>
+            </div>
+
+            <form id="ai-chat-form" class="ai-composer" autocomplete="off">
+                @Html.AntiForgeryToken()
+                <div id="ai-inline-error" class="inline-alert" role="alert" hidden></div>
+                <div class="ai-composer-row">
+                    <label class="sr-only" for="ai-question-input">Ask the AI Assistant</label>
+                    <textarea id="ai-question-input"
+                              class="form-control"
+                              rows="2"
+                              maxlength="2000"
+                              placeholder="Ask about stock levels, low-stock SKUs, expiring batches, sales, or open POs..."
+                              @(status.IsReady ? "" : "disabled")></textarea>
+                    <button type="submit" id="ai-send-btn" class="button button-primary" @(status.IsReady ? "" : "disabled")>
+                        <svg class="icon" aria-hidden="true"><use href="#i-send"></use></svg>
+                        Send
+                    </button>
+                </div>
+                <div class="ai-composer-hint">
+                    <span>Press <kbd>Enter</kbd> to send, <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line.</span>
+                    <span>Conversations save automatically so you can resume anytime.</span>
+                </div>
+            </form>
+        </section>
+    </div>
+
+    <script id="ai-sessions-seed" type="application/json">@Html.Raw(sessionsJson)</script>
 </main>
+
+@section Scripts {
+    <script src="~/js/ai-assistant.js" asp-append-version="true"></script>
+}
