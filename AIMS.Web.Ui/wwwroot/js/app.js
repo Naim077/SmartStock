@@ -183,7 +183,7 @@
     submit.className = danger ? 'button button-danger' : 'button button-primary';
     $($('#modal-cancel').get(0)).text(onSubmit ? 'Cancel' : 'Close');
     if (!dialog.open) dialog.showModal();
-    requestAnimationFrame(() => (dialog.querySelector('input:not([type="hidden"]),select,textarea') || $(dialog).find('[data-close-modal]').get(0)).focus());
+    requestAnimationFrame(() => ($(dialog).find('input:not([type="hidden"]),select,textarea').get(0) || $(dialog).find('[data-close-modal]').get(0)).focus());
   }
   function closeModal() { $('#app-modal').get(0)?.close(); }
   function confirm(message, onConfirm, options = {}) {
@@ -219,7 +219,7 @@
     const count = getAlerts().length;
     $(document).find('[data-alert-count]').toArray().forEach(element => { $(element).text(count); element.hidden = !count; });
     $(document).find('[data-low-count]').toArray().forEach(element => { $(element).text(state.products.filter(product => product.status === 'active' && stockStatus(product) !== 'healthy').length); });
-    document.documentElement.dataset.theme = state.settings.theme || 'light';
+    document.$(documentElement).attr('data-theme', state.settings.theme || 'light');
     const banner = $('#storage-warning').get(0);
     if (banner) $(banner).prop('hidden', storageAvailable);
   }
@@ -229,7 +229,7 @@
       if (event.key === 'Escape') $(document).find('.profile-menu').get(0)?.removeAttribute('open');
       if (event.key === '/' && !/input|textarea|select/i.test(document.activeElement?.tagName || '') && !$('#app-modal').get(0)?.open) { event.preventDefault(); $('#global-search').get(0)?.focus(); }
     });
-    $(document).on('click', event => { if (!event.target.closest('.profile-menu')) $(document).find('.profile-menu').get(0)?.removeAttribute('open'); });
+    $(document).on('click', event => { if (!$(event.target).closest('.profile-menu').get(0)) $(document).find('.profile-menu').get(0)?.removeAttribute('open'); });
     $('#global-search-form').on('submit', event => {
       event.preventDefault();
       const query = $('#global-search').get(0).value.trim();
@@ -254,7 +254,7 @@
   onChange(refreshShell);
   $(window).on('storage', event => { if (event.key === KEY) { state = read(); window.dispatchEvent(new CustomEvent('smartstock:change')); } });
   window.SS = {
-    get state() { return state; }, get page() { return document.body.dataset.page; },
+    get state() { return state; }, get page() { return document.$(body).attr('data-page'); },
     ready, onChange, update, read, uid, nextNumber, today, daysFromToday, escape, number, money, round, date, icon, badge, stockStatus, productCell, initials, emptyRow,
     openModal, closeModal, confirm, toast, downloadCSV, getAlerts,
     reset() { persist(seed()); state = read(); window.dispatchEvent(new CustomEvent('smartstock:change')); toast('The local sample workspace has been restored.'); },
