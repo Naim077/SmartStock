@@ -7,6 +7,10 @@ public sealed class ProductIndexViewModel
     public List<ProductRowViewModel> Rows { get; set; } = new(); public List<Category> Categories { get; set; } = new();
     public string Search { get; set; } = ""; public long? CategoryId { get; set; }
     public string Status { get; set; } = "All";
+    public int Page { get; set; } = 1;
+    public int PageSize { get; set; } = 12;
+    public int TotalFilteredProducts { get; set; }
+    public int TotalPages { get; set; } = 1;
     public int TotalProducts { get; set; }
     public int ActiveProducts { get; set; }
     public int LowStockProducts { get; set; }
@@ -24,7 +28,7 @@ public sealed class ProductFormViewModel
 {
     public long ProductId { get; set; }
     [Required, StringLength(120)] public string Name { get; set; } = "";
-    [Required, StringLength(40)] public string Sku { get; set; } = "";
+    [StringLength(40)] public string Sku { get; set; } = "";
     [StringLength(64)] public string? Barcode { get; set; }
     [Range(1, long.MaxValue)] public long CategoryId { get; set; }
     public long? PreferredSupplierId { get; set; }
@@ -36,6 +40,7 @@ public sealed class ProductFormViewModel
     [Range(typeof(decimal), "0", "999999999")] public decimal ManualReorderPoint { get; set; }
     [Range(typeof(decimal), "0.01", "999999999")] public decimal PackQuantity { get; set; } = 1;
     [Range(typeof(decimal), "0.01", "999999999")] public decimal MinimumOrderQuantity { get; set; } = 1;
+    [StringLength(500)] public string? ImageAssetReference { get; set; }
     public bool ExpiryTracked { get; set; }
 }
 public sealed class CategoryIndexViewModel
