@@ -22,6 +22,30 @@
 
             $scale.on('change', syncIncrement);
             syncIncrement();
+
+            const generateUrl = '@Url.Action("GenerateCodes", "Product")';
+            async function fetchCodes(target) {
+                const name = ($('#Name').val() || '').toString().trim();
+                const categoryId = ($('#CategoryId').val() || '').toString().trim();
+                const params = new URLSearchParams();
+                if (name) params.set('name', name);
+                if (categoryId) params.set('categoryId', categoryId);
+
+                try {
+                    const resp = await fetch(`${generateUrl}?${params.toString()}`, { headers: { 'Accept': 'application/json' } });
+                    if (!resp.ok) return;
+                    const data = await resp.json();
+                    if ((target === 'sku' || target === 'both') && data.sku) {
+                        $('#product-sku-input').val(data.sku);
+                    }
+                    if ((target === 'barcode' || target === 'both') && data.barcode) {
+                        $('#product-barcode-input').val(data.barcode);
+                    }
+                } catch { }
+            }
+
+            $('#btn-generate-sku').on('click', () => fetchCodes('sku'));
+            $('#btn-generate-barcode').on('click', () => fetchCodes('barcode'));
         });
     </script>
 }

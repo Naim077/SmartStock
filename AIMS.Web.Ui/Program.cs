@@ -1,5 +1,7 @@
 using AIMS.Facade;
 using AIMS.DataAccess;
+using AIMS.Web.Ui.Options;
+using AIMS.Web.Ui.Services;
 using Microsoft.AspNetCore.Identity;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -16,6 +18,14 @@ builder.Services.AddAuthorization(options =>
 
 // AIMS DataAccess + Facade + ApplicationDbContext
 builder.Services.AddAIMSFacade(builder.Configuration);
+
+// AI Assistant API integration (read-only, warehouse-scoped tools)
+builder.Services.Configure<AiAssistantOptions>(
+    builder.Configuration.GetSection(AiAssistantOptions.SectionName));
+builder.Services.AddSingleton<AiApiKeyProtector>();
+builder.Services.AddHttpClient("AiAssistant");
+builder.Services.AddScoped<IAiInventoryDataToolService, AiInventoryDataToolService>();
+builder.Services.AddScoped<IAiAssistantService, AiAssistantService>();
 
 // ASP.NET Core Identity
 builder.Services

@@ -38,6 +38,7 @@
     <title>@(ViewData["Title"] ?? "SmartStock") | @businessName</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2032%2032%27%3E%3Crect%20width%3D%2732%27%20height%3D%2732%27%20rx%3D%278%27%20fill%3D%27%23244b34%27%2F%3E%3Cpath%20d%3D%27m16%206%2010%206-10%206-10-6Zm-10%2011%2010%206%2010-6%27%20stroke%3D%27%23cee1bc%27%20fill%3D%27none%27%20stroke-width%3D%272%27%2F%3E%3C%2Fsvg%3E">
     <link rel="stylesheet" href="~/css/styles.css" asp-append-version="true">
+    @await RenderSectionAsync("Styles", required: false)
 </head>
 <body>
     <!-- Shared application shell. Page content is rendered from server-side database models. -->

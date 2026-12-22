@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace AIMS.DataAccess.Migrations
 {
     [DbContext(typeof(ApplicationDbContext))]
-    [Migration("20261202185607_SeedCourses")]
+    [Migration("20261206143732_SeedCourses")]
     partial class SeedCourses
     {
         /// <inheritdoc />

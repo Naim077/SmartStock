@@ -30,13 +30,28 @@
                 <span asp-validation-for="Name" class="text-danger"></span>
             </label>
             <label>
-                SKU
-                <input asp-for="Sku" class="form-control" maxlength="40" required />
+                SKU <small style="display:inline;font-weight:400">@(actionName == "Create" ? "(auto-generated if blank)" : "")</small>
+                <div style="display:flex;gap:8px;align-items:center">
+                    <input asp-for="Sku"
+                           id="product-sku-input"
+                           class="form-control"
+                           maxlength="40"
+                           placeholder="@(actionName == "Create" ? "Leave blank to auto-generate" : "SKU")"
+                           required="@(actionName == "Edit" ? "required" : null)" />
+                    <button type="button" class="button button-secondary" id="btn-generate-sku" style="flex-shrink:0" title="Auto-generate SKU">Generate</button>
+                </div>
                 <span asp-validation-for="Sku" class="text-danger"></span>
             </label>
             <label>
-                Barcode
-                <input asp-for="Barcode" class="form-control" maxlength="64" />
+                Barcode <small style="display:inline;font-weight:400">@(actionName == "Create" ? "(EAN-13 auto-generated if blank)" : "(EAN-13)")</small>
+                <div style="display:flex;gap:8px;align-items:center">
+                    <input asp-for="Barcode"
+                           id="product-barcode-input"
+                           class="form-control"
+                           maxlength="64"
+                           placeholder="@(actionName == "Create" ? "Leave blank to auto-generate" : "Barcode")" />
+                    <button type="button" class="button button-secondary" id="btn-generate-barcode" style="flex-shrink:0" title="Auto-generate EAN-13 barcode">Generate</button>
+                </div>
                 <span asp-validation-for="Barcode" class="text-danger"></span>
             </label>
             <label>
@@ -105,6 +120,12 @@
                 Minimum order quantity
                 <input asp-for="MinimumOrderQuantity" class="form-control" type="number" min="0.01" step="0.01" required />
                 <span asp-validation-for="MinimumOrderQuantity" class="text-danger"></span>
+            </label>
+            <label class="form-grid-full">
+                Product image URL <small style="display:inline;font-weight:400">(optional)</small>
+                <input asp-for="ImageAssetReference" class="form-control" maxlength="500" placeholder="https://example.com/product.jpg or /images/product.jpg" />
+                <small>Shown as the card banner image on the Products page. Leave blank to use a generated placeholder banner.</small>
+                <span asp-validation-for="ImageAssetReference" class="text-danger"></span>
             </label>
             <label class="form-grid-full">
                 <input asp-for="ExpiryTracked" />

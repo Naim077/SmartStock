@@ -34,7 +34,12 @@ public class ProductController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index(string? search, long? categoryId, string? status)
+    public async Task<IActionResult> Index(
+        string? search,
+        long? categoryId,
+        string? status,
+        int page = 1,
+        int pageSize = 12)
     {
         var products = await _products.GetProductsAsync();
         var categories = await _categories.GetCategoriesAsync();
@@ -100,13 +105,28 @@ public class ProductController : Controller
 
         var setting = (await _settings.GetBusinessSettingsesAsync()).FirstOrDefault();
 
+        var orderedRows = rows.OrderBy(x => x.Product.Name).ToList();
+        var allowedPageSizes = new[] { 8, 12, 16, 24 };
+        var effectivePageSize = allowedPageSizes.Contains(pageSize) ? pageSize : 12;
+        var totalFiltered = orderedRows.Count;
+        var totalPages = Math.Max(1, (int)Math.Ceiling(totalFiltered / (double)effectivePageSize));
+        var currentPage = Math.Clamp(page, 1, totalPages);
+        var pagedRows = orderedRows
+            .Skip((currentPage - 1) * effectivePageSize)
+            .Take(effectivePageSize)
+            .ToList();
+
         return View(new ProductIndexViewModel
         {
-            Rows = rows.OrderBy(x => x.Product.Name).ToList(),
+            Rows = pagedRows,
             Categories = categories.OrderBy(x => x.Name).ToList(),
             Search = search ?? string.Empty,
             CategoryId = categoryId,
             Status = filter,
+            Page = currentPage,
+            PageSize = effectivePageSize,
+            TotalFilteredProducts = totalFiltered,
+            TotalPages = totalPages,
             TotalProducts = products.Count,
             ActiveProducts = products.Count(x => x.IsActive),
             LowStockProducts = products.Count(x =>
@@ -128,11 +148,42 @@ public class ProductController : Controller
     }
 
     [Authorize(Roles = "Owner,Manager")]
+    [HttpGet]
+    public async Task<IActionResult> GenerateCodes(string? name, long? categoryId)
+    {
+        var allProducts = await _products.GetProductsAsync();
+        string? categoryName = null;
+        if (categoryId.HasValue)
+        {
+            categoryName = (await _categories.GetCategoryByIdAsync(categoryId.Value))?.Name;
+        }
+
+        var sku = GenerateUniqueSku(allProducts, categoryName, name);
+        var barcode = GenerateUniqueEan13(allProducts);
+
+        return Json(new { sku, barcode });
+    }
+
+    [Authorize(Roles = "Owner,Manager")]
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Create(ProductFormViewModel model)
     {
         ModelState.Remove(nameof(model.ProductId));
+        ModelState.Remove(nameof(model.Sku));
+
+        var allProducts = await _products.GetProductsAsync();
+        if (string.IsNullOrWhiteSpace(model.Sku))
+        {
+            var categoryName = (await _categories.GetCategoryByIdAsync(model.CategoryId))?.Name;
+            model.Sku = GenerateUniqueSku(allProducts, categoryName, model.Name);
+        }
+
+        if (string.IsNullOrWhiteSpace(model.Barcode))
+        {
+            model.Barcode = GenerateUniqueEan13(allProducts);
+        }
+
         await ValidateProductAsync(model, editId: null);
 
         if (!ModelState.IsValid)
@@ -142,13 +193,15 @@ public class ProductController : Controller
         }
 
         var now = DateTime.UtcNow;
+        var finalSku = model.Sku.Trim();
+        var finalBarcode = Clean(model.Barcode);
         await _products.AddProductAsync(new Product
         {
             Name = model.Name.Trim(),
-            Sku = model.Sku.Trim(),
-            NormalizedSku = Normalize(model.Sku),
-            Barcode = Clean(model.Barcode),
-            NormalizedBarcode = NormalizeOptional(model.Barcode),
+            Sku = finalSku,
+            NormalizedSku = Normalize(finalSku),
+            Barcode = finalBarcode,
+            NormalizedBarcode = NormalizeOptional(finalBarcode),
             CategoryId = model.CategoryId,
             PreferredSupplierId = model.PreferredSupplierId,
             BaseUnit = model.BaseUnit.Trim(),
@@ -160,12 +213,13 @@ public class ProductController : Controller
             ManualReorderPoint = model.ManualReorderPoint,
             PackQuantity = model.PackQuantity,
             MinimumOrderQuantity = model.MinimumOrderQuantity,
+            ImageAssetReference = Clean(model.ImageAssetReference),
             ExpiryTracked = model.ExpiryTracked,
             IsActive = true,
             ActivatedUtc = now
         });
 
-        TempData["SuccessMessage"] = "Product created. Stock remains zero until a receipt or approved adjustment is posted.";
+        TempData["SuccessMessage"] = $"Product created (SKU: {finalSku}, Barcode: {finalBarcode}). Stock remains zero until a receipt or approved adjustment is posted.";
         return RedirectToAction(nameof(Index));
     }
 
@@ -194,6 +248,7 @@ public class ProductController : Controller
             ManualReorderPoint = product.ManualReorderPoint,
             PackQuantity = product.PackQuantity,
             MinimumOrderQuantity = product.MinimumOrderQuantity,
+            ImageAssetReference = product.ImageAssetReference,
             ExpiryTracked = product.ExpiryTracked
         });
     }
@@ -234,6 +289,7 @@ public class ProductController : Controller
         product.ManualReorderPoint = model.ManualReorderPoint;
         product.PackQuantity = model.PackQuantity;
         product.MinimumOrderQuantity = model.MinimumOrderQuantity;
+        product.ImageAssetReference = Clean(model.ImageAssetReference);
         product.ExpiryTracked = model.ExpiryTracked;
 
         if (!await _products.UpdateProductAsync(product))
@@ -309,6 +365,27 @@ public class ProductController : Controller
                 nameof(model.QuantityIncrement),
                 "Enter a positive increment for fractional quantities.");
         }
+
+        var imageUrl = Clean(model.ImageAssetReference);
+        if (imageUrl != null)
+        {
+            if (imageUrl.StartsWith("//", StringComparison.Ordinal))
+            {
+                ModelState.AddModelError(
+                    nameof(model.ImageAssetReference),
+                    "Enter a valid http(s) URL or a relative path starting with '/'.");
+            }
+            else if (!imageUrl.StartsWith("/", StringComparison.Ordinal))
+            {
+                if (!Uri.TryCreate(imageUrl, UriKind.Absolute, out var parsedUri) ||
+                    (parsedUri.Scheme != Uri.UriSchemeHttp && parsedUri.Scheme != Uri.UriSchemeHttps))
+                {
+                    ModelState.AddModelError(
+                        nameof(model.ImageAssetReference),
+                        "Image URL must use http, https, or a relative path starting with '/'.");
+                }
+            }
+        }
     }
 
     private async Task LoadOptionsAsync()
@@ -332,6 +409,80 @@ public class ProductController : Controller
             return new HashSet<long>();
 
         return (await _warehouses.GetAssignedWarehouseIdsAsync(userId)).ToHashSet();
+    }
+
+    private static string GenerateUniqueSku(List<Product> existingProducts, string? categoryName, string? productName)
+    {
+        var existingSkus = existingProducts
+            .Select(p => Normalize(p.Sku))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var catPrefix = ToAlphaCode(categoryName, 3, "PRD");
+        var namePrefix = ToAlphaCode(productName, 3, "ITM");
+
+        // Try readable sequential SKUs first (e.g., MED-PAR-0001).
+        for (var seq = existingProducts.Count + 1; seq < existingProducts.Count + 1000; seq++)
+        {
+            var candidate = $"{catPrefix}-{namePrefix}-{seq:D4}";
+            if (candidate.Length <= 40 && !existingSkus.Contains(candidate))
+                return candidate;
+        }
+
+        // Fallback with random digits if sequential range is saturated.
+        for (var attempt = 0; attempt < 100; attempt++)
+        {
+            var rand = Random.Shared.Next(100000, 999999);
+            var candidate = $"{catPrefix}-{rand}";
+            if (!existingSkus.Contains(candidate))
+                return candidate;
+        }
+
+        return $"PRD-{Guid.NewGuid():N}"[..16].ToUpperInvariant();
+    }
+
+    private static string GenerateUniqueEan13(List<Product> existingProducts)
+    {
+        var existingBarcodes = existingProducts
+            .Select(p => NormalizeOptional(p.Barcode))
+            .Where(b => b != null)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        // Uses GS1 internal circulation prefix "200" + 9 digits + EAN-13 check digit.
+        for (var attempt = 0; attempt < 500; attempt++)
+        {
+            var body = $"200{Random.Shared.Next(0, 1_000_000_000):D9}";
+            var sum = 0;
+            for (var i = 0; i < 12; i++)
+            {
+                var digit = body[i] - '0';
+                sum += i % 2 == 0 ? digit : digit * 3;
+            }
+            var checkDigit = (10 - (sum % 10)) % 10;
+            var candidate = $"{body}{checkDigit}";
+            if (!existingBarcodes.Contains(candidate))
+                return candidate;
+        }
+
+        var fallbackBody = $"200{DateTime.UtcNow.Ticks % 1_000_000_000:D9}";
+        var fallbackSum = 0;
+        for (var i = 0; i < 12; i++)
+        {
+            var digit = fallbackBody[i] - '0';
+            fallbackSum += i % 2 == 0 ? digit : digit * 3;
+        }
+        return $"{fallbackBody}{(10 - (fallbackSum % 10)) % 10}";
+    }
+
+    private static string ToAlphaCode(string? input, int maxLen, string fallback)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+            return fallback;
+
+        var letters = new string(input.Where(char.IsLetterOrDigit).ToArray()).ToUpperInvariant();
+        if (letters.Length == 0)
+            return fallback;
+
+        return letters.Length >= maxLen ? letters[..maxLen] : letters;
     }
 
     private static string Normalize(string? value) => (value ?? string.Empty).Trim().ToUpperInvariant();

@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text.RegularExpressions;
 using AIMS.Entities;
 using AIMS.Facade.Interface;
+using AIMS.Web.Ui.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -11,15 +12,27 @@ namespace AIMS.Web.Ui.Controllers;
 public class SettingsController : Controller
 {
     private readonly IBusinessSettingsFacade _settingsFacade;
+    private readonly IAiAssistantService _assistantService;
+    private readonly AiApiKeyProtector _apiKeyProtector;
 
-    public SettingsController(IBusinessSettingsFacade settingsFacade)
+    public SettingsController(
+        IBusinessSettingsFacade settingsFacade,
+        IAiAssistantService assistantService,
+        AiApiKeyProtector apiKeyProtector)
     {
         _settingsFacade = settingsFacade;
+        _assistantService = assistantService;
+        _apiKeyProtector = apiKeyProtector;
     }
 
     [HttpGet]
     public async Task<IActionResult> Index()
     {
+        if (Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+        {
+            ViewBag.AiStatus = await _assistantService.GetStatusAsync(userId, isOwner: true);
+        }
+
         var settings = (await _settingsFacade.GetBusinessSettingsesAsync()).FirstOrDefault();
         if (settings == null)
         {
@@ -48,15 +61,31 @@ public class SettingsController : Controller
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Index(BusinessSettings model)
+    public async Task<IActionResult> Index(
+        BusinessSettings model,
+        string? llmApiKey,
+        bool clearLlmApiKey = false)
     {
         ModelState.Remove(nameof(BusinessSettings.RowVersion));
         ModelState.Remove(nameof(BusinessSettings.UpdatedByUserId));
         ModelState.Remove(nameof(BusinessSettings.UpdatedUtc));
+        ModelState.Remove(nameof(BusinessSettings.LlmSecretReference));
         ValidateSettings(model);
+
+        var trimmedApiKey = Clean(llmApiKey);
+        if (!clearLlmApiKey && trimmedApiKey != null)
+        {
+            if (trimmedApiKey.Length > 512)
+                ModelState.AddModelError(string.Empty, "AI API key cannot exceed 512 characters.");
+            else if (trimmedApiKey.Any(char.IsWhiteSpace))
+                ModelState.AddModelError(string.Empty, "AI API key cannot contain spaces.");
+        }
 
         if (!ModelState.IsValid)
         {
+            if (Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var invalidUserId))
+                ViewBag.AiStatus = await _assistantService.GetStatusAsync(invalidUserId, isOwner: true);
+
             ViewBag.IsNewSettings = model.SettingsId == 0 ||
                 await _settingsFacade.GetBusinessSettingsByIdAsync(model.SettingsId) == null;
             return View(model);
@@ -85,6 +114,11 @@ public class SettingsController : Controller
             model.InvoicePrefix = model.InvoicePrefix.Trim();
             model.LlmProvider = Clean(model.LlmProvider);
             model.LlmModel = Clean(model.LlmModel);
+            model.LlmSecretReference = clearLlmApiKey
+                ? null
+                : trimmedApiKey != null
+                    ? _apiKeyProtector.Protect(trimmedApiKey)
+                    : null;
             model.SmtpHost = Clean(model.SmtpHost);
             model.UpdatedByUserId = userId;
             model.UpdatedUtc = DateTime.UtcNow;
@@ -107,6 +141,14 @@ public class SettingsController : Controller
         existing.LlmEnabled = model.LlmEnabled;
         existing.LlmProvider = Clean(model.LlmProvider);
         existing.LlmModel = Clean(model.LlmModel);
+        if (clearLlmApiKey)
+        {
+            existing.LlmSecretReference = null;
+        }
+        else if (trimmedApiKey != null)
+        {
+            existing.LlmSecretReference = _apiKeyProtector.Protect(trimmedApiKey);
+        }
         existing.LlmRequestsPerMinute = model.LlmRequestsPerMinute;
         existing.LlmMonthlyTokenBudget = model.LlmMonthlyTokenBudget;
         existing.SmtpEnabled = model.SmtpEnabled;
