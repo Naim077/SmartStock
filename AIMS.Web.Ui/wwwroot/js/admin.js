@@ -1,13 +1,14 @@
 /* SmartStock administration: local demo records, never authentication or money movement. */
 (() => {
   'use strict';
+  const $ = window.jQuery;
   const SS = window.SS;
   if (!SS || !['suppliers', 'customers', 'users', 'audit-log', 'settings'].includes(SS.page)) return;
 
   SS.ready(() => {
-    const root = document.querySelector(`[data-admin-page="${SS.page}"]`);
-    if (!root || root.dataset.adminBound) return;
-    root.dataset.adminBound = 'true';
+    const root = $(document).find(`[data-admin-page="${SS.page}"]`).get(0);
+    if (!root || $(root).attr('data-admin-bound')) return;
+    $(root).attr('data-admin-bound', 'true');
 
     const e = SS.escape;
     const roles = ['Owner', 'Manager', 'Sales Staff', 'Storekeeper'];
@@ -25,7 +26,7 @@
     };
 
     function textAt(selector, value) {
-      root.querySelectorAll(selector).forEach(element => { element.textContent = value; });
+      $(root).find(selector).text(value);
     }
 
     function stat(name, value) { textAt(`[data-stat="${name}"]`, value); }
@@ -89,8 +90,8 @@
       view.page = Math.min(Math.max(1, view.page), pages);
       const start = (view.page - 1) * pageSize;
       textAt('[data-admin-summary]', rows.length ? `Showing ${start + 1}-${Math.min(start + pageSize, rows.length)} of ${SS.number(rows.length)} ${noun}` : `No ${noun} match these filters`);
-      const pagination = root.querySelector('[data-admin-pagination]');
-      if (pagination) pagination.innerHTML = `<button type="button" class="icon-button" data-admin-action="previous" aria-label="Previous page"${view.page === 1 ? ' disabled' : ''}>${SS.icon('chevron-left')}</button><span>Page ${view.page} of ${pages}</span><button type="button" class="icon-button" data-admin-action="next" aria-label="Next page"${view.page === pages ? ' disabled' : ''}>${SS.icon('chevron-right')}</button>`;
+      const pagination = $(root).find('[data-admin-pagination]').get(0);
+      if (pagination) $(pagination).html(`<button type="button" class="icon-button" data-admin-action="previous" aria-label="Previous page"${view.page === 1 ? ' disabled' : ''}>${SS.icon('chevron-left')}</button><span>Page ${view.page} of ${pages}</span><button type="button" class="icon-button" data-admin-action="next" aria-label="Next page"${view.page === pages ? ' disabled' : ''}>${SS.icon('chevron-right')}</button>`);
       return rows.slice(start, start + pageSize);
     }
 
@@ -113,7 +114,7 @@
         ? `${SS.number(active.length ? active.reduce((sum, row) => sum + Number(row.leadTime || 0), 0) / active.length : 0, 1)} days`
         : SS.money(active.reduce((sum, row) => sum + Number(row.creditLimit || 0), 0)));
       const visible = pageRows(directoryRows(), listKey);
-      root.querySelector('[data-admin-rows]').innerHTML = visible.length ? visible.map((row, index) => {
+      $(root).find('[data-admin-rows]').html(visible.length ? visible.map((row, index) => {
         const walkIn = row.id === 'C001';
         const balance = Number(row[balanceKey] || 0);
         const protectedReason = walkIn ? 'The walk-in customer is a protected system profile.' : '';
@@ -125,7 +126,7 @@
           <td>${SS.badge(row.status)}</td>
           <td><div class="row-actions">${actionButton('details', row.id, 'eye', `View ${row.name}`)}${actionButton('edit', row.id, 'edit', `Edit ${row.name}`, protectedReason)}${actionButton('payment', row.id, 'credit-card', `Record local payment for ${row.name}`, protectedReason || (balance <= 0 ? `No outstanding balance for ${row.name}.` : ''))}${actionButton('status', row.id, row.status === 'active' ? 'minus' : 'refresh', `${row.status === 'active' ? 'Archive' : 'Reactivate'} ${row.name}`, protectedReason)}</div></td>
         </tr>`;
-      }).join('') : SS.emptyRow(6, 'Try a different name, contact, status or balance filter.');
+      }).join('') : SS.emptyRow(6, 'Try a different name, contact, status or balance filter.'));
     }
 
     function editDirectory(id) {
@@ -273,7 +274,7 @@
       stat('roles', SS.number(new Set(users.map(user => user.role)).size));
       roles.forEach(role => textAt(`[data-role-count="${role}"]`, `${users.filter(user => user.role === role && user.status === 'active').length} active`));
       const rows = pageRows(userRows(), 'profiles');
-      root.querySelector('[data-admin-rows]').innerHTML = rows.length ? rows.map((user, index) => `<tr><td><div class="item-cell">${avatar(user.name, index)}<span class="admin-table-name"><span class="cell-title">${e(user.name)}${user.id === 'U001' ? ' <span class="admin-you">You</span>' : ''}</span><span class="cell-subtitle">${e(user.email)}</span></span></div></td><td><span class="admin-role-label">${e(user.role)}</span></td><td>${SS.badge(user.status)}</td><td><span class="cell-subtitle">${e(user.lastActive || 'No sign-in tracking in this demo')}</span></td><td><div class="row-actions">${actionButton('edit-user', user.id, 'edit', `Edit ${user.name}`)}${actionButton('user-status', user.id, user.status === 'active' ? 'minus' : 'refresh', `${user.status === 'active' ? 'Deactivate' : 'Reactivate'} ${user.name}`, user.status === 'active' ? userProtection(user) : '')}</div></td></tr>`).join('') : SS.emptyRow(5, 'Try another profile name, email, role or status.');
+      $(root).find('[data-admin-rows]').html(rows.length ? rows.map((user, index) => `<tr><td><div class="item-cell">${avatar(user.name, index)}<span class="admin-table-name"><span class="cell-title">${e(user.name)}${user.id === 'U001' ? ' <span class="admin-you">You</span>' : ''}</span><span class="cell-subtitle">${e(user.email)}</span></span></div></td><td><span class="admin-role-label">${e(user.role)}</span></td><td>${SS.badge(user.status)}</td><td><span class="cell-subtitle">${e(user.lastActive || 'No sign-in tracking in this demo')}</span></td><td><div class="row-actions">${actionButton('edit-user', user.id, 'edit', `Edit ${user.name}`)}${actionButton('user-status', user.id, user.status === 'active' ? 'minus' : 'refresh', `${user.status === 'active' ? 'Deactivate' : 'Reactivate'} ${user.name}`, user.status === 'active' ? userProtection(user) : '')}</div></td></tr>`).join('') : SS.emptyRow(5, 'Try another profile name, email, role or status.'));
       renderTabs();
     }
 
@@ -347,15 +348,15 @@
       stat('today', SS.number(entries.filter(entry => auditDay(entry.date) === auditDay(new Date())).length));
       stat('modules', SS.number(new Set(entries.map(entry => entry.module)).size));
       ['module', 'action'].forEach(key => {
-        const select = root.querySelector(`[data-admin-filter="${key}"]`);
+        const select = $(root).find(`[data-admin-filter="${key}"]`).get(0);
         const options = Array.from(new Set(entries.map(entry => entry[key]))).sort();
         if (!options.includes(view[key])) view[key] = 'all';
-        select.innerHTML = `<option value="all">All ${key === 'module' ? 'modules' : 'actions'}</option>${options.map(value => `<option value="${e(value)}"${view[key] === value ? ' selected' : ''}>${e(value)}</option>`).join('')}`;
+        $(select).html(`<option value="all">All ${key === 'module' ? 'modules' : 'actions'}</option>${options.map(value => `<option value="${e(value)}"${view[key] === value ? ' selected' : ''}>${e(value)}</option>`).join('')}`);
       });
       const invalid = Boolean(view.from && view.to && view.from > view.to);
-      root.querySelector('[data-audit-range-error]').hidden = !invalid;
+      $($(root).find('[data-audit-range-error]').get(0)).prop('hidden', !invalid);
       const entriesOnPage = pageRows(auditRows(), 'events');
-      root.querySelector('[data-admin-rows]').innerHTML = entriesOnPage.length ? entriesOnPage.map((entry, index) => `<tr><td><time class="admin-timestamp" datetime="${e(entry.date)}">${e(timestamp(entry.date))}</time></td><td><div class="item-cell">${avatar(entry.actor, index)}<span class="cell-title">${e(entry.actor)}</span></div></td><td>${SS.badge('info', entry.module)}</td><td class="font-medium">${e(entry.action)}</td><td><span class="admin-log-excerpt">${e(entry.detail)}</span></td><td>${actionButton('audit-detail', entry.id, 'eye', `View ${entry.action} event details`)}</td></tr>`).join('') : SS.emptyRow(6, invalid ? 'The start date must be on or before the end date.' : 'No local events match this search and date range.');
+      $(root).find('[data-admin-rows]').html(entriesOnPage.length ? entriesOnPage.map((entry, index) => `<tr><td><time class="admin-timestamp" datetime="${e(entry.date)}">${e(timestamp(entry.date))}</time></td><td><div class="item-cell">${avatar(entry.actor, index)}<span class="cell-title">${e(entry.actor)}</span></div></td><td>${SS.badge('info', entry.module)}</td><td class="font-medium">${e(entry.action)}</td><td><span class="admin-log-excerpt">${e(entry.detail)}</span></td><td>${actionButton('audit-detail', entry.id, 'eye', `View ${entry.action} event details`)}</td></tr>`).join('') : SS.emptyRow(6, invalid ? 'The start date must be on or before the end date.' : 'No local events match this search and date range.'));
       textAt('[data-audit-timezone]', `Dates and times shown in ${SS.state.settings.timezone || 'Asia/Dhaka'}.`);
     }
 
@@ -366,21 +367,21 @@
     }
 
     function renderTabs() {
-      root.querySelectorAll('[data-admin-tab]').forEach(tab => {
-        const selected = tab.dataset.adminTab === view.tab;
-        tab.classList.toggle('is-active', selected);
-        tab.setAttribute('aria-selected', String(selected));
+      $(root).find('[data-admin-tab]').toArray().forEach(tab => {
+        const selected = $(tab).attr('data-admin-tab') === view.tab;
+        $(tab).toggleClass('is-active', selected);
+        $(tab).attr('aria-selected', String(selected));
         tab.tabIndex = selected ? 0 : -1;
       });
-      root.querySelectorAll('[data-admin-panel]').forEach(panel => { panel.hidden = panel.dataset.adminPanel !== view.tab; });
+      $(root).find('[data-admin-panel]').toArray().forEach(panel => { $(panel).prop('hidden', $(panel).attr('data-admin-panel') !== view.tab); });
     }
 
     function renderSettings() {
       const settings = SS.state.settings;
-      root.querySelectorAll('[data-setting]').forEach(input => {
+      $(root).find('[data-setting]').toArray().forEach(input => {
         if (input.form && view.dirty.has(input.form.id)) return;
-        const value = settings[input.dataset.setting];
-        if (input.type === 'checkbox') input.checked = Boolean(value);
+        const value = settings[$(input).attr('data-setting')];
+        if (input.type === 'checkbox') $(input).prop('checked', Boolean(value));
         else input.value = value ?? '';
       });
       textAt('[data-settings-business]', settings.businessName);
@@ -389,13 +390,13 @@
       textAt('[data-settings-email]', settings.email || 'No email added');
       textAt('[data-settings-address]', settings.address || 'No address added');
       textAt('[data-settings-updated]', `Last local change: ${timestamp(SS.state.meta.updatedAt)}`);
-      root.querySelectorAll('[data-form-dirty]').forEach(element => { element.hidden = !view.dirty.has(element.dataset.formDirty); });
+      $(root).find('[data-form-dirty]').toArray().forEach(element => { $(element).prop('hidden', !view.dirty.has($(element).attr('data-form-dirty'))); });
       renderTabs();
     }
 
     function saveSettings(form) {
-      const error = form.querySelector('[data-settings-error]');
-      error.hidden = true;
+      const error = $(form).find('[data-settings-error]').get(0);
+      $(error).prop('hidden', true);
       const data = new FormData(form);
       try {
         let changes;
@@ -415,11 +416,11 @@
         }, 'Settings saved', 'Settings', form.id === 'admin-business-form' ? 'Business details updated locally; shared workspace header refreshed.' : 'Theme, expiry warning window and email preference saved locally. No email service is connected. Currency remains BDT.');
         view.dirty.delete(form.id);
         renderSettings();
-        form.querySelector('[data-settings-saved]').textContent = 'Saved in this browser.';
+        $($(form).find('[data-settings-saved]').get(0)).text('Saved in this browser.');
         SS.toast('Settings saved locally.');
       } catch (problem) {
-        error.textContent = problem.message || 'Please review the form.';
-        error.hidden = false;
+        $(error).text(problem.message || 'Please review the form.');
+        $(error).prop('hidden', false);
         error.focus();
       }
     }
@@ -431,8 +432,8 @@
           if (String(data.get('confirmation')) !== 'RESET') throw new Error('Type RESET exactly to confirm.');
           view.dirty.clear();
           SS.reset();
-          root.querySelectorAll('[data-settings-error]').forEach(element => { element.hidden = true; });
-          root.querySelectorAll('[data-settings-saved]').forEach(element => { element.textContent = ''; });
+          $(root).find('[data-settings-error]').toArray().forEach(element => { $(element).prop('hidden', true); });
+          $(root).find('[data-settings-saved]').toArray().forEach(element => { $(element).text(''); });
         }
       });
     }
@@ -475,11 +476,11 @@
       else renderSettings();
     }
 
-    root.addEventListener('click', event => {
-      const button = event.target.closest('[data-admin-action]');
+    $(root).on('click', event => {
+      const button = $(event.target).closest('[data-admin-action]').get(0);
       if (!button || button.disabled) return;
-      const action = button.dataset.adminAction;
-      const id = button.dataset.id;
+      const action = $(button).attr('data-admin-action');
+      const id = $(button).attr('data-id');
       try {
         if (action === 'add') editDirectory();
         else if (action === 'edit') editDirectory(id);
@@ -494,24 +495,24 @@
         else if (action === 'previous' || action === 'next') {
           view.page += action === 'next' ? 1 : -1;
           render();
-          const nextButton = root.querySelector(`[data-admin-action="${action}"]`);
-          (nextButton?.disabled ? root.querySelector('[data-admin-pagination] button:not(:disabled)') : nextButton)?.focus();
+          const nextButton = $(root).find(`[data-admin-action="${action}"]`).get(0);
+          (nextButton?.disabled ? $(root).find('[data-admin-pagination] button:not(:disabled)').get(0) : nextButton)?.focus();
         }
-        else if (action === 'tab') { view.tab = button.dataset.adminTab; renderTabs(); }
+        else if (action === 'tab') { view.tab = $(button).attr('data-admin-tab'); renderTabs(); }
         else if (action === 'clear-filters') {
           ['query', 'from', 'to'].forEach(key => { view[key] = ''; });
           ['status', 'balance', 'role', 'module', 'action'].forEach(key => { view[key] = 'all'; });
-          root.querySelectorAll('[data-admin-filter]').forEach(input => { input.value = view[input.dataset.adminFilter]; });
+          $(root).find('[data-admin-filter]').toArray().forEach(input => { input.value = view[$(input).attr('data-admin-filter')]; });
           view.page = 1; render();
         } else if (action === 'discard-settings') {
-          const form = root.querySelector(`#${button.dataset.form}`);
+          const form = $(root).find(`#${$(button).attr('data-form')}`).get(0);
           view.dirty.delete(form.id);
-          form.querySelector('[data-settings-error]').hidden = true;
-          form.querySelector('[data-settings-saved]').textContent = 'Unsaved edits discarded.';
+          $($(form).find('[data-settings-error]').get(0)).prop('hidden', true);
+          $($(form).find('[data-settings-saved]').get(0)).text('Unsaved edits discarded.');
           renderSettings();
         } else if (action === 'reset-demo') resetDemo();
-        else if (action === 'integration-info') integrationInfo(button.dataset.integration);
-        if (document.getElementById('app-modal')?.open) view.returnFocus = { button, action, id };
+        else if (action === 'integration-info') integrationInfo($(button).attr('data-integration'));
+        if ($('#app-modal').get(0)?.open) view.returnFocus = { button, action, id };
       } catch (problem) { SS.toast(problem.message || 'This action is currently unavailable.', 'warning'); }
     });
 
@@ -519,28 +520,28 @@
       const input = event.target;
       if (input.matches('[data-setting]') && input.form) {
         view.dirty.add(input.form.id);
-        const indicator = input.form.querySelector('[data-form-dirty]');
-        if (indicator) indicator.hidden = false;
-        input.form.querySelector('[data-settings-saved]').textContent = '';
+        const indicator = $(input.form).find('[data-form-dirty]').get(0);
+        if (indicator) $(indicator).prop('hidden', false);
+        $($(input.form).find('[data-settings-saved]').get(0)).text('');
       }
       if (!input.matches('[data-admin-filter]')) return;
       if ((event.type === 'input' && input.tagName === 'SELECT') || (event.type === 'change' && input.tagName !== 'SELECT')) return;
-      view[input.dataset.adminFilter] = input.value;
+      view[$(input).attr('data-admin-filter')] = input.value;
       view.page = 1;
       render();
     }
-    root.addEventListener('input', handleInput);
-    root.addEventListener('change', handleInput);
-    root.addEventListener('submit', event => {
+    $(root).on('input', handleInput);
+    $(root).on('change', handleInput);
+    $(root).on('submit', event => {
       if (!event.target.matches('[data-admin-settings-form]')) return;
       event.preventDefault();
       saveSettings(event.target);
     });
-    root.addEventListener('keydown', event => {
-      const tab = event.target.closest('[data-admin-tab]');
+    $(root).on('keydown', event => {
+      const tab = $(event.target).closest('[data-admin-tab]').get(0);
       if (!tab || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
       event.preventDefault();
-      const tabs = Array.from(root.querySelectorAll('[data-admin-tab]'));
+      const tabs = Array.from($(root).find('[data-admin-tab]').toArray());
       const index = tabs.indexOf(tab);
       const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
       view.tab = tabs[next].dataset.adminTab;
@@ -549,23 +550,23 @@
     });
 
     // Saving refreshes table rows, so the shared modal's original trigger may no longer exist.
-    document.getElementById('app-modal')?.addEventListener('close', () => {
+    $('#app-modal').on('close', () => {
       const target = view.returnFocus;
       view.returnFocus = null;
       if (!target || target.button.isConnected) return;
-      const buttons = Array.from(root.querySelectorAll('[data-admin-action]'));
-      const replacement = buttons.find(button => !button.disabled && button.dataset.id === target.id && button.dataset.adminAction === target.action)
-        || buttons.find(button => !button.disabled && button.dataset.id === target.id);
+      const buttons = Array.from($(root).find('[data-admin-action]').toArray());
+      const replacement = buttons.find(button => !button.disabled && $(button).attr('data-id') === target.id && $(button).attr('data-admin-action') === target.action)
+        || buttons.find(button => !button.disabled && $(button).attr('data-id') === target.id);
       if (replacement) replacement.focus();
       else {
-        const heading = root.querySelector('h1');
+        const heading = $(root).find('h1').get(0);
         heading.tabIndex = -1;
         heading.focus();
       }
     });
 
-    root.querySelectorAll('[data-requires-js]').forEach(element => { element.disabled = false; });
-    const search = root.querySelector('[data-admin-filter="query"]');
+    $(root).find('[data-requires-js]').toArray().forEach(element => { $(element).prop('disabled', false); });
+    const search = $(root).find('[data-admin-filter="query"]').get(0);
     if (search) search.value = view.query;
     SS.onChange(render);
     render();

@@ -1,35 +1,36 @@
 (function () {
-  const root = document.getElementById("ai-assistant-root");
+  const $ = window.jQuery;
+  const root = $('#ai-assistant-root').get(0);
   if (!root) return;
 
   const SIDEBAR_PREF_KEY = "smartstock.ai.sidebarOpen";
   const LAST_SESSION_KEY = "smartstock.ai.lastSessionId";
 
-  const askUrl = root.dataset.askUrl;
-  const sessionUrlTemplate = root.dataset.sessionUrlTemplate;
-  const deleteSessionUrlTemplate = root.dataset.deleteSessionUrlTemplate;
-  const initialActiveSessionId = (root.dataset.activeSessionId || "").trim();
-  const isReady = root.dataset.isReady === "true";
+  const askUrl = $(root).attr('data-ask-url');
+  const sessionUrlTemplate = $(root).attr('data-session-url-template');
+  const deleteSessionUrlTemplate = $(root).attr('data-delete-session-url-template');
+  const initialActiveSessionId = ($(root).attr('data-active-session-id') || "").trim();
+  const isReady = $(root).attr('data-is-ready') === "true";
 
-  const form = document.getElementById("ai-chat-form");
-  const input = document.getElementById("ai-question-input");
-  const sendBtn = document.getElementById("ai-send-btn");
-  const newChatBtn = document.getElementById("ai-new-chat-btn");
-  const newChatSideBtn = document.getElementById("ai-new-chat-side-btn");
-  const sidebarToggleBtn = document.getElementById("ai-sidebar-toggle");
-  const sidebarCloseBtn = document.getElementById("ai-sidebar-close-btn");
-  const sidebarBackdrop = document.getElementById("ai-sidebar-backdrop");
-  const searchInput = document.getElementById("ai-history-search-input");
-  const sessionListEl = document.getElementById("ai-session-list");
-  const activeTitleEl = document.getElementById("ai-active-title");
-  const activeSubtitleEl = document.getElementById("ai-active-subtitle");
-  const messagesEl = document.getElementById("ai-chat-messages");
-  const welcomeEl = document.getElementById("ai-welcome");
-  const errorEl = document.getElementById("ai-inline-error");
+  const form = $('#ai-chat-form').get(0);
+  const input = $('#ai-question-input').get(0);
+  const sendBtn = $('#ai-send-btn').get(0);
+  const newChatBtn = $('#ai-new-chat-btn').get(0);
+  const newChatSideBtn = $('#ai-new-chat-side-btn').get(0);
+  const sidebarToggleBtn = $('#ai-sidebar-toggle').get(0);
+  const sidebarCloseBtn = $('#ai-sidebar-close-btn').get(0);
+  const sidebarBackdrop = $('#ai-sidebar-backdrop').get(0);
+  const searchInput = $('#ai-history-search-input').get(0);
+  const sessionListEl = $('#ai-session-list').get(0);
+  const activeTitleEl = $('#ai-active-title').get(0);
+  const activeSubtitleEl = $('#ai-active-subtitle').get(0);
+  const messagesEl = $('#ai-chat-messages').get(0);
+  const welcomeEl = $('#ai-welcome').get(0);
+  const errorEl = $('#ai-inline-error').get(0);
 
   let sessions = [];
   try {
-    const seedEl = document.getElementById("ai-sessions-seed");
+    const seedEl = $('#ai-sessions-seed').get(0);
     sessions = seedEl ? JSON.parse(seedEl.textContent || "[]") : [];
   } catch {
     sessions = [];
@@ -54,7 +55,7 @@
   }
 
   function getAntiForgeryToken() {
-    const tokenInput = form?.querySelector('input[name="__RequestVerificationToken"]');
+    const tokenInput = $(form).find('input[name="__RequestVerificationToken"]').get(0);
     return tokenInput ? tokenInput.value : "";
   }
 
@@ -155,8 +156,8 @@
   }
 
   function setSidebarOpen(open, persist = true) {
-    root.classList.toggle("is-sidebar-collapsed", !open);
-    sidebarToggleBtn?.setAttribute("aria-expanded", open ? "true" : "false");
+    $(root).toggleClass("is-sidebar-collapsed", !open);
+    $(sidebarToggleBtn).attr("aria-expanded", open ? "true" : "false");
     if (persist && !isMobileViewport()) {
       safeStorageSet(SIDEBAR_PREF_KEY, open ? "true" : "false");
     }
@@ -197,7 +198,7 @@
       .filter((s) => !filter || (s.title || "").toLowerCase().includes(filter));
 
     if (filtered.length === 0) {
-      sessionListEl.innerHTML = `<div class="ai-history-empty">${filter ? "No matching conversations." : "Your saved conversations will appear here."}</div>`;
+      $(sessionListEl).html(`<div class="ai-history-empty">${filter ? "No matching conversations." : "Your saved conversations will appear here."}</div>`);
       return;
     }
 
@@ -232,26 +233,26 @@
       });
     });
 
-    sessionListEl.innerHTML = parts.join("");
+    $(sessionListEl).html(parts.join(""));
   }
 
   function showError(message) {
     if (!errorEl) return;
     if (!message) {
-      errorEl.hidden = true;
-      errorEl.textContent = "";
+      $(errorEl).prop('hidden', true);
+      $(errorEl).text("");
       return;
     }
-    errorEl.textContent = message;
-    errorEl.hidden = false;
+    $(errorEl).text(message);
+    $(errorEl).prop('hidden', false);
   }
 
   function setBusy(busy) {
     isBusy = busy;
-    if (sendBtn) sendBtn.disabled = busy || !isReady;
-    if (input) input.disabled = busy || !isReady;
-    document.querySelectorAll(".ai-chip").forEach((chip) => {
-      chip.disabled = busy || !isReady;
+    if (sendBtn) $(sendBtn).prop('disabled', busy || !isReady);
+    if (input) $(input).prop('disabled', busy || !isReady);
+    $(document).find('.ai-chip').toArray().forEach((chip) => {
+      $(chip).prop('disabled', busy || !isReady);
     });
   }
 
@@ -260,32 +261,32 @@
   }
 
   function clearMessages(showWelcomeScreen) {
-    messagesEl.querySelectorAll(".ai-message, .ai-loading-thread").forEach((el) => el.remove());
-    if (welcomeEl) welcomeEl.hidden = !showWelcomeScreen;
+    $(messagesEl).find('.ai-message, .ai-loading-thread').toArray().forEach((el) => el.remove());
+    if (welcomeEl) $(welcomeEl).prop('hidden', !showWelcomeScreen);
   }
 
   function appendMessage(role, content, options = {}) {
-    if (welcomeEl) welcomeEl.hidden = true;
+    if (welcomeEl) $(welcomeEl).prop('hidden', true);
 
-    const wrapper = document.createElement("div");
+    const wrapper = $('<div>').get(0);
     wrapper.className = `ai-message ai-message-${role === "user" ? "user" : "assistant"}${options.isError ? " ai-message-error" : ""}`;
 
-    const label = document.createElement("span");
+    const label = $('<span>').get(0);
     label.className = "ai-message-label";
-    label.textContent = role === "user" ? "You" : "SmartStock AI";
-    wrapper.appendChild(label);
+    $(label).text(role === "user" ? "You" : "SmartStock AI");
+    $(wrapper).append(label);
 
-    const bubble = document.createElement("div");
+    const bubble = $('<div>').get(0);
     bubble.className = "ai-bubble";
     if (role === "user" || options.isError) {
-      bubble.textContent = content;
+      $(bubble).text(content);
     } else {
-      bubble.innerHTML = renderSafeMarkdown(content);
+      $(bubble).html(renderSafeMarkdown(content));
     }
-    wrapper.appendChild(bubble);
+    $(wrapper).append(bubble);
 
     if (options.meta) {
-      const metaRow = document.createElement("div");
+      const metaRow = $('<div>').get(0);
       metaRow.className = "ai-meta-row";
       const parts = [];
       if (options.meta.provider && options.meta.model) {
@@ -299,85 +300,85 @@
         parts.push(`${totalTokens.toLocaleString()} tokens`);
       }
       if (parts.length > 0) {
-        metaRow.textContent = parts.join(" · ");
-        wrapper.appendChild(metaRow);
+        $(metaRow).text(parts.join(" · "));
+        $(wrapper).append(metaRow);
       }
     }
 
     if (Array.isArray(options.toolCalls) && options.toolCalls.length > 0) {
-      const details = document.createElement("details");
+      const details = $('<details>').get(0);
       details.className = "ai-tools-details";
-      const summary = document.createElement("summary");
-      summary.textContent = `Data sources used (${options.toolCalls.length} tool ${options.toolCalls.length === 1 ? "call" : "calls"})`;
-      details.appendChild(summary);
+      const summary = $('<summary>').get(0);
+      $(summary).text(`Data sources used (${options.toolCalls.length} tool ${options.toolCalls.length === 1 ? "call" : "calls"})`);
+      $(details).append(summary);
 
-      const list = document.createElement("ul");
+      const list = $('<ul>').get(0);
       list.className = "ai-tool-list";
       options.toolCalls.forEach((tc) => {
-        const li = document.createElement("li");
+        const li = $('<li>').get(0);
         li.className = "ai-tool-item";
         li.style.flexDirection = "column";
         li.style.alignItems = "stretch";
 
-        const top = document.createElement("div");
+        const top = $('<div>').get(0);
         top.style.display = "flex";
         top.style.flexWrap = "wrap";
         top.style.alignItems = "center";
         top.style.gap = "6px";
 
-        const name = document.createElement("span");
+        const name = $('<span>').get(0);
         name.className = "ai-tool-name";
-        name.textContent = `${tc.stepNo}. ${tc.toolName}`;
-        top.appendChild(name);
+        $(name).text(`${tc.stepNo}. ${tc.toolName}`);
+        $(top).append(name);
 
-        const badge = document.createElement("span");
+        const badge = $('<span>').get(0);
         badge.className = `status ${tc.outcomeCode === "OK" ? "status-success" : "status-neutral"}`;
-        badge.textContent = tc.outcomeCode || "OK";
-        top.appendChild(badge);
+        $(badge).text(tc.outcomeCode || "OK");
+        $(top).append(badge);
 
         if (tc.wasTruncated) {
-          const trunc = document.createElement("span");
+          const trunc = $('<span>').get(0);
           trunc.className = "status status-warning";
-          trunc.textContent = "Truncated";
-          top.appendChild(trunc);
+          $(trunc).text("Truncated");
+          $(top).append(trunc);
         }
 
         if (tc.dataAsOfUtc) {
-          const asOf = document.createElement("span");
+          const asOf = $('<span>').get(0);
           const dt = new Date(tc.dataAsOfUtc);
-          asOf.textContent = `as of ${dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
-          top.appendChild(asOf);
+          $(asOf).text(`as of ${dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`);
+          $(top).append(asOf);
         }
 
-        li.appendChild(top);
+        $(li).append(top);
 
         if (tc.descriptorJson || tc.parametersRedactedJson) {
-          const pre = document.createElement("pre");
+          const pre = $('<pre>').get(0);
           pre.className = "ai-json-snippet";
           const snippets = [];
           if (tc.parametersRedactedJson) snippets.push(`Args: ${tc.parametersRedactedJson}`);
           if (tc.descriptorJson) snippets.push(`Result: ${tc.descriptorJson}`);
-          pre.textContent = snippets.join("\n");
-          li.appendChild(pre);
+          $(pre).text(snippets.join("\n"));
+          $(li).append(pre);
         }
 
-        list.appendChild(li);
+        $(list).append(li);
       });
-      details.appendChild(list);
-      wrapper.appendChild(details);
+      $(details).append(list);
+      $(wrapper).append(details);
     }
 
-    messagesEl.appendChild(wrapper);
+    $(messagesEl).append(wrapper);
     scrollToBottom();
     return wrapper;
   }
 
   function appendTypingIndicator() {
-    if (welcomeEl) welcomeEl.hidden = true;
-    const wrapper = document.createElement("div");
+    if (welcomeEl) $(welcomeEl).prop('hidden', true);
+    const wrapper = $('<div>').get(0);
     wrapper.className = "ai-message ai-message-assistant";
-    wrapper.innerHTML = `<span class="ai-message-label">SmartStock AI</span><div class="ai-bubble"><div class="ai-typing" aria-label="Thinking"><span></span><span></span><span></span></div></div>`;
-    messagesEl.appendChild(wrapper);
+    $(wrapper).html(`<span class="ai-message-label">SmartStock AI</span><div class="ai-bubble"><div class="ai-typing" aria-label="Thinking"><span></span><span></span><span></span></div></div>`);
+    $(messagesEl).append(wrapper);
     scrollToBottom();
     return wrapper;
   }
@@ -407,8 +408,8 @@
     activeSessionId = null;
     conversationHistory = [];
     showError("");
-    if (activeTitleEl) activeTitleEl.textContent = "New conversation";
-    if (activeSubtitleEl) activeSubtitleEl.textContent = "Read-only assistant backed by live SmartStock data";
+    if (activeTitleEl) $(activeTitleEl).text("New conversation");
+    if (activeSubtitleEl) $(activeSubtitleEl).text("Read-only assistant backed by live SmartStock data");
     clearMessages(true);
     updateUrlForSession(null);
     renderSessionList();
@@ -427,10 +428,10 @@
     renderSessionList();
     clearMessages(false);
 
-    const loading = document.createElement("div");
+    const loading = $('<div>').get(0);
     loading.className = "ai-loading-thread";
-    loading.textContent = "Loading conversation...";
-    messagesEl.appendChild(loading);
+    $(loading).text("Loading conversation...");
+    $(messagesEl).append(loading);
 
     if (closeMobileDrawer && isMobileViewport()) {
       setSidebarOpen(false, false);
@@ -455,11 +456,11 @@
       const data = await response.json();
       activeSessionId = data.sessionId;
       updateUrlForSession(data.sessionId);
-      if (activeTitleEl) activeTitleEl.textContent = data.title || "Conversation";
+      if (activeTitleEl) $(activeTitleEl).text(data.title || "Conversation");
       const count = Array.isArray(data.turns) ? data.turns.length : 0;
       if (activeSubtitleEl) {
         const dt = data.lastUpdatedUtc ? new Date(data.lastUpdatedUtc).toLocaleString() : "";
-        activeSubtitleEl.textContent = `${count} ${count === 1 ? "message" : "messages"}${dt ? ` · Last updated ${dt}` : ""}`;
+        $(activeSubtitleEl).text(`${count} ${count === 1 ? "message" : "messages"}${dt ? ` · Last updated ${dt}` : ""}`);
       }
 
       (data.turns || []).forEach((turn) => {
@@ -572,12 +573,12 @@
         activeSessionId = data.sessionId;
         updateUrlForSession(activeSessionId);
         if (isFirstTurn && activeTitleEl) {
-          activeTitleEl.textContent = data.title || "Conversation";
+          $(activeTitleEl).text(data.title || "Conversation");
         }
         upsertSessionSummary(data.sessionId, data.title, data.startedUtc, data.status);
         const sessionObj = sessions.find((s) => s.sessionId.toLowerCase() === data.sessionId.toLowerCase());
         if (activeSubtitleEl && sessionObj) {
-          activeSubtitleEl.textContent = `${sessionObj.turnCount} ${sessionObj.turnCount === 1 ? "message" : "messages"} · Saved automatically`;
+          $(activeSubtitleEl).text(`${sessionObj.turnCount} ${sessionObj.turnCount === 1 ? "message" : "messages"} · Saved automatically`);
         }
       }
 
@@ -613,48 +614,48 @@
   }
 
   // Event wiring
-  sidebarToggleBtn?.addEventListener("click", () => {
-    const isCollapsed = root.classList.contains("is-sidebar-collapsed");
+  $(sidebarToggleBtn).on("click", () => {
+    const isCollapsed = $(root).hasClass("is-sidebar-collapsed");
     setSidebarOpen(isCollapsed);
   });
 
-  sidebarCloseBtn?.addEventListener("click", () => setSidebarOpen(false));
-  sidebarBackdrop?.addEventListener("click", () => setSidebarOpen(false, false));
+  $(sidebarCloseBtn).on("click", () => setSidebarOpen(false));
+  $(sidebarBackdrop).on("click", () => setSidebarOpen(false, false));
 
-  newChatBtn?.addEventListener("click", startNewChat);
-  newChatSideBtn?.addEventListener("click", startNewChat);
+  $(newChatBtn).on("click", startNewChat);
+  $(newChatSideBtn).on("click", startNewChat);
 
-  searchInput?.addEventListener("input", renderSessionList);
+  $(searchInput).on("input", renderSessionList);
 
-  sessionListEl?.addEventListener("click", (e) => {
+  $(sessionListEl).on("click", (e) => {
     const deleteBtn = e.target.closest("[data-delete-session]");
     if (deleteBtn) {
       e.stopPropagation();
-      deleteSession(deleteBtn.getAttribute("data-delete-session"));
+      deleteSession($(deleteBtn).attr("data-delete-session"));
       return;
     }
 
     const openBtn = e.target.closest("[data-open-session]");
     if (openBtn) {
-      openSession(openBtn.getAttribute("data-open-session"));
+      openSession($(openBtn).attr("data-open-session"));
     }
   });
 
-  form?.addEventListener("submit", (e) => {
+  $(form).on("submit", (e) => {
     e.preventDefault();
     submitQuestion(input?.value);
   });
 
-  input?.addEventListener("keydown", (e) => {
+  $(input).on("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       submitQuestion(input.value);
     }
   });
 
-  document.querySelectorAll(".ai-chip").forEach((chip) => {
-    chip.addEventListener("click", () => {
-      const prompt = chip.getAttribute("data-prompt");
+  $(document).find('.ai-chip').toArray().forEach((chip) => {
+    $(chip).on("click", () => {
+      const prompt = $(chip).attr("data-prompt");
       if (prompt) submitQuestion(prompt);
     });
   });

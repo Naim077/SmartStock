@@ -1,13 +1,14 @@
 /* SmartStock inventory and commerce. All confirmations update this browser's demo only. */
 (() => {
   'use strict';
+  const $ = window.jQuery;
   const SS = window.SS;
   if (!SS || !['products', 'stock', 'purchases', 'sales'].includes(SS.page)) return;
   const e = SS.escape;
-  const byId = id => document.getElementById(id);
+  const byId = id => $('#' + id).get(0);
   const value = id => byId(id)?.value || '';
-  const text = (id, content) => { const node = byId(id); if (node) node.textContent = content; };
-  const html = (id, content) => { const node = byId(id); if (node) node.innerHTML = content; };
+  const text = (id, content) => { const node = byId(id); if (node) $(node).text(content); };
+  const html = (id, content) => { const node = byId(id); if (node) $(node).html(content); };
   const statMoney = (id, total) => html(id, `<span class="currency">BDT </span>${SS.number(total, 2)}`);
   const sum = (rows, fn) => rows.reduce((total, row) => total + fn(row), 0);
   const matches = (query, ...parts) => parts.join(' ').toLowerCase().includes(query.trim().toLowerCase());
@@ -58,10 +59,10 @@
     const start = (ui.pages[key] - 1) * size;
     text(`${key}-range`, rows.length ? `Showing ${start + 1}-${Math.min(start + size, rows.length)} of ${SS.number(rows.length)} ${noun}` : `No ${noun} match these filters`);
     text(`${key}-page`, `Page ${ui.pages[key]} of ${pages}`);
-    const previous = document.querySelector(`[data-action="${key}-prev"]`);
-    const next = document.querySelector(`[data-action="${key}-next"]`);
-    if (previous) previous.disabled = ui.pages[key] <= 1;
-    if (next) next.disabled = ui.pages[key] >= pages;
+    const previous = $(document).find(`[data-action="${key}-prev"]`).get(0);
+    const next = $(document).find(`[data-action="${key}-next"]`).get(0);
+    if (previous) $(previous).prop('disabled', ui.pages[key] <= 1);
+    if (next) $(next).prop('disabled', ui.pages[key] >= pages);
     return rows.slice(start, start + size);
   }
   function setOptions(id, rows, prompt) {
@@ -71,7 +72,7 @@
     const choices = [...rows];
     if (selected && !choices.some(row => String(row.id) === selected)) choices.push({ id: selected, name: selected });
     const markup = option('', prompt, selected) + choices.map(row => option(row.id, row.name, selected)).join('');
-    if (node.innerHTML !== markup) node.innerHTML = markup;
+    if (node.innerHTML !== markup) $(node).html(markup);
     node.value = selected;
   }
   function addMovement(state, product, type, change, reference, note, unitCost) {
@@ -219,12 +220,12 @@
   function setStockTab(tab, focus = false) {
     requireValue(['inventory', 'ledger', 'adjustments'].includes(tab), 'Unknown stock view.');
     ui.stockTab = tab;
-    document.querySelectorAll('[data-action="stock-tab"]').forEach(node => {
-      const selected = node.dataset.tab === tab;
-      node.classList.toggle('is-active', selected);
-      node.setAttribute('aria-selected', String(selected));
+    $(document).find('[data-action="stock-tab"]').toArray().forEach(node => {
+      const selected = $(node).attr('data-tab') === tab;
+      $(node).toggleClass('is-active', selected);
+      $(node).attr('aria-selected', String(selected));
       node.tabIndex = selected ? 0 : -1;
-      byId(node.getAttribute('aria-controls')).hidden = !selected;
+      $(byId($(node).attr('aria-controls'))).prop('hidden', !selected);
       if (selected && focus) node.focus();
     });
   }
@@ -245,9 +246,9 @@
     const delta = snapshot ? (isCount ? raw - snapshot.stock : raw) : 0;
     text('adjustment-result', snapshot && Number.isFinite(raw) ? `Proposed change: ${delta > 0 ? '+' : ''}${SS.number(delta)}. Stock after approval: ${SS.number(snapshot.stock + delta)}.` : 'Enter a quantity to review the change.');
     const needsCost = !!snapshot && snapshot.stock === 0 && delta > 0;
-    byId('adjustment-cost-field').hidden = !needsCost;
+    $(byId('adjustment-cost-field')).prop('hidden', !needsCost);
     byId('adjustment-unit-cost').required = needsCost;
-    byId('adjustment-unit-cost').disabled = !needsCost;
+    $(byId('adjustment-unit-cost')).prop('disabled', !needsCost);
   }
   function newAdjustment() {
     requireValue(SS.state.products.length, 'Add a product before creating a stock request.');
@@ -371,27 +372,27 @@
   function appendPurchaseLine() {
     const container = byId('purchase-lines');
     if (!container) return;
-    requireValue(container.children.length < 25, 'A local draft can contain up to 25 product lines.');
+    requireValue($(container).children().length < 25, 'A local draft can contain up to 25 product lines.');
     const index = ++ui.lineSerial;
-    const row = document.createElement('div');
+    const row = $('<div>').get(0);
     row.className = 'card';
-    row.dataset.purchaseLine = String(index);
-    row.innerHTML = `<div class="card-body stack"><div class="form-grid">
+    $(row).attr('data-purchase-line', String(index));
+    $(row).html(`<div class="card-body stack"><div class="form-grid">
       <div class="field full"><label for="purchase-product-${index}">Product</label><select id="purchase-product-${index}" name="poProduct" data-purchase-product required>${option('', 'Select a supplier product', '')}${purchaseProducts().map(product => option(product.id, `${product.name} / ${product.sku}`, '')).join('')}</select></div>
       <div class="field"><label for="purchase-quantity-${index}">Units to order</label><input id="purchase-quantity-${index}" name="poQuantity" type="number" min="1" max="10000000" step="1" value="1" required></div>
       <div class="field"><label for="purchase-cost-${index}">Agreed unit cost (BDT)</label><input id="purchase-cost-${index}" name="poCost" type="number" min="0.01" max="1000000000" step="0.01" required></div>
-      </div><div class="summary-row"><span class="text-muted" data-purchase-line-total>Line total: BDT 0</span><button type="button" class="button button-ghost button-sm" data-action="purchase-line-remove" aria-label="Remove purchase line ${index}">${SS.icon('trash')}Remove line</button></div></div>`;
-    container.append(row);
+      </div><div class="summary-row"><span class="text-muted" data-purchase-line-total>Line total: BDT 0</span><button type="button" class="button button-ghost button-sm" data-action="purchase-line-remove" aria-label="Remove purchase line ${index}">${SS.icon('trash')}Remove line</button></div></div>`);
+    $(container).append(row);
     updatePurchaseTotal();
   }
   function updatePurchaseTotal() {
-    const lines = [...document.querySelectorAll('[data-purchase-line]')];
+    const lines = [...$(document).find('[data-purchase-line]').toArray()];
     let total = 0;
     lines.forEach(row => {
-      const lineTotal = Math.max(0, Number(row.querySelector('[name="poQuantity"]').value) || 0) * Math.max(0, Number(row.querySelector('[name="poCost"]').value) || 0);
+      const lineTotal = Math.max(0, Number($(row).find('[name="poQuantity"]').get(0).value) || 0) * Math.max(0, Number($(row).find('[name="poCost"]').get(0).value) || 0);
       total += lineTotal;
-      row.querySelector('[data-purchase-line-total]').textContent = `Line total: ${SS.money(lineTotal)}`;
-      row.querySelector('[data-action="purchase-line-remove"]').disabled = lines.length <= 1;
+      $($(row).find('[data-purchase-line-total]').get(0)).text(`Line total: ${SS.money(lineTotal)}`);
+      $($(row).find('[data-action="purchase-line-remove"]').get(0)).prop('disabled', lines.length <= 1);
     });
     text('purchase-draft-total', SS.money(total));
   }
@@ -409,9 +410,9 @@
       const supplierId = String(data.get('supplierId') || '');
       const expected = String(data.get('expected') || '');
       requireValue(/^\d{4}-\d{2}-\d{2}$/.test(expected) && expected >= SS.today(), 'Choose an expected delivery date on or after today.');
-      const items = [...form.querySelectorAll('[data-purchase-line]')].map(row => ({ productId: row.querySelector('[name="poProduct"]').value,
-        quantity: quantity(row.querySelector('[name="poQuantity"]').value, 'Order quantity'), received: 0,
-        unitCost: amount(row.querySelector('[name="poCost"]').value, 'Purchase unit cost', 0.01) }));
+      const items = [...$(form).find('[data-purchase-line]').toArray()].map(row => ({ productId: $(row).find('[name="poProduct"]').get(0).value,
+        quantity: quantity($(row).find('[name="poQuantity"]').get(0).value, 'Order quantity'), received: 0,
+        unitCost: amount($(row).find('[name="poCost"]').get(0).value, 'Purchase unit cost', 0.01) }));
       requireValue(items.length > 0 && items.length <= 25, 'Add between 1 and 25 product lines.');
       requireValue(new Set(items.map(item => item.productId)).size === items.length, 'Combine duplicate products into a single order line.');
       requireValue(sum(items, item => item.quantity * item.unitCost) <= 1000000000, 'Keep the local order value at or below BDT 1,000,000,000.');
@@ -485,8 +486,8 @@
     }, { title: 'Cancel purchase order', label: 'Confirm cancellation', danger: true });
   }
   function updateReceiptTotal() {
-    const inputs = [...document.querySelectorAll('[data-receipt-quantity]')];
-    text('receipt-total', SS.money(sum(inputs, input => Math.max(0, Number(input.value) || 0) * Number(input.dataset.cost))));
+    const inputs = [...$(document).find('[data-receipt-quantity]').toArray()];
+    text('receipt-total', SS.money(sum(inputs, input => Math.max(0, Number(input.value) || 0) * Number($(input).attr('data-cost')))));
   }
   function receivePurchase(id) {
     const order = SS.state.purchaseOrders.find(row => row.id === id);
@@ -600,23 +601,23 @@
     requireValue(container.children.length < 25, 'A local sale can contain up to 25 product lines.');
     const index = ++ui.lineSerial;
     const available = SS.state.products.filter(product => active(product) && product.stock > 0 && !expired(product));
-    const row = document.createElement('div');
+    const row = $('<div>').get(0);
     row.className = 'card';
-    row.dataset.saleLine = String(index);
-    row.innerHTML = `<div class="card-body stack"><div class="form-grid">
+    $(row).attr('data-sale-line', String(index));
+    $(row).html( `<div class="card-body stack"><div class="form-grid">
       <div class="field full"><label for="sale-product-${index}">Product</label><select id="sale-product-${index}" name="saleProduct" data-sale-product required>${option('', 'Choose an available product', '')}${available.map(product => option(product.id, `${product.name} / ${product.sku} / ${SS.number(product.stock)} left`, '')).join('')}</select></div>
       <div class="field"><label for="sale-quantity-${index}">Quantity</label><input id="sale-quantity-${index}" name="saleQuantity" type="number" min="1" max="10000000" step="1" value="1" required></div>
       <div class="field"><label for="sale-price-${index}">Unit selling price (BDT)</label><input id="sale-price-${index}" name="salePrice" type="number" value="0" readonly aria-describedby="sale-availability-${index}"><small class="text-muted" id="sale-availability-${index}" data-sale-availability>Choose a product to see availability.</small></div>
-      </div><div class="summary-row"><span class="text-muted" data-sale-line-total>Line total: BDT 0</span><button type="button" class="button button-ghost button-sm" data-action="sale-line-remove" aria-label="Remove sale line ${index}">${SS.icon('trash')}Remove line</button></div></div>`;
+      </div><div class="summary-row"><span class="text-muted" data-sale-line-total>Line total: BDT 0</span><button type="button" class="button button-ghost button-sm" data-action="sale-line-remove" aria-label="Remove sale line ${index}">${SS.icon('trash')}Remove line</button></div></div>`);
     container.append(row);
     updateSaleTotal();
   }
   function saleDraft(strict = false) {
-    const items = [...document.querySelectorAll('[data-sale-line]')].map(row => {
-      const productId = row.querySelector('[name="saleProduct"]').value;
-      const quote = ui.saleQuotes.get(row.dataset.saleLine);
+    const items = [...$(document).find('[data-sale-line]').toArray()].map(row => {
+      const productId = $(row).find('[name="saleProduct"]').get(0).value;
+      const quote = ui.saleQuotes.get($(row).attr('data-sale-line'));
       if (strict) requireValue(quote && quote.productId === productId, 'Select a product on every sale line.');
-      const count = strict ? quantity(row.querySelector('[name="saleQuantity"]').value, 'Sale quantity') : Math.max(0, Number(row.querySelector('[name="saleQuantity"]').value) || 0);
+      const count = strict ? quantity($(row).find('[name="saleQuantity"]').get(0).value, 'Sale quantity') : Math.max(0, Number($(row).find('[name="saleQuantity"]').get(0).value) || 0);
       return { productId, quantity: count, unitPrice: quote?.price || 0 };
     });
     const subtotal = SS.round(sum(items, item => item.quantity * item.unitPrice));
@@ -632,7 +633,7 @@
     const walkIn = customer?.id === 'C001';
     const mode = byId('sale-payment-mode');
     if (walkIn) mode.value = 'full';
-    mode.querySelector('option[value="partial"]').disabled = walkIn;
+    $($(mode).find('option[value="partial"]').get(0)).prop('disabled', walkIn);
     const draft = saleDraft();
     const paidInput = byId('sale-paid');
     paidInput.readOnly = mode.value === 'full';
@@ -643,10 +644,10 @@
     text('sale-grand-total', SS.money(draft.total));
     text('sale-balance', SS.money(Math.max(0, draft.due)));
     text('sale-credit-note', customer ? walkIn ? 'Walk-in sales must be fully paid. Payment is recorded locally, not processed.' : `Current balance: ${SS.money(customer.due)}. Credit limit: ${SS.money(customer.creditLimit)}. Available credit: ${SS.money(Math.max(0, customer.creditLimit - customer.due))}.` : 'Select a customer.');
-    const lines = [...document.querySelectorAll('[data-sale-line]')];
+    const lines = [...$(document).find('[data-sale-line]').toArray()];
     lines.forEach((row, index) => {
-      row.querySelector('[data-sale-line-total]').textContent = `Line total: ${SS.money(draft.items[index].quantity * draft.items[index].unitPrice)}`;
-      row.querySelector('[data-action="sale-line-remove"]').disabled = lines.length <= 1;
+      $($(row).find('[data-sale-line-total]').get(0)).text(`Line total: ${SS.money(draft.items[index].quantity * draft.items[index].unitPrice)}`);
+      $($(row).find('[data-action="sale-line-remove"]').get(0)).prop('disabled', lines.length <= 1);
     });
   }
   function newSale() {
@@ -742,11 +743,11 @@
   function updateReturnTotal() {
     const preview = byId('return-totals');
     if (!preview) return;
-    const invoice = SS.state.invoices.find(row => row.id === preview.dataset.invoice);
+    const invoice = SS.state.invoices.find(row => row.id === $(preview).attr('data-invoice'));
     if (!invoice) return;
     const counts = invoice.items.map((item, index) => Math.max(0, Math.min(item.quantity - returnedQuantity(invoice, index), Math.floor(Number(value(`return-${index}`)) || 0))));
     const result = returnPreview(invoice, counts);
-    preview.innerHTML = `${summary('Return credit (after original discount)', SS.money(result.credit))}${summary('Invoice balance reduced first', SS.money(result.dueReduction))}${summary('Refund to record locally', SS.money(result.refund))}`;
+    $(preview).html(`${summary('Return credit (after original discount)', SS.money(result.credit))}${summary('Invoice balance reduced first', SS.money(result.dueReduction))}${summary('Refund to record locally', SS.money(result.refund))}`);
   }
   function returnSale(id) {
     const invoice = SS.state.invoices.find(row => row.id === id);
@@ -803,16 +804,16 @@
 
   function restoreActionFocus(origin) {
     if (!origin) return;
-    const controls = [...document.querySelectorAll('button[data-action]')].filter(node => !node.disabled && !node.closest('dialog'));
-    let target = origin.node.isConnected && !origin.node.disabled ? origin.node : controls.find(node => node.dataset.action === origin.action && node.dataset.id === origin.id);
+    const controls = [...$(document).find('button[data-action]').toArray()].filter(node => !node.disabled && !node.closest('dialog'));
+    let target = origin.node.isConnected && !origin.node.disabled ? origin.node : controls.find(node => $(node).attr('data-action') === origin.action && $(node).attr('data-id') === origin.id);
     const page = /^(products|inventory|ledger|adjustments|purchases|sales)-(prev|next)$/.exec(origin.action);
-    if (!target && page) target = controls.find(node => node.dataset.action === `${page[1]}-${page[2] === 'next' ? 'prev' : 'next'}`);
+    if (!target && page) target = controls.find(node => $(node).attr('data-action') === `${page[1]}-${page[2] === 'next' ? 'prev' : 'next'}`);
     if (!target) target = byId(SS.page === 'stock' ? ui.stockTab === 'inventory' ? 'stock-search' : `${ui.stockTab}-search` : `${SS.page}-search`);
     target?.focus({ preventScroll: true });
   }
   function render() {
     const focused = document.activeElement;
-    const origin = focused?.matches('button[data-action]') ? { node: focused, action: focused.dataset.action, id: focused.dataset.id } : null;
+    const origin = focused?.matches('button[data-action]') ? { node: focused, action: $(focused).attr('data-action'), id: $(focused).attr('data-id') } : null;
     if (SS.page === 'products') renderProducts();
     else if (SS.page === 'stock') renderStock();
     else if (SS.page === 'purchases') renderPurchases();
@@ -821,49 +822,49 @@
   }
   const actions = {
     'product-add': () => productForm(),
-    'product-detail': node => productDetail(node.dataset.id),
-    'product-edit': node => productForm(node.dataset.id),
-    'product-archive': node => archiveProduct(node.dataset.id),
+    'product-detail': node => productDetail($(node).attr('data-id')),
+    'product-edit': node => productForm($(node).attr('data-id')),
+    'product-archive': node => archiveProduct($(node).attr('data-id')),
     'product-export': exportProducts,
-    'stock-tab': node => setStockTab(node.dataset.tab),
+    'stock-tab': node => setStockTab($(node).attr('data-tab')),
     'stock-export': exportStock,
     'adjustment-add': newAdjustment,
-    'adjustment-detail': node => adjustmentDetail(node.dataset.id),
-    'adjustment-approve': node => reviewAdjustment(node.dataset.id, true),
-    'adjustment-reject': node => reviewAdjustment(node.dataset.id, false),
+    'adjustment-detail': node => adjustmentDetail($(node).attr('data-id')),
+    'adjustment-approve': node => reviewAdjustment($(node).attr('data-id'), true),
+    'adjustment-reject': node => reviewAdjustment($(node).attr('data-id'), false),
     'purchase-add': newPurchase,
-    'purchase-detail': node => purchaseDetail(node.dataset.id),
-    'purchase-approve': node => approvePurchase(node.dataset.id),
-    'purchase-cancel': node => cancelPurchase(node.dataset.id),
-    'purchase-receive': node => receivePurchase(node.dataset.id),
+    'purchase-detail': node => purchaseDetail($(node).attr('data-id')),
+    'purchase-approve': node => approvePurchase($(node).attr('data-id')),
+    'purchase-cancel': node => cancelPurchase($(node).attr('data-id')),
+    'purchase-receive': node => receivePurchase($(node).attr('data-id')),
     'purchase-export': () => exportPurchases(),
-    'purchase-export-one': node => exportPurchases(node.dataset.id),
+    'purchase-export-one': node => exportPurchases($(node).attr('data-id')),
     'purchase-print': node => {
-      const order = SS.state.purchaseOrders.find(row => row.id === node.dataset.id);
+      const order = SS.state.purchaseOrders.find(row => row.id === $(node).attr('data-id'));
       requireValue(order, 'This order no longer exists.');
       printDocument(`Purchase order ${order.number}`, purchaseMarkup(order));
     },
     'purchase-line-add': appendPurchaseLine,
     'purchase-line-remove': node => {
-      requireValue(document.querySelectorAll('[data-purchase-line]').length > 1, 'Keep at least one product line.');
+      requireValue($(document).find('[data-purchase-line]').toArray().length > 1, 'Keep at least one product line.');
       node.closest('[data-purchase-line]').remove();
       updatePurchaseTotal();
     },
     'sale-add': newSale,
-    'sale-detail': node => saleDetail(node.dataset.id),
-    'sale-return': node => returnSale(node.dataset.id),
+    'sale-detail': node => saleDetail($(node).attr('data-id')),
+    'sale-return': node => returnSale($(node).attr('data-id')),
     'sale-export': () => exportSales(),
-    'sale-export-one': node => exportSales(node.dataset.id),
+    'sale-export-one': node => exportSales($(node).attr('data-id')),
     'sale-print': node => {
-      const invoice = SS.state.invoices.find(row => row.id === node.dataset.id);
+      const invoice = SS.state.invoices.find(row => row.id === $(node).attr('data-id'));
       requireValue(invoice, 'This invoice no longer exists.');
       printDocument(`Invoice ${invoice.number}`, invoiceMarkup(invoice, true));
     },
     'sale-line-add': appendSaleLine,
     'sale-line-remove': node => {
-      requireValue(document.querySelectorAll('[data-sale-line]').length > 1, 'Keep at least one product line.');
+      requireValue($(document).find('[data-sale-line]').toArray().length > 1, 'Keep at least one product line.');
       const row = node.closest('[data-sale-line]');
-      ui.saleQuotes.delete(row.dataset.saleLine);
+      ui.saleQuotes.delete($(row).attr('data-sale-line'));
       row.remove();
       updateSaleTotal();
     }
@@ -878,11 +879,11 @@
   SS.ready(() => {
     if (SS.page === 'products' && byId('products-search')) byId('products-search').value = new URLSearchParams(location.search).get('q') || '';
     const dialog = byId('app-modal');
-    dialog?.addEventListener('close', () => { restoreActionFocus(ui.modalOrigin); ui.modalOrigin = null; });
-    document.addEventListener('click', event => {
-      const node = event.target.closest('button[data-action]');
+    $(dialog).on('close', () => { restoreActionFocus(ui.modalOrigin); ui.modalOrigin = null; });
+    $(document).on('click', event => {
+      const node = $(event.target).closest('button[data-action]').get(0);
       if (!node || node.disabled) return;
-      const action = node.dataset.action;
+      const action = $(node).attr('data-action');
       const pageAction = /^(products|inventory|ledger|adjustments|purchases|sales)-(prev|next)$/.exec(action);
       if (!actions[action] && !pageAction) return;
       event.preventDefault();
@@ -892,10 +893,10 @@
           ui.pages[pageAction[1]] = (ui.pages[pageAction[1]] || 1) + (pageAction[2] === 'next' ? 1 : -1);
           render();
         } else actions[action](node);
-        if (!wasOpen && dialog?.open) ui.modalOrigin = { node, action, id: node.dataset.id };
+        if (!wasOpen && dialog?.open) ui.modalOrigin = { node, action, id: $(node).attr('data-id') };
       } catch (error) { SS.toast(error.message || 'This action could not be completed.', 'warning'); }
     });
-    document.addEventListener('input', event => {
+    $(document).on('input', event => {
       const node = event.target;
       if (filters[node.id] && node.tagName === 'INPUT') { ui.pages[filters[node.id]] = 1; render(); }
       if (node.id === 'adjustment-quantity') updateAdjustmentPreview();
@@ -904,34 +905,34 @@
       if (node.closest('[data-sale-line]') || ['sale-discount', 'sale-paid'].includes(node.id)) updateSaleTotal();
       if (node.hasAttribute('data-return-quantity')) updateReturnTotal();
     });
-    document.addEventListener('change', event => {
+    $(document).on('change', event => {
       const node = event.target;
       if (filters[node.id]) { ui.pages[filters[node.id]] = 1; render(); }
       if (node.id === 'adjustment-product') adjustmentSnapshot();
       if (node.id === 'adjustment-type') updateAdjustmentPreview();
-      if (node.id === 'purchase-supplier') { byId('purchase-lines').replaceChildren(); appendPurchaseLine(); }
+      if (node.id === 'purchase-supplier') { $(byId('purchase-lines')).empty(); appendPurchaseLine(); }
       if (node.hasAttribute('data-purchase-product')) {
         const product = SS.product(node.value);
-        node.closest('[data-purchase-line]').querySelector('[name="poCost"]').value = product ? product.purchaseCost : '';
+        $(node).closest('[data-purchase-line]').find('[name="poCost"]').val(product ? product.purchaseCost : '');
         updatePurchaseTotal();
       }
       if (node.hasAttribute('data-sale-product')) {
         const product = SS.product(node.value);
         const row = node.closest('[data-sale-line]');
-        if (product) ui.saleQuotes.set(row.dataset.saleLine, { productId: product.id, price: product.price });
-        else ui.saleQuotes.delete(row.dataset.saleLine);
-        row.querySelector('[name="salePrice"]').value = product ? product.price : 0;
-        row.querySelector('[name="saleQuantity"]').max = product ? product.stock : 10000000;
-        row.querySelector('[data-sale-availability]').textContent = product ? `${SS.number(product.stock)} ${product.unit} available when selected. Rechecked on confirmation.` : 'Choose a product to see availability.';
+        if (product) ui.saleQuotes.set($(row).attr('data-sale-line'), { productId: product.id, price: product.price });
+        else ui.saleQuotes.delete($(row).attr('data-sale-line'));
+        $(row).find('[name="salePrice"]').get(0).value = product ? product.price : 0;
+        $(row).find('[name="saleQuantity"]').get(0).max = product ? product.stock : 10000000;
+        $($(row).find('[data-sale-availability]').get(0)).text(product ? `${SS.number(product.stock)} ${product.unit} available when selected. Rechecked on confirmation.` : 'Choose a product to see availability.');
         updateSaleTotal();
       }
       if (['sale-customer', 'sale-payment-mode'].includes(node.id)) updateSaleTotal();
     });
-    document.addEventListener('keydown', event => {
-      const tab = event.target.closest('[data-action="stock-tab"]');
+    $(document).on('keydown', event => {
+      const tab = $(event.target).closest('[data-action="stock-tab"]').get(0);
       if (!tab || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
       const tabs = ['inventory', 'ledger', 'adjustments'];
-      const current = tabs.indexOf(tab.dataset.tab);
+      const current = tabs.indexOf($(tab).attr('data-tab'));
       const index = event.key === 'Home' ? 0 : event.key === 'End' ? 2 : (current + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
       event.preventDefault();
       setStockTab(tabs[index], true);
