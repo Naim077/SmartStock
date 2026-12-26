@@ -1,6 +1,22 @@
 @AIMS.Services_HostAddress = http://localhost:5049
+@UserId = 00000000-0000-0000-0000-000000000001
 
-GET {{AIMS.Services_HostAddress}}/weatherforecast/
+### Check AI Assistant readiness
+GET {{AIMS.Services_HostAddress}}/api/ai/status?userId={{UserId}}&isOwner=true
 Accept: application/json
+
+### List user chat sessions
+GET {{AIMS.Services_HostAddress}}/api/ai/sessions?userId={{UserId}}
+Accept: application/json
+
+### Ask AI Assistant
+POST {{AIMS.Services_HostAddress}}/api/ai/ask
+Content-Type: application/json
+
+{
+  "userId": "{{UserId}}",
+  "isOwner": true,
+  "question": "Give me a quick summary of our current inventory health."
+}
 
 ###

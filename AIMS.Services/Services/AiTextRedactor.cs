@@ -1,6 +1,6 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 
-namespace AIMS.Web.Ui.Services;
+namespace AIMS.Services.Services;
 
 public static partial class AiTextRedactor
 {

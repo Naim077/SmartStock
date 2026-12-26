@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using AIMS.Web.Ui.Validation;
 
 namespace AIMS.Web.Ui.Models;
 
@@ -9,7 +10,7 @@ public class UserFormViewModel
     [Required, StringLength(200)]
     public string DisplayName { get; set; } = string.Empty;
 
-    [Required, EmailAddress, StringLength(256)]
+    [Required, StrictEmail, StringLength(256)]
     public string Email { get; set; } = string.Empty;
 
     [StringLength(100)]

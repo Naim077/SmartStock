@@ -1,16 +1,16 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AIMS.Entities;
 using AIMS.Facade.Interface;
-using AIMS.Web.Ui.Options;
+using AIMS.Services.Options;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-namespace AIMS.Web.Ui.Services;
+namespace AIMS.Services.Services;
 
 public sealed class AiAssistantService : IAiAssistantService
 {
@@ -86,15 +86,15 @@ public sealed class AiAssistantService : IAiAssistantService
         string? statusMessage = null;
         if (!enabledInSettings)
         {
-            statusMessage = "LLM integration is disabled in Business Settings. An Owner can enable it under Settings → AI and notifications.";
+            statusMessage = "LLM integration is disabled in Business Settings. An Owner can enable it under Settings â†’ AI and notifications.";
         }
         else if (config.ApiKeySource == "decrypt_error")
         {
-            statusMessage = "The saved API key could not be decrypted on this server. Please re-enter it in Settings → AI and notifications.";
+            statusMessage = "The saved API key could not be decrypted on this server. Please re-enter it in Settings â†’ AI and notifications.";
         }
         else if (!hasApiKey)
         {
-            statusMessage = "API key not configured yet. An Owner can enter and save it in Settings → AI and notifications.";
+            statusMessage = "API key not configured yet. An Owner can enter and save it in Settings â†’ AI and notifications.";
         }
         else if (!hasBaseUrl)
         {
@@ -188,7 +188,7 @@ public sealed class AiAssistantService : IAiAssistantService
             chatLog.SafeFailureCode = config.ApiKeySource == "decrypt_error" ? "API_KEY_DECRYPT_FAILED" : "API_KEY_MISSING";
             var msg = config.ApiKeySource == "decrypt_error"
                 ? "The saved API key could not be decrypted. Please ask an Owner to re-enter it in Settings."
-                : "No AI API key is configured. An Owner can add it in Settings → AI and notifications.";
+                : "No AI API key is configured. An Owner can add it in Settings â†’ AI and notifications.";
             return BuildFailure(chatLog, msg, []);
         }
 

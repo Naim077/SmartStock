@@ -1,0 +1,558 @@
+using System.Globalization;
+using System.Security.Claims;
+using AIMS.DataAccess;
+using AIMS.Entities;
+using AIMS.Facade.Interface;
+using AIMS.Web.Ui.Models;
+using AIMS.Web.Ui.Options;
+using AIMS.Web.Ui.Services;
+using AIMS.Web.Ui.Validation;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+
+namespace AIMS.Web.Ui.Controllers;
+
+[Authorize(Roles = "Owner,Manager,Sales Staff")]
+public class PaymentController : Controller
+{
+    private readonly ApplicationDbContext _db;
+    private readonly IPaymentFacade _paymentFacade;
+    private readonly ICustomerFacade _customerFacade;
+    private readonly ISupplierFacade _supplierFacade;
+    private readonly IBusinessSettingsFacade _settingsFacade;
+    private readonly ISslCommerzService _sslCommerz;
+    private readonly SslCommerzOptions _sslOptions;
+    private readonly ILogger<PaymentController> _logger;
+
+    public PaymentController(
+        ApplicationDbContext db,
+        IPaymentFacade paymentFacade,
+        ICustomerFacade customerFacade,
+        ISupplierFacade supplierFacade,
+        IBusinessSettingsFacade settingsFacade,
+        ISslCommerzService sslCommerz,
+        IOptions<SslCommerzOptions> sslOptions,
+        ILogger<PaymentController> logger)
+    {
+        _db = db;
+        _paymentFacade = paymentFacade;
+        _customerFacade = customerFacade;
+        _supplierFacade = supplierFacade;
+        _settingsFacade = settingsFacade;
+        _sslCommerz = sslCommerz;
+        _sslOptions = sslOptions.Value;
+        _logger = logger;
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Index(string? search, string? status)
+    {
+        var payments = await _db.Payments.AsNoTracking()
+            .OrderByDescending(x => x.DocumentId)
+            .ToListAsync();
+        var docIds = payments.Select(x => x.DocumentId).ToArray();
+        var docs = await _db.Documents.AsNoTracking()
+            .Where(x => docIds.Contains(x.DocumentId))
+            .ToDictionaryAsync(x => x.DocumentId);
+
+        var latestEvents = (await _db.PaymentSettlementEvents.AsNoTracking()
+            .Where(x => docIds.Contains(x.PaymentId))
+            .ToListAsync())
+            .GroupBy(x => x.PaymentId)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(e => e.EventNo).First().SettlementStatus);
+
+        var customers = (await _customerFacade.GetCustomersAsync())
+            .ToDictionary(x => x.CustomerId, x => x.Name);
+        var suppliers = (await _supplierFacade.GetSuppliersAsync())
+            .ToDictionary(x => x.SupplierId, x => x.Name);
+
+        var rows = new List<PaymentRowViewModel>();
+        foreach (var payment in payments)
+        {
+            if (!docs.TryGetValue(payment.DocumentId, out var doc))
+                continue;
+
+            var counterparty = payment.CustomerId.HasValue
+                ? customers.GetValueOrDefault(payment.CustomerId.Value, $"Customer #{payment.CustomerId}")
+                : payment.SupplierId.HasValue
+                    ? suppliers.GetValueOrDefault(payment.SupplierId.Value, $"Supplier #{payment.SupplierId}")
+                    : "General";
+
+            var latestStatus = latestEvents.GetValueOrDefault(payment.DocumentId, doc.Status);
+            rows.Add(new PaymentRowViewModel
+            {
+                Payment = payment,
+                Document = doc,
+                CounterpartyName = counterparty,
+                LatestStatus = latestStatus
+            });
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim();
+            rows = rows.Where(r =>
+                r.CounterpartyName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                (r.Payment.ExternalReference ?? string.Empty).Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                (r.Document.DocumentNo ?? string.Empty).Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                r.Payment.Method.Contains(term, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+
+        if (!string.IsNullOrWhiteSpace(status) && !status.Equals("All", StringComparison.OrdinalIgnoreCase))
+        {
+            rows = rows.Where(r => r.LatestStatus.Equals(status, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+
+        var settings = (await _settingsFacade.GetBusinessSettingsesAsync()).FirstOrDefault();
+        var currency = string.IsNullOrWhiteSpace(settings?.CurrencyCode) ? "BDT" : settings.CurrencyCode;
+
+        var allPaid = rows.Where(r =>
+            r.LatestStatus.Equals("Paid", StringComparison.OrdinalIgnoreCase) ||
+            r.LatestStatus.Equals("Validated", StringComparison.OrdinalIgnoreCase)).ToList();
+
+        return View(new PaymentIndexViewModel
+        {
+            Rows = rows,
+            Search = search ?? string.Empty,
+            SelectedStatus = status ?? "All",
+            TotalPayments = rows.Count,
+            PaidPayments = allPaid.Count,
+            PendingPayments = rows.Count(r =>
+                r.LatestStatus.Equals("Initiated", StringComparison.OrdinalIgnoreCase) ||
+                r.LatestStatus.Equals("Pending", StringComparison.OrdinalIgnoreCase)),
+            PaidAmountTotal = allPaid.Sum(r => r.Payment.Amount),
+            CurrencyCode = currency,
+            GatewayConfigured = _sslCommerz.IsConfigured,
+            IsSandbox = _sslOptions.IsSandbox
+        });
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Create(long? saleId, long? purchaseOrderId)
+    {
+        var model = new InitiatePaymentViewModel
+        {
+            GatewayConfigured = _sslCommerz.IsConfigured,
+            IsSandbox = _sslOptions.IsSandbox
+        };
+
+        if (saleId.HasValue)
+        {
+            var sale = await _db.Sales.AsNoTracking().SingleOrDefaultAsync(x => x.DocumentId == saleId.Value);
+            if (sale != null)
+            {
+                var customer = await _customerFacade.GetCustomerByIdAsync(sale.CustomerId);
+                model.PaymentKind = "CustomerReceipt";
+                model.SaleId = sale.DocumentId;
+                model.CustomerId = sale.CustomerId;
+                model.Amount = sale.TotalAmount;
+                model.ProductName = $"SmartStock Sale #{sale.DocumentId}";
+                model.PayerName = customer?.Name ?? sale.CustomerNameSnapshot;
+                model.PayerEmail = customer?.Email ?? string.Empty;
+                model.PayerPhone = customer?.Phone ?? string.Empty;
+                model.PayerAddress = customer?.Address;
+            }
+        }
+        else if (purchaseOrderId.HasValue)
+        {
+            var po = await _db.PurchaseOrders.AsNoTracking().SingleOrDefaultAsync(x => x.DocumentId == purchaseOrderId.Value);
+            if (po != null)
+            {
+                var supplier = await _supplierFacade.GetSupplierByIdAsync(po.SupplierId);
+                var poTotal = await _db.PurchaseOrderLines.AsNoTracking()
+                    .Where(x => x.DocumentId == po.DocumentId)
+                    .SumAsync(x => x.OrderedQuantity * x.UnitCost);
+
+                model.PaymentKind = "SupplierPayment";
+                model.PurchaseOrderId = po.DocumentId;
+                model.SupplierId = po.SupplierId;
+                model.Amount = decimal.Round(poTotal, 2, MidpointRounding.AwayFromZero);
+                model.ProductName = $"SmartStock PO #{po.DocumentId}";
+                model.PayerName = supplier?.Name ?? po.SupplierNameSnapshot;
+                model.PayerEmail = supplier?.Email ?? string.Empty;
+                model.PayerPhone = supplier?.Phone ?? string.Empty;
+                model.PayerAddress = supplier?.Address;
+            }
+        }
+
+        await LoadFormOptionsAsync();
+        return View(model);
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Create(InitiatePaymentViewModel model)
+    {
+        model.GatewayConfigured = _sslCommerz.IsConfigured;
+        model.IsSandbox = _sslOptions.IsSandbox;
+
+        if (!ValidationRules.IsValidEmail(model.PayerEmail))
+            ModelState.AddModelError(nameof(model.PayerEmail), ValidationRules.EmailErrorMessage);
+
+        if (!ValidationRules.IsValidPhone(model.PayerPhone))
+            ModelState.AddModelError(nameof(model.PayerPhone), ValidationRules.PhoneErrorMessage);
+
+        if (model.Amount < 10m || model.Amount > ValidationRules.MaxDecimalValue)
+            ModelState.AddModelError(nameof(model.Amount), "Amount must be between 10.00 and 999,999,999.00 BDT.");
+
+        if (model.PaymentKind == "CustomerReceipt" && model.CustomerId.HasValue)
+        {
+            var customer = await _customerFacade.GetCustomerByIdAsync(model.CustomerId.Value);
+            if (customer == null || !customer.IsActive)
+                ModelState.AddModelError(nameof(model.CustomerId), "Select an active customer.");
+        }
+        else if (model.PaymentKind == "SupplierPayment" && model.SupplierId.HasValue)
+        {
+            var supplier = await _supplierFacade.GetSupplierByIdAsync(model.SupplierId.Value);
+            if (supplier == null || !supplier.IsActive)
+                ModelState.AddModelError(nameof(model.SupplierId), "Select an active supplier.");
+        }
+
+        if (!_sslCommerz.IsConfigured)
+        {
+            ModelState.AddModelError(
+                string.Empty,
+                "SSLCommerz is not configured yet. Set SslCommerz:StoreId and SslCommerz:StorePassword in appsettings.json (or user secrets).");
+        }
+
+        if (!ModelState.IsValid)
+        {
+            await LoadFormOptionsAsync();
+            return View(model);
+        }
+
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+            return Forbid();
+
+        var settings = (await _settingsFacade.GetBusinessSettingsesAsync()).FirstOrDefault();
+        var currency = string.IsNullOrWhiteSpace(settings?.CurrencyCode) ? "BDT" : settings.CurrencyCode.ToUpperInvariant();
+        var tranId = $"SS-{DateTime.UtcNow:yyyyMMddHHmmss}-{Random.Shared.Next(1000, 9999)}";
+
+        var callbackBase = $"{Request.Scheme}://{Request.Host}";
+        var initResult = await _sslCommerz.InitiatePaymentAsync(new SslCommerzInitRequest
+        {
+            TransactionId = tranId,
+            TotalAmount = decimal.Round(model.Amount, 2, MidpointRounding.AwayFromZero),
+            Currency = currency,
+            SuccessUrl = $"{callbackBase}{Url.Action(nameof(Success))}",
+            FailUrl = $"{callbackBase}{Url.Action(nameof(Fail))}",
+            CancelUrl = $"{callbackBase}{Url.Action(nameof(Cancel))}",
+            IpnUrl = $"{callbackBase}{Url.Action(nameof(Ipn))}",
+            CustomerName = model.PayerName.Trim(),
+            CustomerEmail = model.PayerEmail.Trim(),
+            CustomerPhone = model.PayerPhone.Trim(),
+            CustomerAddress = string.IsNullOrWhiteSpace(model.PayerAddress) ? "N/A" : model.PayerAddress.Trim(),
+            ProductName = string.IsNullOrWhiteSpace(model.ProductName) ? "SmartStock Payment" : model.ProductName.Trim(),
+            ValueA = model.SaleId?.ToString(CultureInfo.InvariantCulture)
+        });
+
+        if (!initResult.Succeeded || string.IsNullOrWhiteSpace(initResult.GatewayPageUrl))
+        {
+            ModelState.AddModelError(string.Empty, initResult.FailedReason ?? "Failed to initiate SSLCommerz payment session.");
+            await LoadFormOptionsAsync();
+            return View(model);
+        }
+
+        var doc = new Document
+        {
+            DocumentKind = "Payment",
+            DocumentNo = tranId,
+            Status = "Pending",
+            CurrentVersionNo = 1,
+            CurrencyCode = currency,
+            CreatedByUserId = userId,
+            CreatedUtc = DateTime.UtcNow
+        };
+        _db.Documents.Add(doc);
+        await _db.SaveChangesAsync();
+
+        var payment = new Payment
+        {
+            DocumentId = doc.DocumentId,
+            PaymentKind = model.PaymentKind,
+            CustomerId = model.PaymentKind == "CustomerReceipt" ? model.CustomerId : null,
+            SupplierId = model.PaymentKind == "SupplierPayment" ? model.SupplierId : null,
+            PurchaseOrderId = model.PaymentKind == "SupplierPayment" ? model.PurchaseOrderId : null,
+            Amount = decimal.Round(model.Amount, 2, MidpointRounding.AwayFromZero),
+            Method = "SSLCommerz",
+            ExternalReference = tranId,
+            ExternalEffectiveDate = DateTime.UtcNow.Date
+        };
+        _db.Payments.Add(payment);
+
+        _db.PaymentSettlementEvents.Add(new PaymentSettlementEvent
+        {
+            PaymentId = doc.DocumentId,
+            EventNo = 1,
+            SettlementStatus = "Initiated",
+            ExternalReference = tranId,
+            EvidenceReference = initResult.SessionKey,
+            RecordedByUserId = userId,
+            RecordedUtc = DateTime.UtcNow
+        });
+
+        await _db.SaveChangesAsync();
+        return Redirect(initResult.GatewayPageUrl);
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Details(long id)
+    {
+        var payment = await _paymentFacade.GetPaymentByIdAsync(id);
+        var doc = await _db.Documents.AsNoTracking().SingleOrDefaultAsync(x => x.DocumentId == id);
+        if (payment == null || doc == null)
+            return NotFound();
+
+        var events = await _db.PaymentSettlementEvents.AsNoTracking()
+            .Where(x => x.PaymentId == id)
+            .OrderBy(x => x.EventNo)
+            .ToListAsync();
+
+        string counterparty = "General";
+        if (payment.CustomerId.HasValue)
+            counterparty = (await _customerFacade.GetCustomerByIdAsync(payment.CustomerId.Value))?.Name ?? $"Customer #{payment.CustomerId}";
+        else if (payment.SupplierId.HasValue)
+            counterparty = (await _supplierFacade.GetSupplierByIdAsync(payment.SupplierId.Value))?.Name ?? $"Supplier #{payment.SupplierId}";
+
+        return View(new PaymentDetailsViewModel
+        {
+            Payment = payment,
+            Document = doc,
+            CounterpartyName = counterparty,
+            Events = events
+        });
+    }
+
+    [AllowAnonymous]
+    [IgnoreAntiforgeryToken]
+    [HttpPost]
+    public async Task<IActionResult> Success()
+    {
+        var tranId = Request.Form["tran_id"].ToString();
+        var valId = Request.Form["val_id"].ToString();
+
+        if (string.IsNullOrWhiteSpace(tranId))
+        {
+            return View("Result", new PaymentResultViewModel
+            {
+                Succeeded = false,
+                Status = "Invalid",
+                Title = "Invalid Payment Callback",
+                Message = "Missing transaction ID from SSLCommerz."
+            });
+        }
+
+        var payment = await _db.Payments.SingleOrDefaultAsync(x => x.ExternalReference == tranId);
+        var doc = payment == null ? null : await _db.Documents.SingleOrDefaultAsync(x => x.DocumentId == payment.DocumentId);
+        if (payment == null || doc == null)
+        {
+            return View("Result", new PaymentResultViewModel
+            {
+                Succeeded = false,
+                Status = "NotFound",
+                Title = "Payment Not Found",
+                Message = $"No payment record matched transaction {tranId}.",
+                TransactionId = tranId
+            });
+        }
+
+        var validation = await _sslCommerz.ValidatePaymentAsync(valId);
+        var amountMatches = Math.Abs(validation.Amount - payment.Amount) <= 0.01m;
+        var tranMatches = string.Equals(validation.TransactionId, tranId, StringComparison.OrdinalIgnoreCase);
+
+        if (validation.IsValid && amountMatches && tranMatches)
+        {
+            await AppendSettlementEventAsync(doc, payment, "Paid", validation.ValId, validation.BankTransactionId ?? validation.CardType);
+            doc.Status = "Paid";
+            payment.ExternalEffectiveDate = DateTime.UtcNow.Date;
+            await _db.SaveChangesAsync();
+
+            return View("Result", new PaymentResultViewModel
+            {
+                Succeeded = true,
+                Status = "Paid",
+                Title = "Payment Successful",
+                Message = "Your SSLCommerz payment has been verified and recorded.",
+                TransactionId = tranId,
+                Amount = payment.Amount,
+                Currency = doc.CurrencyCode,
+                PaymentDocumentId = doc.DocumentId
+            });
+        }
+
+        var failureReason = validation.ErrorMessage ??
+            (!amountMatches ? "Paid amount does not match expected amount." : "Transaction validation failed.");
+        await AppendSettlementEventAsync(doc, payment, "ValidationFailed", valId, failureReason);
+        doc.Status = "Failed";
+        await _db.SaveChangesAsync();
+
+        _logger.LogWarning("SSLCommerz validation failed for {TranId}: {Reason}", tranId, failureReason);
+        return View("Result", new PaymentResultViewModel
+        {
+            Succeeded = false,
+            Status = "Failed",
+            Title = "Payment Verification Failed",
+            Message = failureReason,
+            TransactionId = tranId,
+            Amount = payment.Amount,
+            Currency = doc.CurrencyCode,
+            PaymentDocumentId = doc.DocumentId
+        });
+    }
+
+    [AllowAnonymous]
+    [IgnoreAntiforgeryToken]
+    [HttpPost]
+    public async Task<IActionResult> Fail()
+    {
+        var tranId = Request.Form["tran_id"].ToString();
+        var error = Request.Form["error"].ToString();
+
+        var payment = string.IsNullOrWhiteSpace(tranId)
+            ? null
+            : await _db.Payments.SingleOrDefaultAsync(x => x.ExternalReference == tranId);
+        var doc = payment == null ? null : await _db.Documents.SingleOrDefaultAsync(x => x.DocumentId == payment.DocumentId);
+
+        if (payment != null && doc != null)
+        {
+            await AppendSettlementEventAsync(doc, payment, "Failed", tranId, string.IsNullOrWhiteSpace(error) ? "Payment failed at gateway." : error);
+            doc.Status = "Failed";
+            await _db.SaveChangesAsync();
+        }
+
+        return View("Result", new PaymentResultViewModel
+        {
+            Succeeded = false,
+            Status = "Failed",
+            Title = "Payment Failed",
+            Message = string.IsNullOrWhiteSpace(error)
+                ? "The payment could not be completed. Please try again."
+                : error,
+            TransactionId = tranId,
+            Amount = payment?.Amount,
+            Currency = doc?.CurrencyCode ?? "BDT",
+            PaymentDocumentId = doc?.DocumentId
+        });
+    }
+
+    [AllowAnonymous]
+    [IgnoreAntiforgeryToken]
+    [HttpPost]
+    public async Task<IActionResult> Cancel()
+    {
+        var tranId = Request.Form["tran_id"].ToString();
+
+        var payment = string.IsNullOrWhiteSpace(tranId)
+            ? null
+            : await _db.Payments.SingleOrDefaultAsync(x => x.ExternalReference == tranId);
+        var doc = payment == null ? null : await _db.Documents.SingleOrDefaultAsync(x => x.DocumentId == payment.DocumentId);
+
+        if (payment != null && doc != null)
+        {
+            await AppendSettlementEventAsync(doc, payment, "Cancelled", tranId, "Payment cancelled by user.");
+            doc.Status = "Cancelled";
+            await _db.SaveChangesAsync();
+        }
+
+        return View("Result", new PaymentResultViewModel
+        {
+            Succeeded = false,
+            Status = "Cancelled",
+            Title = "Payment Cancelled",
+            Message = "You cancelled the SSLCommerz checkout. No amount was recorded as paid.",
+            TransactionId = tranId,
+            Amount = payment?.Amount,
+            Currency = doc?.CurrencyCode ?? "BDT",
+            PaymentDocumentId = doc?.DocumentId
+        });
+    }
+
+    [AllowAnonymous]
+    [IgnoreAntiforgeryToken]
+    [HttpPost]
+    public async Task<IActionResult> Ipn()
+    {
+        var tranId = Request.Form["tran_id"].ToString();
+        var valId = Request.Form["val_id"].ToString();
+        var status = Request.Form["status"].ToString();
+
+        if (string.IsNullOrWhiteSpace(tranId))
+            return BadRequest("Missing tran_id");
+
+        var payment = await _db.Payments.SingleOrDefaultAsync(x => x.ExternalReference == tranId);
+        var doc = payment == null ? null : await _db.Documents.SingleOrDefaultAsync(x => x.DocumentId == payment.DocumentId);
+        if (payment == null || doc == null)
+            return NotFound();
+
+        if (string.Equals(status, "VALID", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(status, "VALIDATED", StringComparison.OrdinalIgnoreCase))
+        {
+            var validation = await _sslCommerz.ValidatePaymentAsync(valId);
+            if (validation.IsValid &&
+                Math.Abs(validation.Amount - payment.Amount) <= 0.01m &&
+                string.Equals(validation.TransactionId, tranId, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!doc.Status.Equals("Paid", StringComparison.OrdinalIgnoreCase))
+                {
+                    await AppendSettlementEventAsync(doc, payment, "Paid", valId, validation.BankTransactionId ?? "IPN verified");
+                    doc.Status = "Paid";
+                    payment.ExternalEffectiveDate = DateTime.UtcNow.Date;
+                    await _db.SaveChangesAsync();
+                }
+            }
+        }
+        else if (string.Equals(status, "FAILED", StringComparison.OrdinalIgnoreCase))
+        {
+            await AppendSettlementEventAsync(doc, payment, "Failed", tranId, "IPN reported failure");
+            doc.Status = "Failed";
+            await _db.SaveChangesAsync();
+        }
+        else if (string.Equals(status, "CANCELLED", StringComparison.OrdinalIgnoreCase))
+        {
+            await AppendSettlementEventAsync(doc, payment, "Cancelled", tranId, "IPN reported cancellation");
+            doc.Status = "Cancelled";
+            await _db.SaveChangesAsync();
+        }
+
+        return Ok(new { received = true, tran_id = tranId });
+    }
+
+    private async Task AppendSettlementEventAsync(
+        Document doc,
+        Payment payment,
+        string status,
+        string? externalReference,
+        string? evidenceReference)
+    {
+        var lastEventNo = await _db.PaymentSettlementEvents
+            .Where(x => x.PaymentId == payment.DocumentId)
+            .Select(x => (int?)x.EventNo)
+            .MaxAsync() ?? 0;
+
+        _db.PaymentSettlementEvents.Add(new PaymentSettlementEvent
+        {
+            PaymentId = payment.DocumentId,
+            EventNo = lastEventNo + 1,
+            SettlementStatus = status,
+            ExternalReference = externalReference,
+            EvidenceReference = evidenceReference,
+            RecordedByUserId = doc.CreatedByUserId,
+            RecordedUtc = DateTime.UtcNow
+        });
+    }
+
+    private async Task LoadFormOptionsAsync()
+    {
+        ViewBag.Customers = (await _customerFacade.GetCustomersAsync())
+            .Where(x => x.IsActive)
+            .OrderBy(x => x.Name)
+            .ToList();
+        ViewBag.Suppliers = (await _supplierFacade.GetSuppliersAsync())
+            .Where(x => x.IsActive)
+            .OrderBy(x => x.Name)
+            .ToList();
+    }
+}

@@ -63,7 +63,10 @@
                                 <button type="submit" class="button button-secondary" data-confirm="Delete this draft sale? This cannot be undone." data-confirm-title="Delete draft sale" data-confirm-action="Delete" data-confirm-danger="true">Delete</button>
                             </form>
                         }
-                        else { <span>Posted record</span> }
+                        else
+                        {
+                            <a asp-controller="Payment" asp-action="Create" asp-route-saleId="@sale.DocumentId" class="button button-primary">Pay SSLCommerz</a>
+                        }
                     </td></tr>
             }
             </tbody>

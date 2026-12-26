@@ -33,12 +33,12 @@
             </div>
             <div class="supplier-field">
                 <label asp-for="Phone">Phone number</label>
-                <input asp-for="Phone" maxlength="50" placeholder="+880..." />
+                <input asp-for="Phone" type="tel" maxlength="11" minlength="11" pattern="\d{11}" inputmode="numeric" title="Phone number must be exactly 11 digits" placeholder="01712345678" />
                 <span asp-validation-for="Phone"></span>
             </div>
             <div class="supplier-field">
                 <label asp-for="Email">Email address</label>
-                <input asp-for="Email" type="email" maxlength="256" placeholder="supplier@example.com" />
+                <input asp-for="Email" type="email" maxlength="256" pattern="[A-Za-z0-9._%+\-]+&#64;[A-Za-z0-9.\-]+\.[A-Za-z]{2,}" title="Enter a valid email address (e.g., name@example.com)" placeholder="supplier@example.com" />
                 <span asp-validation-for="Email"></span>
             </div>
             <div class="supplier-field supplier-field-full">

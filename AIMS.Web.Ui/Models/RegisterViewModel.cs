@@ -1,4 +1,5 @@
 ﻿using System.ComponentModel.DataAnnotations;
+using AIMS.Web.Ui.Validation;
 
 namespace AIMS.Web.Ui.Models
 {
@@ -10,7 +11,7 @@ namespace AIMS.Web.Ui.Models
         public string DisplayName { get; set; } = string.Empty;
 
         [Required]
-        [EmailAddress]
+        [StrictEmail]
         public string Email { get; set; } = string.Empty;
 
         [Required]

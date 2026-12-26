@@ -1,6 +1,6 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 
-namespace AIMS.Web.Ui.Services;
+namespace AIMS.Services.Services;
 
 public sealed record AiToolDefinition(
     string Name,

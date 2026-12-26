@@ -3,8 +3,10 @@ using AIMS.DataAccess;
 using AIMS.Entities;
 using AIMS.Facade.Interface;
 using AIMS.Web.Ui.Models;
+using AIMS.Web.Ui.Validation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace AIMS.Web.Ui.Controllers;
 
@@ -142,6 +144,8 @@ public class SalesController : Controller
         var selectedWarehouse = accessibleWarehouses.FirstOrDefault(x => x.WarehouseId == model.WarehouseId);
         if (selectedWarehouse == null)
             ModelState.AddModelError(nameof(model.WarehouseId), "Select a warehouse assigned to your account.");
+        else
+            await ValidateAvailableStockAsync(model, selectedWarehouse.WarehouseId, productLookup);
 
         if (!ModelState.IsValid || customer == null || selectedWarehouse == null)
         {
@@ -259,6 +263,8 @@ public class SalesController : Controller
         var selectedWarehouse = accessibleWarehouses.FirstOrDefault(x => x.WarehouseId == model.WarehouseId);
         if (selectedWarehouse == null)
             ModelState.AddModelError(nameof(model.WarehouseId), "Select a warehouse assigned to your account.");
+        else
+            await ValidateAvailableStockAsync(model, selectedWarehouse.WarehouseId, productLookup);
 
         if (!ModelState.IsValid || customer == null || selectedWarehouse == null)
         {
@@ -340,16 +346,90 @@ public class SalesController : Controller
             return;
         }
 
-        if (model.Lines.Any(x => x.Quantity <= 0 || x.DiscountAmount < 0))
-            ModelState.AddModelError(nameof(model.Lines), "Quantities must be positive and line discounts cannot be negative.");
+        if (model.Lines.Any(x => x.Quantity <= 0 || x.Quantity > ValidationRules.MaxDecimalValue))
+            ModelState.AddModelError(nameof(model.Lines), "Quantities must be greater than zero and within allowed limits.");
+
+        if (model.Lines.Any(x => x.DiscountAmount < 0 || x.DiscountAmount > ValidationRules.MaxDecimalValue))
+            ModelState.AddModelError(nameof(model.Lines), "Line discounts cannot be negative or exceed allowed limits.");
+
+        if (model.Lines.Where(x => x.ProductId > 0).GroupBy(x => x.ProductId).Any(g => g.Count() > 1))
+            ModelState.AddModelError(nameof(model.Lines), "Each product can only appear once in a sale. Combine quantities on one line.");
     }
 
     private void ValidateSelectedProducts(SaleEntryViewModel model, IReadOnlyDictionary<long, Product> products)
     {
         foreach (var line in model.Lines)
         {
-            if (!products.ContainsKey(line.ProductId))
+            if (!products.TryGetValue(line.ProductId, out var product))
+            {
                 ModelState.AddModelError(nameof(model.Lines), $"Product {line.ProductId} is not active or does not exist.");
+                continue;
+            }
+
+            if (!ValidationRules.HasValidScale(line.Quantity, product.QuantityScale))
+            {
+                ModelState.AddModelError(
+                    nameof(model.Lines),
+                    product.QuantityScale == 0
+                        ? $"Quantity for {product.Name} must be a whole number ({product.BaseUnit})."
+                        : $"Quantity for {product.Name} allows at most {product.QuantityScale} decimal place(s).");
+            }
+            else if (!ValidationRules.HasValidIncrement(line.Quantity, product.QuantityIncrement))
+            {
+                ModelState.AddModelError(
+                    nameof(model.Lines),
+                    $"Quantity for {product.Name} must be a multiple of {product.QuantityIncrement:0.####} {product.BaseUnit}.");
+            }
+        }
+    }
+
+    private async Task ValidateAvailableStockAsync(
+        SaleEntryViewModel model,
+        long warehouseId,
+        IReadOnlyDictionary<long, Product> products)
+    {
+        var productIds = model.Lines
+            .Where(x => x.ProductId > 0 && x.Quantity > 0 && products.ContainsKey(x.ProductId))
+            .Select(x => x.ProductId)
+            .Distinct()
+            .ToArray();
+
+        if (productIds.Length == 0)
+            return;
+
+        var today = DateTime.UtcNow.Date;
+        var batchAvailableByProduct = await (
+            from batch in _db.ProductBatches.AsNoTracking()
+            join bal in _db.StockBalances.AsNoTracking() on batch.ProductBatchId equals bal.ProductBatchId
+            where batch.WarehouseId == warehouseId
+                  && productIds.Contains(batch.ProductId)
+                  && bal.Bucket == "Available"
+                  && (!batch.ExpiryDate.HasValue || batch.ExpiryDate.Value >= today)
+                  && bal.Quantity > 0
+            group bal by batch.ProductId into g
+            select new { ProductId = g.Key, Available = g.Sum(x => x.Quantity) })
+            .ToDictionaryAsync(x => x.ProductId, x => x.Available);
+
+        var productBalances = await _db.ProductStockBalances.AsNoTracking()
+            .Where(x => x.WarehouseId == warehouseId && productIds.Contains(x.ProductId))
+            .ToDictionaryAsync(x => x.ProductId, x => x.Quantity);
+
+        foreach (var group in model.Lines
+            .Where(x => x.ProductId > 0 && x.Quantity > 0 && products.ContainsKey(x.ProductId))
+            .GroupBy(x => x.ProductId))
+        {
+            var product = products[group.Key];
+            var requestedQty = group.Sum(x => x.Quantity);
+            var batchAvail = batchAvailableByProduct.GetValueOrDefault(group.Key, 0m);
+            var totalAvail = productBalances.GetValueOrDefault(group.Key, 0m);
+            var available = Math.Min(batchAvail, totalAvail);
+
+            if (requestedQty > available)
+            {
+                ModelState.AddModelError(
+                    nameof(model.Lines),
+                    $"Insufficient Available stock for {product.Name}. Requested: {requestedQty:N2} {product.BaseUnit}, available (non-expired): {available:N2} {product.BaseUnit}.");
+            }
         }
     }
 

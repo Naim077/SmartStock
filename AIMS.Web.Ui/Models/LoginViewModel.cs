@@ -1,11 +1,12 @@
 ﻿using System.ComponentModel.DataAnnotations;
+using AIMS.Web.Ui.Validation;
 
 namespace AIMS.Web.Ui.Models
 {
     public class LoginViewModel
     {
         [Required]
-        [EmailAddress]
+        [StrictEmail]
         public string Email { get; set; } = string.Empty;
 
         [Required]

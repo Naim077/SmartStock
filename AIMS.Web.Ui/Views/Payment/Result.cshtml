@@ -1,0 +1,29 @@
+@model AIMS.Web.Ui.Models.PaymentResultViewModel
+@{
+    ViewData["Title"] = Model.Title;
+    Layout = "_PrivateLayout";
+}
+<main class="main-content" id="main-content">
+    <section class="card" style="padding:32px;max-width:640px;margin:40px auto;text-align:center">
+        <div style="font-size:14px;font-weight:700;letter-spacing:0.08em;color:@(Model.Succeeded ? "#1e7e34" : "#b02a37");margin-bottom:8px">
+            @Model.Status.ToUpperInvariant()
+        </div>
+        <h1 style="margin-bottom:12px">@Model.Title</h1>
+        <p class="page-description" style="margin-bottom:20px">@Model.Message</p>
+        @if (!string.IsNullOrWhiteSpace(Model.TransactionId))
+        {
+            <p><strong>Transaction ID:</strong> @Model.TransactionId</p>
+        }
+        @if (Model.Amount.HasValue)
+        {
+            <p><strong>Amount:</strong> @Model.Currency @Model.Amount.Value.ToString("N2")</p>
+        }
+        <div class="page-actions" style="justify-content:center;margin-top:24px">
+            @if (Model.PaymentDocumentId.HasValue)
+            {
+                <a asp-controller="Payment" asp-action="Details" asp-route-id="@Model.PaymentDocumentId.Value" class="button button-primary">View receipt</a>
+            }
+            <a asp-controller="Payment" asp-action="Index" class="button button-secondary">All payments</a>
+        </div>
+    </section>
+</main>

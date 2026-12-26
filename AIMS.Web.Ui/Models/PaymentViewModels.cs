@@ -1,0 +1,85 @@
+using System.ComponentModel.DataAnnotations;
+using AIMS.Entities;
+using AIMS.Web.Ui.Validation;
+
+namespace AIMS.Web.Ui.Models;
+
+public sealed class PaymentIndexViewModel
+{
+    public List<PaymentRowViewModel> Rows { get; set; } = new();
+    public string Search { get; set; } = string.Empty;
+    public string SelectedStatus { get; set; } = "All";
+    public int TotalPayments { get; set; }
+    public int PaidPayments { get; set; }
+    public int PendingPayments { get; set; }
+    public decimal PaidAmountTotal { get; set; }
+    public string CurrencyCode { get; set; } = "BDT";
+    public bool GatewayConfigured { get; set; }
+    public bool IsSandbox { get; set; } = true;
+}
+
+public sealed class PaymentRowViewModel
+{
+    public Payment Payment { get; set; } = null!;
+    public Document Document { get; set; } = null!;
+    public string CounterpartyName { get; set; } = string.Empty;
+    public string LatestStatus { get; set; } = "Initiated";
+}
+
+public sealed class InitiatePaymentViewModel
+{
+    [Required]
+    [RegularExpression("^(CustomerReceipt|SupplierPayment)$", ErrorMessage = "Select a valid payment type.")]
+    public string PaymentKind { get; set; } = "CustomerReceipt";
+
+    public long? CustomerId { get; set; }
+    public long? SupplierId { get; set; }
+    public long? SaleId { get; set; }
+    public long? PurchaseOrderId { get; set; }
+
+    [Required(ErrorMessage = "Enter a payment amount.")]
+    [Range(typeof(decimal), "10.00", "999999999", ErrorMessage = "Amount must be at least 10.00 BDT (SSLCommerz minimum).")]
+    public decimal Amount { get; set; }
+
+    [Required(ErrorMessage = "Customer or payer name is required.")]
+    [StringLength(200)]
+    public string PayerName { get; set; } = string.Empty;
+
+    [Required(ErrorMessage = "A valid email address is required for SSLCommerz.")]
+    [StrictEmail]
+    [StringLength(256)]
+    public string PayerEmail { get; set; } = string.Empty;
+
+    [Required(ErrorMessage = "An 11-digit phone number is required for SSLCommerz.")]
+    [ElevenDigitPhone]
+    public string PayerPhone { get; set; } = string.Empty;
+
+    [StringLength(500)]
+    public string? PayerAddress { get; set; }
+
+    [StringLength(200)]
+    public string ProductName { get; set; } = "SmartStock Invoice Payment";
+
+    public bool GatewayConfigured { get; set; }
+    public bool IsSandbox { get; set; } = true;
+}
+
+public sealed class PaymentDetailsViewModel
+{
+    public Payment Payment { get; set; } = null!;
+    public Document Document { get; set; } = null!;
+    public string CounterpartyName { get; set; } = string.Empty;
+    public List<PaymentSettlementEvent> Events { get; set; } = new();
+}
+
+public sealed class PaymentResultViewModel
+{
+    public bool Succeeded { get; set; }
+    public string Status { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public string Message { get; set; } = string.Empty;
+    public string? TransactionId { get; set; }
+    public decimal? Amount { get; set; }
+    public string Currency { get; set; } = "BDT";
+    public long? PaymentDocumentId { get; set; }
+}
