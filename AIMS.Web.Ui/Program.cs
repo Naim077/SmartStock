@@ -2,6 +2,7 @@ using AIMS.Facade;
 using AIMS.DataAccess;
 using AIMS.Web.Ui.Options;
 using AIMS.Web.Ui.Services;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -19,13 +20,31 @@ builder.Services.AddAuthorization(options =>
 // AIMS DataAccess + Facade + ApplicationDbContext
 builder.Services.AddAIMSFacade(builder.Configuration);
 
-// AI Assistant API integration (read-only, warehouse-scoped tools)
-builder.Services.Configure<AiAssistantOptions>(
-    builder.Configuration.GetSection(AiAssistantOptions.SectionName));
+// Share Data Protection key ring with AIMS.Services so encrypted AI API keys work across both apps.
+var dataProtectionKeysPath = builder.Configuration["DataProtection:KeysPath"];
+if (string.IsNullOrWhiteSpace(dataProtectionKeysPath))
+{
+    dataProtectionKeysPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "SmartStock",
+        "DataProtection-Keys");
+}
+Directory.CreateDirectory(dataProtectionKeysPath);
+builder.Services.AddDataProtection()
+    .SetApplicationName("SmartStock.AIMS")
+    .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysPath));
+
+// AI Assistant integration delegated to AIMS.Services Web API
+builder.Services.Configure<AiServiceApiOptions>(
+    builder.Configuration.GetSection(AiServiceApiOptions.SectionName));
 builder.Services.AddSingleton<AiApiKeyProtector>();
-builder.Services.AddHttpClient("AiAssistant");
-builder.Services.AddScoped<IAiInventoryDataToolService, AiInventoryDataToolService>();
-builder.Services.AddScoped<IAiAssistantService, AiAssistantService>();
+builder.Services.AddHttpClient("AiServicesApi");
+builder.Services.AddScoped<IAiAssistantService, AiServicesApiClient>();
+
+// SSLCommerz payment gateway integration
+builder.Services.Configure<SslCommerzOptions>(
+    builder.Configuration.GetSection(SslCommerzOptions.SectionName));
+builder.Services.AddHttpClient<ISslCommerzService, SslCommerzService>();
 
 // ASP.NET Core Identity
 builder.Services

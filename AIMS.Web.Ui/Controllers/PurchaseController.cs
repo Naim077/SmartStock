@@ -3,6 +3,7 @@ using AIMS.DataAccess;
 using AIMS.Entities;
 using AIMS.Facade.Interface;
 using AIMS.Web.Ui.Models;
+using AIMS.Web.Ui.Validation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -131,6 +132,9 @@ public class PurchaseController : Controller
         if (supplierId <= 0)
             ModelState.AddModelError(nameof(supplierId), "Please select a supplier.");
 
+        if (expectedDate.HasValue && expectedDate.Value.Date < DateTime.Today)
+            ModelState.AddModelError(nameof(expectedDate), "Expected delivery date cannot be in the past.");
+
         if (productIds == null || quantities == null || unitCosts == null ||
             productIds.Length == 0 || productIds.Length != quantities.Length ||
             productIds.Length != unitCosts.Length)
@@ -171,6 +175,22 @@ public class PurchaseController : Controller
 
         if (productIds != null && productIds.Any(id => id > 0 && !selectedProducts.ContainsKey(id)))
             ModelState.AddModelError(string.Empty, "One or more selected products are unavailable.");
+
+        if (productIds != null && quantities != null && productIds.Length == quantities.Length)
+        {
+            for (var i = 0; i < productIds.Length; i++)
+            {
+                if (selectedProducts.TryGetValue(productIds[i], out var prod) &&
+                    !ValidationRules.HasValidScale(quantities[i], prod.QuantityScale))
+                {
+                    ModelState.AddModelError(
+                        string.Empty,
+                        prod.QuantityScale == 0
+                            ? $"Quantity for {prod.Name} must be a whole number ({prod.BaseUnit})."
+                            : $"Quantity for {prod.Name} allows at most {prod.QuantityScale} decimal place(s).");
+                }
+            }
+        }
 
         if (!ModelState.IsValid ||
             supplier == null ||
@@ -353,6 +373,25 @@ public class PurchaseController : Controller
 
         if (requestedIds.Any(x => !selectedProducts.ContainsKey(x)))
             ModelState.AddModelError(nameof(model.Lines), "One or more selected products are inactive or unavailable.");
+
+        foreach (var entry in model.Lines)
+        {
+            if (entry.Quantity <= 0 || entry.Quantity > ValidationRules.MaxDecimalValue)
+                ModelState.AddModelError(nameof(model.Lines), "Order quantities must be greater than zero and within allowed limits.");
+
+            if (entry.UnitCost < 0 || entry.UnitCost > ValidationRules.MaxDecimalValue)
+                ModelState.AddModelError(nameof(model.Lines), "Unit costs cannot be negative or exceed allowed limits.");
+
+            if (selectedProducts.TryGetValue(entry.ProductId, out var prod) &&
+                !ValidationRules.HasValidScale(entry.Quantity, prod.QuantityScale))
+            {
+                ModelState.AddModelError(
+                    nameof(model.Lines),
+                    prod.QuantityScale == 0
+                        ? $"Quantity for {prod.Name} must be a whole number ({prod.BaseUnit})."
+                        : $"Quantity for {prod.Name} allows at most {prod.QuantityScale} decimal place(s).");
+            }
+        }
 
         if (!ModelState.IsValid || supplier == null || selectedWarehouse == null)
             return View(model);

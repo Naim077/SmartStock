@@ -9,6 +9,7 @@
     @Html.AntiForgeryToken()
     <input asp-for="DocumentId" type="hidden" />
     <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+    <span asp-validation-for="Lines" class="text-danger" style="display:block;margin-bottom:12px"></span>
     <div class="form-grid">
         <label>Warehouse
             <select asp-for="WarehouseId" class="form-control" required>

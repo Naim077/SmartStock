@@ -1,6 +1,6 @@
-using System.ComponentModel.DataAnnotations;
 using AIMS.Entities;
 using AIMS.Facade.Interface;
+using AIMS.Web.Ui.Validation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -152,21 +152,23 @@ public class CustomerController : Controller
         if (email != null)
         {
             if (email.Length > 256)
-                ModelState.AddModelError(string.Empty, "Email address cannot exceed 256 characters.");
-            else if (!new EmailAddressAttribute().IsValid(email))
-                ModelState.AddModelError(string.Empty, "Enter a valid email address.");
+                ModelState.AddModelError(nameof(Customer.Email), "Email address cannot exceed 256 characters.");
+            else if (!ValidationRules.IsValidEmail(email))
+                ModelState.AddModelError(nameof(Customer.Email), ValidationRules.EmailErrorMessage);
         }
 
         var phone = Clean(customer.Phone);
-        if (phone != null && phone.Length > 50)
-            ModelState.AddModelError(string.Empty, "Phone number cannot exceed 50 characters.");
+        if (phone != null && !ValidationRules.IsValidPhone(phone))
+            ModelState.AddModelError(nameof(Customer.Phone), ValidationRules.PhoneErrorMessage);
 
         var address = Clean(customer.Address);
         if (address != null && address.Length > 500)
-            ModelState.AddModelError(string.Empty, "Address cannot exceed 500 characters.");
+            ModelState.AddModelError(nameof(Customer.Address), "Address cannot exceed 500 characters.");
 
         if (customer.CreditLimit < 0)
-            ModelState.AddModelError(string.Empty, "Credit limit cannot be negative.");
+            ModelState.AddModelError(nameof(Customer.CreditLimit), "Credit limit cannot be negative.");
+        else if (customer.CreditLimit > ValidationRules.MaxDecimalValue)
+            ModelState.AddModelError(nameof(Customer.CreditLimit), $"Credit limit cannot exceed {ValidationRules.MaxDecimalValue:N0}.");
     }
 
     private static string? Clean(string? value) =>

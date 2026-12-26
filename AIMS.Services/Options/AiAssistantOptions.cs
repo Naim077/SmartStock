@@ -1,4 +1,4 @@
-namespace AIMS.Web.Ui.Options;
+﻿namespace AIMS.Services.Options;
 
 public class AiAssistantOptions
 {

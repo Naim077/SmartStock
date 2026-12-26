@@ -1,0 +1,88 @@
+@model AIMS.Web.Ui.Models.PaymentIndexViewModel
+@{
+    ViewData["Title"] = "Payments";
+    Layout = "_PrivateLayout";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div>
+            <span class="eyebrow">PAYMENTS &amp; SSLCOMMERZ</span>
+            <h1>Payments</h1>
+            <p class="page-description">Initiate and track SSLCommerz online payments for customer invoices and supplier orders.</p>
+        </div>
+        <div class="page-actions">
+            <a asp-controller="Payment" asp-action="Create" class="button button-primary">New SSLCommerz payment</a>
+        </div>
+    </section>
+
+    @if (!Model.GatewayConfigured)
+    {
+        <div class="notice notice-warning">
+            SSLCommerz is not configured yet. Set <code>SslCommerz:StoreId</code> and <code>SslCommerz:StorePassword</code> in <code>appsettings.json</code> (mode: @(Model.IsSandbox ? "Sandbox" : "Live")).
+        </div>
+    }
+    @if (TempData["SuccessMessage"] != null) { <div class="notice notice-success">@TempData["SuccessMessage"]</div> }
+    @if (TempData["ErrorMessage"] != null) { <div class="notice notice-warning">@TempData["ErrorMessage"]</div> }
+
+    <section class="stats-grid">
+        <article class="stat-card"><div class="stat-label">Total payments</div><div class="stat-value">@Model.TotalPayments</div></article>
+        <article class="stat-card"><div class="stat-label">Paid / verified</div><div class="stat-value">@Model.PaidPayments</div></article>
+        <article class="stat-card"><div class="stat-label">Pending</div><div class="stat-value">@Model.PendingPayments</div></article>
+        <article class="stat-card"><div class="stat-label">Verified total</div><div class="stat-value">@Model.CurrencyCode @Model.PaidAmountTotal.ToString("N2")</div></article>
+    </section>
+
+    <section class="card">
+        <div class="card-header">
+            <h2 class="card-title">Payment records</h2>
+            <form method="get" asp-controller="Payment" asp-action="Index" class="page-actions">
+                <input name="search" value="@Model.Search" placeholder="Search counterparty or transaction ID" />
+                <select name="status">
+                    <option value="All" selected="@(Model.SelectedStatus == "All")">All statuses</option>
+                    <option value="Paid" selected="@(Model.SelectedStatus == "Paid")">Paid</option>
+                    <option value="Pending" selected="@(Model.SelectedStatus == "Pending")">Pending</option>
+                    <option value="Initiated" selected="@(Model.SelectedStatus == "Initiated")">Initiated</option>
+                    <option value="Failed" selected="@(Model.SelectedStatus == "Failed")">Failed</option>
+                    <option value="Cancelled" selected="@(Model.SelectedStatus == "Cancelled")">Cancelled</option>
+                </select>
+                <button class="button button-secondary" type="submit">Filter</button>
+            </form>
+        </div>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Transaction ID</th>
+                        <th>Type</th>
+                        <th>Counterparty</th>
+                        <th>Method</th>
+                        <th>Amount</th>
+                        <th>Status</th>
+                        <th>Created</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (!Model.Rows.Any())
+                    {
+                        <tr><td colspan="8">No payment records found.</td></tr>
+                    }
+                    @foreach (var row in Model.Rows)
+                    {
+                        <tr>
+                            <td>@(row.Payment.ExternalReference ?? row.Document.DocumentNo ?? $"PAY-{row.Payment.DocumentId}")</td>
+                            <td>@row.Payment.PaymentKind</td>
+                            <td>@row.CounterpartyName</td>
+                            <td>@row.Payment.Method</td>
+                            <td>@row.Document.CurrencyCode @row.Payment.Amount.ToString("N2")</td>
+                            <td>@row.LatestStatus</td>
+                            <td>@row.Document.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")</td>
+                            <td>
+                                <a asp-controller="Payment" asp-action="Details" asp-route-id="@row.Payment.DocumentId" class="button button-secondary">Details</a>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+</main>

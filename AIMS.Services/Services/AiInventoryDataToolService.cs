@@ -1,7 +1,7 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using AIMS.Facade.Interface;
 
-namespace AIMS.Web.Ui.Services;
+namespace AIMS.Services.Services;
 
 public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
 {
@@ -356,7 +356,7 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
                 {
                     BatchNumber = b.BatchNumber ?? (b.IsUnbatched ? "Unbatched" : $"BATCH-{b.ProductBatchId}"),
                     Product = product?.Name ?? $"Product #{b.ProductId}",
-                    Sku = product?.Sku ?? "—",
+                    Sku = product?.Sku ?? "â€”",
                     Warehouse = warehouses.GetValueOrDefault(b.WarehouseId, $"WH-{b.WarehouseId}"),
                     ExpiryDate = b.ExpiryDate.Value.ToString("yyyy-MM-dd"),
                     DaysRemaining = daysRemaining,
@@ -551,7 +551,7 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
                     ? x.Po.SupplierNameSnapshot
                     : suppliers.GetValueOrDefault(x.Po.SupplierId, $"Supplier #{x.Po.SupplierId}"),
                 Warehouse = warehouses.GetValueOrDefault(x.Po.WarehouseId, $"WH-{x.Po.WarehouseId}"),
-                ExpectedDate = x.Po.ExpectedDate?.ToString("yyyy-MM-dd") ?? "—",
+                ExpectedDate = x.Po.ExpectedDate?.ToString("yyyy-MM-dd") ?? "â€”",
                 CreatedDate = x.Doc.CreatedUtc.ToString("yyyy-MM-dd"),
                 LineCount = lines?.LineCount ?? 0,
                 OrderedQty = Math.Round(lines?.OrderedQty ?? 0m, 2),
@@ -602,7 +602,7 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
             {
                 s.SuggestionId,
                 Product = product?.Name ?? $"Product #{s.ProductId}",
-                Sku = product?.Sku ?? "—",
+                Sku = product?.Sku ?? "â€”",
                 s.Status,
                 SaleableQty = Math.Round(s.SaleableQuantity, 2),
                 EffectiveRop = s.EffectiveRop.HasValue ? Math.Round(s.EffectiveRop.Value, 2) : (decimal?)null,

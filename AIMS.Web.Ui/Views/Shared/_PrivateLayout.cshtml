@@ -257,6 +257,7 @@
                     <a asp-controller="InventoryWorkflow" asp-action="Index">Workflows</a>
                     <a asp-controller="Purchase" asp-action="Index">Purchases</a>
                     <a asp-controller="Sales" asp-action="Index">Sales</a>
+                    <a asp-controller="Payment" asp-action="Index">Payments</a>
                     <a asp-controller="Supplier" asp-action="Index">Suppliers</a>
                     <a asp-controller="Customer" asp-action="Index">Customers</a>
                     <a asp-controller="Reports" asp-action="Index">Reports</a>
@@ -330,6 +331,10 @@
                         <a class="@NavClass("Sales")" asp-controller="Sales" asp-action="Index" aria-current="@NavCurrent("Sales")">
                             <svg class="icon" aria-hidden="true"><use href="#i-cart"></use></svg>
                             <span>Sales</span>
+                        </a>
+                        <a class="@NavClass("Payment")" asp-controller="Payment" asp-action="Index" aria-current="@NavCurrent("Payment")">
+                            <svg class="icon" aria-hidden="true"><use href="#i-credit-card"></use></svg>
+                            <span>Payments</span>
                         </a>
                     }
                     @if (User.IsInRole("Owner") || User.IsInRole("Manager"))

@@ -1,6 +1,6 @@
-﻿using System.ComponentModel.DataAnnotations;
-using AIMS.Entities;
+﻿using AIMS.Entities;
 using AIMS.Facade.Interface;
+using AIMS.Web.Ui.Validation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -150,30 +150,37 @@ public class SupplierController : Controller
 
         var contactName = Clean(supplier.ContactName);
         if (contactName != null && contactName.Length > 200)
-            ModelState.AddModelError(string.Empty, "Contact person cannot exceed 200 characters.");
+            ModelState.AddModelError(nameof(Supplier.ContactName), "Contact person cannot exceed 200 characters.");
 
         var email = Clean(supplier.Email);
         if (email != null)
         {
             if (email.Length > 256)
-                ModelState.AddModelError(string.Empty, "Email address cannot exceed 256 characters.");
-            else if (!new EmailAddressAttribute().IsValid(email))
-                ModelState.AddModelError(string.Empty, "Enter a valid email address.");
+                ModelState.AddModelError(nameof(Supplier.Email), "Email address cannot exceed 256 characters.");
+            else if (!ValidationRules.IsValidEmail(email))
+                ModelState.AddModelError(nameof(Supplier.Email), ValidationRules.EmailErrorMessage);
         }
 
         var phone = Clean(supplier.Phone);
-        if (phone != null && phone.Length > 50)
-            ModelState.AddModelError(string.Empty, "Phone number cannot exceed 50 characters.");
+        if (phone != null && !ValidationRules.IsValidPhone(phone))
+            ModelState.AddModelError(nameof(Supplier.Phone), ValidationRules.PhoneErrorMessage);
 
         var address = Clean(supplier.Address);
         if (address != null && address.Length > 500)
-            ModelState.AddModelError(string.Empty, "Address cannot exceed 500 characters.");
+            ModelState.AddModelError(nameof(Supplier.Address), "Address cannot exceed 500 characters.");
 
         if (supplier.PaymentTermsDays < 0)
-            ModelState.AddModelError(string.Empty, "Payment terms days cannot be negative.");
+            ModelState.AddModelError(nameof(Supplier.PaymentTermsDays), "Payment terms days cannot be negative.");
+        else if (supplier.PaymentTermsDays > 3650)
+            ModelState.AddModelError(nameof(Supplier.PaymentTermsDays), "Payment terms days cannot exceed 3650.");
 
-        if (supplier.ConfiguredLeadTimeDays.HasValue && supplier.ConfiguredLeadTimeDays.Value < 0)
-            ModelState.AddModelError(string.Empty, "Configured lead time days cannot be negative.");
+        if (supplier.ConfiguredLeadTimeDays.HasValue)
+        {
+            if (supplier.ConfiguredLeadTimeDays.Value < 0)
+                ModelState.AddModelError(nameof(Supplier.ConfiguredLeadTimeDays), "Configured lead time days cannot be negative.");
+            else if (supplier.ConfiguredLeadTimeDays.Value > 3650)
+                ModelState.AddModelError(nameof(Supplier.ConfiguredLeadTimeDays), "Configured lead time days cannot exceed 3650.");
+        }
     }
 
     private static string? Clean(string? value) =>

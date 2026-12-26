@@ -209,13 +209,29 @@ public sealed class InventoryWorkflowController : Controller
                 continue;
             }
 
-            var product = await _db.Products.FindAsync(poLine.ProductId);
-            if (product?.ExpiryTracked == true &&
-                (string.IsNullOrWhiteSpace(line.BatchNumber) || !line.ExpiryDate.HasValue))
+            var remaining = poLine.OrderedQuantity - poLine.ClosedQuantity - poLine.NetReceivedQuantity;
+            if (line.Quantity > remaining)
             {
                 ModelState.AddModelError(
                     nameof(model.Lines),
-                    $"Batch number and expiry date are required for {poLine.ProductNameSnapshot}.");
+                    $"Receipt quantity for {poLine.ProductNameSnapshot} ({line.Quantity:N2}) exceeds remaining PO quantity ({remaining:N2}).");
+            }
+
+            var product = await _db.Products.FindAsync(poLine.ProductId);
+            if (product?.ExpiryTracked == true)
+            {
+                if (string.IsNullOrWhiteSpace(line.BatchNumber) || !line.ExpiryDate.HasValue)
+                {
+                    ModelState.AddModelError(
+                        nameof(model.Lines),
+                        $"Batch number and expiry date are required for {poLine.ProductNameSnapshot}.");
+                }
+                else if (line.ExpiryDate.Value.Date < DateTime.Today)
+                {
+                    ModelState.AddModelError(
+                        nameof(model.Lines),
+                        $"Expiry date for {poLine.ProductNameSnapshot} cannot be in the past.");
+                }
             }
         }
 

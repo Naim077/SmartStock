@@ -1,0 +1,134 @@
+@using System.Text.Json
+@using AIMS.Entities
+@model AIMS.Web.Ui.Models.InitiatePaymentViewModel
+@{
+    ViewData["Title"] = "New SSLCommerz payment";
+    Layout = "_PrivateLayout";
+    var customers = ViewBag.Customers as List<Customer> ?? new List<Customer>();
+    var suppliers = ViewBag.Suppliers as List<Supplier> ?? new List<Supplier>();
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div>
+            <span class="eyebrow">SSLCOMMERZ GATEWAY (@(Model.IsSandbox ? "SANDBOX" : "LIVE"))</span>
+            <h1>New SSLCommerz payment</h1>
+            <p class="page-description">Enter verified payer details and redirect to SSLCommerz hosted checkout.</p>
+        </div>
+        <div class="page-actions">
+            <a asp-controller="Payment" asp-action="Index" class="button button-secondary">Back to payments</a>
+        </div>
+    </section>
+
+    @if (!Model.GatewayConfigured)
+    {
+        <div class="notice notice-warning">
+            SSLCommerz credentials are missing. Add <code>SslCommerz:StoreId</code> and <code>SslCommerz:StorePassword</code> to <code>appsettings.json</code> before submitting a live checkout.
+        </div>
+    }
+
+    <form asp-controller="Payment" asp-action="Create" method="post" class="card" style="padding:24px">
+        @Html.AntiForgeryToken()
+        <input asp-for="SaleId" type="hidden" />
+        <input asp-for="PurchaseOrderId" type="hidden" />
+        <div asp-validation-summary="ModelOnly" class="text-danger" style="margin-bottom:12px"></div>
+
+        <div class="form-grid">
+            <label>Payment type
+                <select asp-for="PaymentKind" id="paymentKindSelect" class="form-control">
+                    <option value="CustomerReceipt">Customer Receipt</option>
+                    <option value="SupplierPayment">Supplier Payment</option>
+                </select>
+                <span asp-validation-for="PaymentKind" class="text-danger"></span>
+            </label>
+
+            <label id="customerSelectWrap">Customer (optional)
+                <select asp-for="CustomerId" id="customerIdSelect" class="form-control">
+                    <option value="">Select customer</option>
+                    @foreach (var c in customers)
+                    {
+                        <option value="@c.CustomerId" data-name="@c.Name" data-email="@c.Email" data-phone="@c.Phone" data-address="@c.Address">@c.Name</option>
+                    }
+                </select>
+                <span asp-validation-for="CustomerId" class="text-danger"></span>
+            </label>
+
+            <label id="supplierSelectWrap" style="display:none">Supplier (optional)
+                <select asp-for="SupplierId" id="supplierIdSelect" class="form-control">
+                    <option value="">Select supplier</option>
+                    @foreach (var s in suppliers)
+                    {
+                        <option value="@s.SupplierId" data-name="@s.Name" data-email="@s.Email" data-phone="@s.Phone" data-address="@s.Address">@s.Name</option>
+                    }
+                </select>
+                <span asp-validation-for="SupplierId" class="text-danger"></span>
+            </label>
+
+            <label>Amount (BDT) <span style="color:#c0392b">*</span>
+                <input asp-for="Amount" type="number" min="10" max="999999999" step="0.01" class="form-control" required />
+                <span asp-validation-for="Amount" class="text-danger"></span>
+            </label>
+
+            <label>Payer name <span style="color:#c0392b">*</span>
+                <input asp-for="PayerName" id="payerName" maxlength="200" class="form-control" placeholder="Full name" required />
+                <span asp-validation-for="PayerName" class="text-danger"></span>
+            </label>
+
+            <label>Email address <span style="color:#c0392b">*</span>
+                <input asp-for="PayerEmail" id="payerEmail" type="email" maxlength="256" class="form-control" pattern="[A-Za-z0-9._%+\-]+&#64;[A-Za-z0-9.\-]+\.[A-Za-z]{2,}" title="Enter a valid email address (e.g., name@example.com)" placeholder="name@example.com" required />
+                <span asp-validation-for="PayerEmail" class="text-danger"></span>
+            </label>
+
+            <label>Phone number (11 digits) <span style="color:#c0392b">*</span>
+                <input asp-for="PayerPhone" id="payerPhone" type="tel" maxlength="11" minlength="11" pattern="\d{11}" inputmode="numeric" title="Phone number must be exactly 11 digits" class="form-control" placeholder="01712345678" required />
+                <span asp-validation-for="PayerPhone" class="text-danger"></span>
+            </label>
+
+            <label>Payment description
+                <input asp-for="ProductName" maxlength="200" class="form-control" required />
+                <span asp-validation-for="ProductName" class="text-danger"></span>
+            </label>
+
+            <label style="grid-column:1 / -1">Address
+                <textarea asp-for="PayerAddress" id="payerAddress" rows="2" maxlength="500" class="form-control" placeholder="Billing address"></textarea>
+                <span asp-validation-for="PayerAddress" class="text-danger"></span>
+            </label>
+        </div>
+
+        <div class="page-actions" style="margin-top:20px">
+            <a asp-controller="Payment" asp-action="Index" class="button button-secondary">Cancel</a>
+            <button type="submit" class="button button-primary">Pay with SSLCommerz</button>
+        </div>
+    </form>
+</main>
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+    <script>
+        (() => {
+            const kind = document.getElementById('paymentKindSelect');
+            const customerWrap = document.getElementById('customerSelectWrap');
+            const supplierWrap = document.getElementById('supplierSelectWrap');
+            const customerSelect = document.getElementById('customerIdSelect');
+            const supplierSelect = document.getElementById('supplierIdSelect');
+
+            function syncKind() {
+                const isSupplier = kind.value === 'SupplierPayment';
+                customerWrap.style.display = isSupplier ? 'none' : '';
+                supplierWrap.style.display = isSupplier ? '' : 'none';
+            }
+
+            function fillFromOption(selectEl) {
+                const opt = selectEl.options[selectEl.selectedIndex];
+                if (!opt || !opt.value) return;
+                document.getElementById('payerName').value = opt.dataset.name || '';
+                document.getElementById('payerEmail').value = opt.dataset.email || '';
+                document.getElementById('payerPhone').value = opt.dataset.phone || '';
+                document.getElementById('payerAddress').value = opt.dataset.address || '';
+            }
+
+            kind.addEventListener('change', syncKind);
+            customerSelect.addEventListener('change', () => fillFromOption(customerSelect));
+            supplierSelect.addEventListener('change', () => fillFromOption(supplierSelect));
+            syncKind();
+        })();
+    </script>
+}

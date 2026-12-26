@@ -3,8 +3,10 @@ using AIMS.DataAccess;
 using AIMS.Entities;
 using AIMS.Facade.Interface;
 using AIMS.Web.Ui.Models;
+using AIMS.Web.Ui.Validation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace AIMS.Web.Ui.Controllers;
 
@@ -198,7 +200,7 @@ public class StockController : Controller
         var products = await _productFacade.GetProductsAsync();
         var activeProducts = products.Where(x => x.IsActive).ToDictionary(x => x.ProductId);
         var batches = await GetAccessibleBatchesAsync();
-        ValidateAdjustment(model, activeProducts, batches);
+        await ValidateAdjustmentAsync(model, activeProducts, batches);
 
         if (!ModelState.IsValid)
         {
@@ -310,7 +312,7 @@ public class StockController : Controller
         var products = await _productFacade.GetProductsAsync();
         var activeProducts = products.Where(x => x.IsActive).ToDictionary(x => x.ProductId);
         var batches = await GetAccessibleBatchesAsync();
-        ValidateAdjustment(model, activeProducts, batches);
+        await ValidateAdjustmentAsync(model, activeProducts, batches);
 
         if (!ModelState.IsValid)
         {
@@ -385,7 +387,7 @@ public class StockController : Controller
         document.DocumentKind.Equals("StockChange", StringComparison.OrdinalIgnoreCase) &&
         document.Status.Equals("Draft", StringComparison.OrdinalIgnoreCase);
 
-    private void ValidateAdjustment(
+    private async Task ValidateAdjustmentAsync(
         StockAdjustmentViewModel model,
         IReadOnlyDictionary<long, Product> products,
         List<ProductBatch> batches)
@@ -414,20 +416,61 @@ public class StockController : Controller
         if (lineWarehouseIds.Count > 1)
             ModelState.AddModelError(nameof(model.Lines), "A single stock adjustment must contain batches from one warehouse only.");
 
+        var duplicateKeys = model.Lines
+            .Where(x => x.ProductBatchId > 0 && !string.IsNullOrWhiteSpace(x.Bucket))
+            .GroupBy(x => (x.ProductBatchId, Bucket: x.Bucket.Trim().ToUpperInvariant()))
+            .Any(g => g.Count() > 1);
+        if (duplicateKeys)
+            ModelState.AddModelError(nameof(model.Lines), "Each batch and stock bucket can only appear once per adjustment.");
+
+        var negativeBatchIds = model.Lines
+            .Where(x => x.QuantityDelta < 0 && x.ProductBatchId > 0)
+            .Select(x => x.ProductBatchId)
+            .Distinct()
+            .ToArray();
+
+        var existingBalances = negativeBatchIds.Length == 0
+            ? new Dictionary<(long, string), decimal>()
+            : (await _db.StockBalances.AsNoTracking()
+                .Where(x => negativeBatchIds.Contains(x.ProductBatchId))
+                .ToListAsync())
+                .ToDictionary(x => (x.ProductBatchId, x.Bucket.ToUpperInvariant()), x => x.Quantity);
+
         foreach (var line in model.Lines)
         {
             if (line.QuantityDelta == 0)
                 ModelState.AddModelError(nameof(model.Lines), "Each adjustment quantity must be non-zero.");
+            else if (Math.Abs(line.QuantityDelta) > ValidationRules.MaxDecimalValue)
+                ModelState.AddModelError(nameof(model.Lines), $"Adjustment quantity cannot exceed ±{ValidationRules.MaxDecimalValue:N0}.");
 
-            if (!products.ContainsKey(line.ProductId))
+            if (!products.TryGetValue(line.ProductId, out var product))
                 ModelState.AddModelError(nameof(model.Lines), $"Product {line.ProductId} is unavailable.");
+            else if (!ValidationRules.HasValidScale(line.QuantityDelta, product.QuantityScale))
+                ModelState.AddModelError(
+                    nameof(model.Lines),
+                    product.QuantityScale == 0
+                        ? $"Adjustment quantity for {product.Name} must be a whole number ({product.BaseUnit})."
+                        : $"Adjustment quantity for {product.Name} allows at most {product.QuantityScale} decimal place(s).");
 
             var batch = batches.FirstOrDefault(x => x.ProductBatchId == line.ProductBatchId);
             if (batch == null || batch.ProductId != line.ProductId)
                 ModelState.AddModelError(nameof(model.Lines), "Each selected batch must belong to its selected product.");
 
             if (string.IsNullOrWhiteSpace(line.Bucket))
+            {
                 ModelState.AddModelError(nameof(model.Lines), "Enter the stock bucket for every adjustment line.");
+            }
+            else if (line.QuantityDelta < 0 && batch != null && product != null)
+            {
+                var bucketKey = (batch.ProductBatchId, line.Bucket.Trim().ToUpperInvariant());
+                var currentQty = existingBalances.GetValueOrDefault(bucketKey, 0m);
+                if (currentQty + line.QuantityDelta < 0)
+                {
+                    ModelState.AddModelError(
+                        nameof(model.Lines),
+                        $"Adjustment for {product.Name} [{line.Bucket.Trim()}] would make stock negative. Current balance: {currentQty:N2}, requested delta: {line.QuantityDelta:N2}.");
+                }
+            }
         }
     }
 

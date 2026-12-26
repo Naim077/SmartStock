@@ -1,0 +1,57 @@
+@model AIMS.Web.Ui.Models.PaymentDetailsViewModel
+@{
+    ViewData["Title"] = "Payment details";
+    Layout = "_PrivateLayout";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div>
+            <span class="eyebrow">PAYMENT DETAILS</span>
+            <h1>@(Model.Payment.ExternalReference ?? $"PAY-{Model.Payment.DocumentId}")</h1>
+            <p class="page-description">@Model.Payment.PaymentKind · @Model.Payment.Method · @Model.CounterpartyName</p>
+        </div>
+        <div class="page-actions">
+            <a asp-controller="Payment" asp-action="Index" class="button button-secondary">Back to payments</a>
+        </div>
+    </section>
+
+    <section class="stats-grid">
+        <article class="stat-card"><div class="stat-label">Amount</div><div class="stat-value">@Model.Document.CurrencyCode @Model.Payment.Amount.ToString("N2")</div></article>
+        <article class="stat-card"><div class="stat-label">Status</div><div class="stat-value">@Model.Document.Status</div></article>
+        <article class="stat-card"><div class="stat-label">Gateway</div><div class="stat-value">@Model.Payment.Method</div></article>
+        <article class="stat-card"><div class="stat-label">Created</div><div class="stat-value" style="font-size:16px">@Model.Document.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")</div></article>
+    </section>
+
+    <section class="card">
+        <div class="card-header"><h2 class="card-title">Settlement events</h2></div>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Status</th>
+                        <th>External Reference</th>
+                        <th>Evidence</th>
+                        <th>Recorded</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (!Model.Events.Any())
+                    {
+                        <tr><td colspan="5">No settlement events recorded.</td></tr>
+                    }
+                    @foreach (var ev in Model.Events)
+                    {
+                        <tr>
+                            <td>@ev.EventNo</td>
+                            <td>@ev.SettlementStatus</td>
+                            <td>@(ev.ExternalReference ?? "—")</td>
+                            <td>@(ev.EvidenceReference ?? "—")</td>
+                            <td>@ev.RecordedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+</main>
