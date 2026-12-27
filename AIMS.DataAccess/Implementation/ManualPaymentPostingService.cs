@@ -372,7 +372,7 @@ public sealed class ManualPaymentPostingService
                 $"SELECT * FROM [ss].[AccountEntry] WITH (UPDLOCK, HOLDLOCK) WHERE [SupplierId] = {supplierId} AND [Side] = {"Credit"} AND [EntryKind] = {"SupplierReceipt"}");
         }
 
-        return await (
+        var rows = await (
             from entry in query
             join posting in _db.Postings.AsNoTracking() on entry.PostingId equals posting.PostingId
             join document in _db.Documents.AsNoTracking() on posting.DocumentId equals document.DocumentId
@@ -380,8 +380,9 @@ public sealed class ManualPaymentPostingService
                   entry.EntryKind == "SupplierReceipt" && document.Status == "Posted"
             orderby posting.PostedUtc, entry.AccountEntryId
             select new { Entry = entry, posting.PostedUtc })
-            .Select(x => new ValueTuple<AccountEntry, DateTime>(x.Entry, x.PostedUtc))
             .ToListAsync();
+
+        return rows.Select(x => (Entry: x.Entry, x.PostedUtc)).ToList();
     }
 
     private async Task<ManualPaymentPostingResult> FailAsync(
