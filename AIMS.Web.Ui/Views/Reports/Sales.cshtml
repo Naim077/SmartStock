@@ -7,7 +7,7 @@
 }
 <main class="main-content" id="main-content">
     <section class="page-heading">
-        <div><span class="eyebrow">FINANCIAL REPORT</span><h1>Sales and gross margin</h1><p class="page-description">Posted sales grouped by invoice. COGS comes from the sale-line cost captured at posting; returns and refund reversals are not netted in this view.</p></div>
+        <div><span class="eyebrow">FINANCIAL REPORT</span><h1>Sales and gross margin</h1><p class="page-description">Posted sales grouped by invoice. COGS comes from the sale-line cost captured at posting. Posted sales-return credits and the inventory value restored through those returns are deducted through the report end date.</p></div>
         <div class="page-actions"><a asp-action="ExportSalesCsv" asp-route-fromDate="@Model.FromDate.ToString("yyyy-MM-dd")" asp-route-toDate="@Model.ToDate.ToString("yyyy-MM-dd")" asp-route-warehouseId="@Model.WarehouseId" class="button button-secondary">Export CSV</a></div>
     </section>
     <section class="card" style="padding:20px">
