@@ -90,7 +90,8 @@ public class StockController : Controller
                 .ToList();
         }
 
-        ViewBag.Balances = balances;\n        ViewBag.CanViewFinancials = User.IsInRole("Owner") || User.IsInRole("Manager");
+        ViewBag.Balances = balances;
+        ViewBag.CanViewFinancials = User.IsInRole("Owner") || User.IsInRole("Manager");
         ViewBag.Search = search ?? string.Empty;
         ViewBag.StockStatus = stockStatus ?? "All";
         ViewBag.TotalProducts = products.Count;
