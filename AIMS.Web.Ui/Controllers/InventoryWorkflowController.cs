@@ -35,12 +35,18 @@ public sealed class InventoryWorkflowController : Controller
     public IActionResult Index() => View();
 
     [HttpGet]
+    [Authorize(Roles = "Owner,Manager,Storekeeper")]
     public async Task<IActionResult> PurchaseOrders()
     {
         var allowed = await AllowedWarehouseIdsAsync();
-        var rows = await _db.PurchaseOrders
-            .Where(x => allowed.Contains(x.WarehouseId))
-            .OrderByDescending(x => x.DocumentId)
+        var storekeeperView = User.IsInRole("Storekeeper");
+        var rows = await (
+            from po in _db.PurchaseOrders
+            join document in _db.Documents on po.DocumentId equals document.DocumentId
+            where allowed.Contains(po.WarehouseId) &&
+                  (!storekeeperView || document.Status == "Approved" || document.Status == "PartiallyReceived")
+            orderby po.DocumentId descending
+            select po)
             .ToListAsync();
 
         var ids = rows.Select(x => x.DocumentId).ToArray();
