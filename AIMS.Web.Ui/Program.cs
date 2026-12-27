@@ -4,6 +4,7 @@ using AIMS.Web.Ui.Options;
 using AIMS.Web.Ui.Services;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -87,6 +88,40 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.AccessDeniedPath = "/Account/AccessDenied";
     options.ExpireTimeSpan = TimeSpan.FromMinutes(30);
     options.SlidingExpiration = true;
+
+    // Keep the original session start in protected ticket properties. Sliding
+    // renewal preserves Items, so activity cannot extend a session beyond 12 hours.
+    const string sessionStartedKey = "SmartStock.SessionStartedUtc";
+    var identityValidation = options.Events.OnValidatePrincipal;
+
+    options.Events.OnSigningIn = context =>
+    {
+        if (!context.Properties.Items.ContainsKey(sessionStartedKey))
+        {
+            context.Properties.Items[sessionStartedKey] =
+                DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        return Task.CompletedTask;
+    };
+
+    options.Events.OnValidatePrincipal = async context =>
+    {
+        var hasStart = context.Properties.Items.TryGetValue(sessionStartedKey, out var startedValue) &&
+                       long.TryParse(startedValue, out var startedSeconds);
+
+        if (!hasStart ||
+            DateTimeOffset.UtcNow - DateTimeOffset.FromUnixTimeSeconds(startedSeconds) >= TimeSpan.FromHours(12))
+        {
+            context.RejectPrincipal();
+            await context.HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
+            return;
+        }
+
+        // Preserve ASP.NET Core Identity security-stamp revalidation.
+        if (identityValidation != null)
+            await identityValidation(context);
+    };
 });
 
 var app = builder.Build();
