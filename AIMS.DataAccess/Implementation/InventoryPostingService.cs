@@ -238,6 +238,21 @@ public sealed class InventoryPostingService : IInventoryPostingService
             });
         }
 
+        var totalPayable = Money(lines.Sum(x => x.PayableAmount));
+        if (totalPayable > 0m)
+        {
+            // A posted goods receipt creates supplier payable on its own posting.
+            // Supplier payments later debit and allocate against this credit entry.
+            _db.AccountEntries.Add(new AccountEntry
+            {
+                PostingId = posting.PostingId,
+                SupplierId = po.SupplierId,
+                EntryKind = "SupplierReceipt",
+                Side = "Credit",
+                Amount = totalPayable
+            });
+        }
+
         var complete = poLineMap.Values.All(x => x.NetReceivedQuantity + x.ClosedQuantity >= x.OrderedQuantity);
         poDocument.Status = complete ? "Received" : "PartiallyReceived";
         po.FinalReceiptUtc = complete ? posting.PostedUtc : null;
