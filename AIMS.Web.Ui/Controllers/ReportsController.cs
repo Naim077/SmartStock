@@ -110,6 +110,46 @@ public class ReportsController : Controller
     }
 
     [HttpGet]
+    public async Task<IActionResult> SalesReport(DateTime? fromDate, DateTime? toDate, long? warehouseId)
+    {
+        var model = await BuildOperationalReportAsync("sales", fromDate, toDate, null, warehouseId);
+        if (model == null) return BadRequest("Invalid report date range or warehouse.");
+        return View("Operational", model);
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> PurchasesReport(DateTime? fromDate, DateTime? toDate, long? warehouseId)
+    {
+        var model = await BuildOperationalReportAsync("purchases", fromDate, toDate, null, warehouseId);
+        if (model == null) return BadRequest("Invalid report date range or warehouse.");
+        return View("Operational", model);
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> GrossMarginReport(DateTime? fromDate, DateTime? toDate, long? warehouseId)
+    {
+        var model = await BuildOperationalReportAsync("gross-margin", fromDate, toDate, null, warehouseId);
+        if (model == null) return BadRequest("Invalid report date range or warehouse.");
+        return View("Operational", model);
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> ExpiryReport(DateTime? asOfDate, long? warehouseId)
+    {
+        var model = await BuildOperationalReportAsync("expiry", null, null, asOfDate, warehouseId);
+        if (model == null) return BadRequest("Invalid warehouse.");
+        return View("Operational", model);
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> DeadStockReport(DateTime? asOfDate, long? warehouseId)
+    {
+        var model = await BuildOperationalReportAsync("dead-stock", null, null, asOfDate, warehouseId);
+        if (model == null) return BadRequest("Invalid warehouse.");
+        return View("Operational", model);
+    }
+
+    [HttpGet]
     public async Task<IActionResult> StockSummaryReport(long? warehouseId)
     {
         var model = await BuildOperationalReportAsync("stock-summary", null, null, null, warehouseId);
@@ -570,7 +610,7 @@ public class ReportsController : Controller
     {
         var asOf = DateTime.UtcNow.Date;
         var settings = await _db.BusinessSettingses.AsNoTracking().FirstOrDefaultAsync();
-        var warningDays = Math.Max(0, settings?.ExpiryWarningDays ?? 30);
+        var warningDays = Math.Max(0, (int)(settings?.ExpiryWarningDays ?? 30));
         var through = asOf.AddDays(warningDays);
         var accessible = await GetAccessibleWarehouseIdsAsync();
 
@@ -616,7 +656,7 @@ public class ReportsController : Controller
     {
         var asOf = DateTime.UtcNow.Date;
         var settings = await _db.BusinessSettingses.AsNoTracking().FirstOrDefaultAsync();
-        var thresholdDays = Math.Clamp(settings?.DeadStockDays ?? 90, 1, 3650);
+        var thresholdDays = Math.Clamp((int)(settings?.DeadStockDays ?? 90), 1, 3650);
         var cutoff = asOf.AddDays(-thresholdDays);
         var accessible = await GetAccessibleWarehouseIdsAsync();
 
@@ -667,7 +707,9 @@ public class ReportsController : Controller
 
         var resultRows = batchRows.Select(x =>
         {
-            var last = latestMovements.GetValueOrDefault(x.Batch.ProductBatchId) ?? x.Batch.FirstReceivedUtc;
+            DateTime? last = latestMovements.TryGetValue(x.Batch.ProductBatchId, out var lastMovementUtc)
+                ? lastMovementUtc
+                : x.Batch.FirstReceivedUtc;
             return new DeadStockReportRowViewModel
             {
                 ProductId = x.Product.ProductId,
@@ -687,6 +729,15 @@ public class ReportsController : Controller
         .ToList();
 
         return new DeadStockReportViewModel { AsOfDate = asOf, ThresholdDays = thresholdDays, Rows = resultRows };
+    }
+
+    private async Task<List<AIMS.Entities.Warehouse>> GetAccessibleWarehousesAsync()
+    {
+        var allowedIds = await GetAccessibleWarehouseIdsAsync();
+        return (await _warehouseFacade.GetWarehousesAsync())
+            .Where(x => allowedIds.Contains(x.WarehouseId))
+            .OrderBy(x => x.Name)
+            .ToList();
     }
 
     private async Task<HashSet<long>> GetAccessibleWarehouseIdsAsync()
