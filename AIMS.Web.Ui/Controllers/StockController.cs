@@ -200,6 +200,9 @@ public class StockController : Controller
     public async Task<IActionResult> CreateAdjustment(StockAdjustmentViewModel model)
     {
         model.Lines ??= new List<StockAdjustmentLineViewModel>();
+        if (string.Equals(model.ChangeKind, "OpeningStock", StringComparison.OrdinalIgnoreCase) &&
+            !User.IsInRole("Owner"))
+            return Forbid();
 
         var products = await _productFacade.GetProductsAsync();
         var activeProducts = products.Where(x => x.IsActive).ToDictionary(x => x.ProductId);
@@ -268,6 +271,9 @@ public class StockController : Controller
         var change = await _changeFacade.GetStockChangeByIdAsync(id);
         if (document == null || change == null || !IsAdjustmentDraft(document))
             return NotFound();
+        if (string.Equals(change.ChangeKind, "OpeningStock", StringComparison.OrdinalIgnoreCase) &&
+            !User.IsInRole("Owner"))
+            return Forbid();
 
         var lines = (await _changeLineFacade.GetStockChangeLinesAsync())
             .Where(x => x.DocumentId == id)
@@ -309,6 +315,10 @@ public class StockController : Controller
         var change = await _changeFacade.GetStockChangeByIdAsync(id);
         if (document == null || change == null || !IsAdjustmentDraft(document))
             return NotFound();
+        if ((string.Equals(change.ChangeKind, "OpeningStock", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(model.ChangeKind, "OpeningStock", StringComparison.OrdinalIgnoreCase)) &&
+            !User.IsInRole("Owner"))
+            return Forbid();
 
         var existingLines = (await _changeLineFacade.GetStockChangeLinesAsync())
             .Where(x => x.DocumentId == id)
@@ -375,7 +385,9 @@ public class StockController : Controller
 
         var actorId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var parsedActor)
             ? parsedActor : Guid.Empty;
-        if (actorId == Guid.Empty)
+        if (actorId == Guid.Empty ||
+            (string.Equals(change.ChangeKind, "OpeningStock", StringComparison.OrdinalIgnoreCase) &&
+             !User.IsInRole("Owner")))
             return Forbid();
 
         var lines = await _db.StockChangeLines.AsNoTracking()
@@ -517,6 +529,13 @@ public class StockController : Controller
         var isPhysicalCount = string.Equals(
             model.ChangeKind?.Trim(), "CountAdjustment", StringComparison.OrdinalIgnoreCase);
 
+        var isOpeningStock = string.Equals(
+            model.ChangeKind?.Trim(), "OpeningStock", StringComparison.OrdinalIgnoreCase);
+        if (isOpeningStock && !User.IsInRole("Owner"))
+            ModelState.AddModelError(nameof(model.ChangeKind), "Only the Owner can prepare opening stock.");
+        if (isOpeningStock && isPhysicalCount)
+            ModelState.AddModelError(nameof(model.ChangeKind), "Opening stock is a baseline quantity, not a physical-count variance.");
+
         var lineWarehouseIds = model.Lines
             .Select(line => batches.FirstOrDefault(batch => batch.ProductBatchId == line.ProductBatchId))
             .Where(batch => batch != null)
@@ -550,6 +569,40 @@ public class StockController : Controller
             .GroupBy(x => (x.ProductBatchId, Bucket: x.Bucket.Trim().ToUpperInvariant()))
             .ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity));
 
+        if (isOpeningStock && lineWarehouseIds.Count == 1)
+        {
+            var openingWarehouseId = lineWarehouseIds[0];
+            foreach (var productId in model.Lines.Select(x => x.ProductId).Where(x => x > 0).Distinct())
+            {
+                var productBalance = await _db.ProductStockBalances.AsNoTracking()
+                    .SingleOrDefaultAsync(x => x.WarehouseId == openingWarehouseId && x.ProductId == productId);
+                var hasNonZeroBucketOrVersion = await (
+                    from balance in _db.StockBalances.AsNoTracking()
+                    join batch in _db.ProductBatches.AsNoTracking()
+                        on balance.ProductBatchId equals batch.ProductBatchId
+                    where batch.WarehouseId == openingWarehouseId && batch.ProductId == productId &&
+                          (balance.Quantity != 0m || balance.MovementVersion != 0)
+                    select balance.ProductBatchId
+                ).AnyAsync();
+                var hasMovementHistory = await (
+                    from movement in _db.StockMovements.AsNoTracking()
+                    join batch in _db.ProductBatches.AsNoTracking()
+                        on movement.ProductBatchId equals batch.ProductBatchId
+                    where batch.WarehouseId == openingWarehouseId && movement.ProductId == productId
+                    select movement.StockMovementId
+                ).AnyAsync();
+
+                if ((productBalance != null &&
+                     (productBalance.Quantity != 0m || productBalance.InventoryValue != 0m ||
+                      productBalance.MovementVersion != 0)) ||
+                    hasNonZeroBucketOrVersion || hasMovementHistory)
+                {
+                    ModelState.AddModelError(nameof(model.Lines),
+                        $"Opening stock for product {productId} is allowed only when the warehouse/product has no prior stock or movement history.");
+                }
+            }
+        }
+
         foreach (var line in model.Lines)
         {
             var productFound = products.TryGetValue(line.ProductId, out var product);
@@ -569,6 +622,16 @@ public class StockController : Controller
             var bucketKey = (line.ProductBatchId, line.Bucket.Trim().ToUpperInvariant());
             var currentQuantity = existingBalances.GetValueOrDefault(bucketKey, 0m);
             decimal effectiveDelta;
+
+            if (isOpeningStock)
+            {
+                if (!string.Equals(line.Bucket.Trim(), "Available", StringComparison.OrdinalIgnoreCase))
+                    ModelState.AddModelError(nameof(model.Lines), "Opening stock must enter the Available bucket.");
+                if (line.QuantityDelta <= 0m)
+                    ModelState.AddModelError(nameof(model.Lines), "Opening stock quantity must be greater than zero.");
+                if (currentQuantity != 0m)
+                    ModelState.AddModelError(nameof(model.Lines), "Opening stock can only be applied to an empty batch bucket.");
+            }
 
             if (isPhysicalCount)
             {
