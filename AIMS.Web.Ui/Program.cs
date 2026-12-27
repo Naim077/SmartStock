@@ -68,12 +68,12 @@ builder.Services
     .AddEntityFrameworkStores<ApplicationDbContext>()
     .AddDefaultTokenProviders();
 
-// Authentication cookie settings
+// Revalidate security stamps frequently so role, password and deactivation changes revoke sessions promptly.\nbuilder.Services.Configure<SecurityStampValidatorOptions>(options =>\n{\n    options.ValidationInterval = TimeSpan.FromSeconds(45);\n});\n\n// Authentication cookie settings
 builder.Services.ConfigureApplicationCookie(options =>
 {
     options.LoginPath = "/Account/Login";
     options.AccessDeniedPath = "/Account/AccessDenied";
-    options.ExpireTimeSpan = TimeSpan.FromHours(8);
+    options.ExpireTimeSpan = TimeSpan.FromMinutes(30);
     options.SlidingExpiration = true;
 });
 
@@ -83,7 +83,7 @@ var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
     var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
-    var defaultRoles = new[] { "Owner", "Manager", "Sales Staff", "Storekeeper" };
+    var defaultRoles = new[] { "Owner", "Manager", "Sales Staff", "Storekeeper", "Customer" };
 
     foreach (var roleName in defaultRoles)
     {
