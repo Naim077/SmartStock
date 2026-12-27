@@ -55,6 +55,10 @@ public sealed class InventoryPostingService : IInventoryPostingService
             var expectedStatus = kind.Equals("StockChange", StringComparison.OrdinalIgnoreCase)
                 ? "Submitted"
                 : "Draft";
+
+            if (kind.Equals("Sale", StringComparison.OrdinalIgnoreCase) &&
+                string.IsNullOrWhiteSpace(document.DocumentNo))
+                await AssignSequentialInvoiceNumberAsync(document);
             if (!document.Status.Equals(expectedStatus, StringComparison.OrdinalIgnoreCase))
                 return await FailAsync(tx, kind.Equals("StockChange", StringComparison.OrdinalIgnoreCase)
                     ? "Only submitted stock adjustments can be approved and posted."
@@ -183,6 +187,40 @@ public sealed class InventoryPostingService : IInventoryPostingService
         {
             return await FailAsync(tx, "The posting failed. No inventory changes were committed.");
         }
+    }
+
+    private async Task AssignSequentialInvoiceNumberAsync(Document document)
+    {
+        // The posting transaction is serializable. Locking the singleton settings
+        // row serializes invoice-number allocation across concurrent sale postings.
+        var settings = await _db.BusinessSettingses
+            .FromSqlInterpolated($"SELECT * FROM [ss].[BusinessSettings] WITH (UPDLOCK, HOLDLOCK) WHERE [SettingsId] = 1")
+            .AsNoTracking()
+            .SingleOrDefaultAsync();
+
+        var prefix = new string((settings?.InvoicePrefix ?? "INV")
+            .Trim()
+            .Where(character => char.IsLetterOrDigit(character) || character is '-' or '_')
+            .Take(20)
+            .ToArray());
+        if (string.IsNullOrWhiteSpace(prefix))
+            prefix = "INV";
+
+        var seriesPrefix = $"{prefix}-{DateTime.UtcNow:yyyy}-";
+        var latestNumber = await _db.Documents.AsNoTracking()
+            .Where(x => x.DocumentKind == "Sale" && x.DocumentNo != null &&
+                        x.DocumentNo.StartsWith(seriesPrefix))
+            .OrderByDescending(x => x.DocumentId)
+            .Select(x => x.DocumentNo)
+            .FirstOrDefaultAsync();
+
+        long currentSequence = 0;
+        if (!string.IsNullOrWhiteSpace(latestNumber) &&
+            latestNumber.StartsWith(seriesPrefix, StringComparison.Ordinal) &&
+            long.TryParse(latestNumber[seriesPrefix.Length..], out var parsedSequence))
+            currentSequence = parsedSequence;
+
+        document.DocumentNo = $"{seriesPrefix}{checked(currentSequence + 1):D6}";
     }
 
     private async Task<string?> ApplyGoodsReceiptAsync(Document document, Posting posting)
