@@ -392,13 +392,13 @@ public class ReportsController : Controller
                     orderby product.Name, warehouse.Name
                     select new
                     {
-                        balance.ProductId, product.Name, product.Sku, warehouse.Name,
+                        balance.ProductId, ProductName = product.Name, product.Sku, WarehouseName = warehouse.Name,
                         balance.WarehouseId, balance.Quantity, balance.InventoryValue
                     }).Take(5000).ToListAsync();
                 model.Rows = rows.Select(x => new OperationalReportRowViewModel
                 {
                     Reference = x.ProductId.ToString(CultureInfo.InvariantCulture),
-                    Name = x.Name,
+                    Name = x.ProductName,
                     Details = $"{x.Sku} · {x.WarehouseName}",
                     Quantity = x.Quantity,
                     Amount = x.InventoryValue,
@@ -477,7 +477,7 @@ public class ReportsController : Controller
                     where selectedWarehouseIds.Contains(balance.WarehouseId) && balance.Quantity > 0
                     select new
                     {
-                        balance.ProductId, product.Name, product.Sku, warehouse.Name,
+                        balance.ProductId, ProductName = product.Name, product.Sku, WarehouseName = warehouse.Name,
                         balance.WarehouseId, balance.Quantity, balance.InventoryValue
                     }).Take(5000).ToListAsync();
 
@@ -499,8 +499,8 @@ public class ReportsController : Controller
                     {
                         Date = hasMovement ? last : null,
                         Reference = x.ProductId.ToString(CultureInfo.InvariantCulture),
-                        Name = x.Name,
-                        Details = $"{x.Sku} · {x.Name1}",
+                        Name = x.ProductName,
+                        Details = $"{x.Sku} · {x.WarehouseName}",
                         Quantity = x.Quantity,
                         Amount = x.InventoryValue,
                         CurrencyCode = model.CurrencyCode,
