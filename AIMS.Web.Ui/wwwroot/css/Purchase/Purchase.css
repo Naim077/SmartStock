@@ -372,3 +372,34 @@
         flex: 1;
     }
 }
+
+
+/* SmartStock blue design-system bridge for purchasing screens. */
+.purchase-page { color:var(--text); }
+.purchase-eyebrow { color:var(--primary); }
+.purchase-heading h1 { color:var(--text); }
+.purchase-heading p,.purchase-stat-top,.purchase-table-footer { color:var(--muted); }
+.purchase-btn { min-height:40px; border-radius:9px; border-color:var(--border); transition:background-color var(--motion-base) ease,border-color var(--motion-base) ease,color var(--motion-base) ease,transform var(--motion-fast) ease; }
+.purchase-btn-light { background:var(--surface); color:var(--text); }
+.purchase-btn-light:hover { background:var(--primary-soft); border-color:var(--primary); color:var(--primary); }
+.purchase-btn-primary { background:var(--primary); border-color:var(--primary); color:#fff; }
+.purchase-btn-primary:hover { background:var(--primary-hover); border-color:var(--primary-hover); color:#fff; transform:translateY(-1px); }
+.purchase-stat,.purchase-list-card { background:var(--surface); border-color:var(--border); border-radius:14px; box-shadow:var(--shadow); }
+.purchase-stat-top i { color:var(--primary); }
+.purchase-stat strong,.purchase-list-header h2,.purchase-table-footer strong { color:var(--text); }
+.purchase-stat small,.purchase-list-header p { color:var(--muted); }
+.purchase-list-header { border-bottom-color:var(--border); }
+.purchase-search,.purchase-filters select { border-color:var(--border); border-radius:9px; background:var(--surface); color:var(--text); min-height:40px; }
+.purchase-search input { color:var(--text); font-size:13px; }
+.purchase-search:focus-within { border-color:var(--primary); box-shadow:0 0 0 3px color-mix(in srgb,var(--primary) 15%,transparent); }
+.purchase-filter-btn { min-height:40px; border-radius:9px; background:var(--primary-soft); color:var(--primary); }
+.purchase-table thead { background:var(--surface-soft); }
+.purchase-table th { color:var(--muted); font-size:10px; }
+.purchase-table td { border-top-color:var(--border); color:var(--muted); font-size:12px; }
+.purchase-po-number,.purchase-supplier { color:var(--text); }
+.purchase-subtext { color:var(--muted); }
+.purchase-empty { color:var(--muted); }
+.purchase-table-footer { border-top-color:var(--border); }
+.purchase-workflow-note { background:var(--surface-soft); border-color:var(--border); color:var(--muted); border-radius:10px; }
+.purchase-workflow-note i { color:var(--primary); }
+:root[data-theme="dark"] .purchase-table thead { background:var(--surface-soft); }
