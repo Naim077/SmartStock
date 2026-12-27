@@ -1,0 +1,50 @@
+@model List<AIMS.Web.Ui.Models.CustomerOrderRequestRowViewModel>
+@{
+    ViewData["Title"] = "Customer requests";
+    Layout = "_PrivateLayout";
+    var selected = (string?)ViewBag.SelectedStatus ?? "Submitted";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading"><div><span class="eyebrow">SALES WORKFLOW</span><h1>Customer order requests</h1><p class="page-description">Review requests, convert accepted requests into draft sales, or reject with a reason.</p></div></section>
+    @if (TempData["SuccessMessage"] != null) { <div class="notice notice-success" role="status">@TempData["SuccessMessage"]</div> }
+    @if (TempData["ErrorMessage"] != null) { <div class="notice notice-warning" role="alert">@TempData["ErrorMessage"]</div> }
+    <section class="card">
+        <form method="get" asp-action="Index" class="toolbar">
+            <select name="status">
+                <option value="Submitted" selected="@(selected == "Submitted")">Submitted</option>
+                <option value="Converted" selected="@(selected == "Converted")">Converted</option>
+                <option value="Rejected" selected="@(selected == "Rejected")">Rejected</option>
+                <option value="Cancelled" selected="@(selected == "Cancelled")">Cancelled</option>
+                <option value="All" selected="@(selected == "All")">All</option>
+            </select>
+            <button class="button button-secondary" type="submit">Filter</button>
+        </form>
+        @if (!Model.Any()) { <div class="empty-state"><strong>No requests</strong><p>There are no customer requests for this filter.</p></div> }
+        @foreach (var request in Model)
+        {
+            <article class="card" style="margin:16px 0">
+                <div class="card-header"><div><h2 class="card-title">Request #@request.RequestId</h2><p>@request.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy")</p></div><span class="status">@request.Status</span></div>
+                <div class="table-wrap"><table class="data-table"><thead><tr><th>Product</th><th>Quantity</th><th>Unit price at request</th></tr></thead><tbody>
+                @foreach(var line in request.Lines) { <tr><td>@line.ProductName</td><td>@line.Quantity.ToString("N2") @line.Unit</td><td>@request.CurrencyCode @line.UnitPriceAtSubmission.ToString("N2")</td></tr> }
+                </tbody></table></div>
+                <div class="card-footer">
+                    <strong>Indicative total: @request.CurrencyCode @request.RequestedTotal.ToString("N2")</strong>
+                    @if (!string.IsNullOrWhiteSpace(request.RejectionReason)) { <p>Rejection: @request.RejectionReason</p> }
+                    @if (request.Status == "Submitted")
+                    {
+                        <div class="page-actions">
+                            <a asp-action="Convert" asp-route-id="@request.RequestId" class="button button-primary">Prepare draft sale</a>
+                            <form asp-action="Reject" method="post" class="page-actions">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="id" value="@request.RequestId" />
+                                <input name="reason" maxlength="1000" required placeholder="Rejection reason" />
+                                <button type="submit" class="button button-secondary">Reject</button>
+                            </form>
+                        </div>
+                    }
+                    @if (request.ConvertedSaleId.HasValue) { <a asp-controller="Sales" asp-action="Edit" asp-route-id="@request.ConvertedSaleId" class="button button-secondary">Open draft sale #@request.ConvertedSaleId</a> }
+                </div>
+            </article>
+        }
+    </section>
+</main>
