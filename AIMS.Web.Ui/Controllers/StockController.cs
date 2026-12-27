@@ -1,4 +1,7 @@
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using AIMS.DataAccess;
 using AIMS.Entities;
 using AIMS.Facade.Interface;
@@ -229,6 +232,7 @@ public class StockController : Controller
             };
             await _documentFacade.AddDocumentAsync(document);
 
+            var firstBatch = batches.Single(x => x.ProductBatchId == model.Lines[0].ProductBatchId);
             var change = new StockChange
             {
                 DocumentId = document.DocumentId,
@@ -236,7 +240,8 @@ public class StockController : Controller
                 Reason = model.Reason.Trim(),
                 EvidenceReference = string.IsNullOrWhiteSpace(model.EvidenceReference)
                     ? null
-                    : model.EvidenceReference.Trim()
+                    : model.EvidenceReference.Trim(),
+                WarehouseId = firstBatch.WarehouseId
             };
             await _changeFacade.AddStockChangeAsync(change);
 
@@ -329,6 +334,7 @@ public class StockController : Controller
             change.EvidenceReference = string.IsNullOrWhiteSpace(model.EvidenceReference)
                 ? null
                 : model.EvidenceReference.Trim();
+            change.WarehouseId = batches.Single(x => x.ProductBatchId == model.Lines[0].ProductBatchId).WarehouseId;
             await _changeFacade.UpdateStockChangeAsync(change);
 
             await DeleteAdjustmentLines(id);
@@ -345,6 +351,97 @@ public class StockController : Controller
             await LoadAdjustmentFormData();
             return View(model);
         }
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> SubmitAdjustment(long id)
+    {
+        var document = await _db.Documents.SingleOrDefaultAsync(x => x.DocumentId == id);
+        var change = await _db.StockChanges.SingleOrDefaultAsync(x => x.DocumentId == id);
+        if (document == null || change == null || !IsAdjustmentDraft(document))
+            return NotFound();
+
+        var actorId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var parsedActor)
+            ? parsedActor : Guid.Empty;
+        if (actorId == Guid.Empty)
+            return Forbid();
+
+        var lines = await _db.StockChangeLines.AsNoTracking()
+            .Where(x => x.DocumentId == id)
+            .OrderBy(x => x.LineId)
+            .ToListAsync();
+        if (lines.Count == 0)
+        {
+            TempData["ErrorMessage"] = "Add at least one adjustment line before submitting.";
+            return RedirectToAction(nameof(Adjustments));
+        }
+
+        if (lines.Any(x => !x.ExpectedQuantity.HasValue ||
+                           !x.CountedQuantity.HasValue ||
+                           !x.CapturedProductMovementVersion.HasValue ||
+                           !x.CapturedBucketMovementVersion.HasValue))
+        {
+            TempData["ErrorMessage"] = "This draft has no inventory snapshot. Reopen and save it again before submitting.";
+            return RedirectToAction(nameof(Adjustments));
+        }
+
+        var batches = await _db.ProductBatches.AsNoTracking()
+            .Where(x => lines.Select(line => line.ProductBatchId).Contains(x.ProductBatchId))
+            .ToListAsync();
+        var allowedWarehouseIds = (await GetAccessibleWarehousesAsync()).Select(x => x.WarehouseId).ToHashSet();
+        if (batches.Count != lines.Select(x => x.ProductBatchId).Distinct().Count() ||
+            batches.Any(x => !allowedWarehouseIds.Contains(x.WarehouseId)))
+            return Forbid();
+
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+        try
+        {
+            var versionExists = await _db.DocumentVersions.AnyAsync(x =>
+                x.DocumentId == id && x.VersionNo == document.CurrentVersionNo);
+            if (versionExists)
+            {
+                TempData["ErrorMessage"] = "This adjustment version already has a snapshot and cannot be resubmitted.";
+                await transaction.RollbackAsync();
+                return RedirectToAction(nameof(Adjustments));
+            }
+
+            var payload = JsonSerializer.Serialize(new
+            {
+                document.DocumentId,
+                document.DocumentKind,
+                document.CurrentVersionNo,
+                document.CurrencyCode,
+                change.ChangeKind,
+                change.Reason,
+                change.EvidenceReference,
+                change.WarehouseId,
+                Lines = lines
+            });
+            _db.DocumentVersions.Add(new DocumentVersion
+            {
+                DocumentId = id,
+                VersionNo = document.CurrentVersionNo,
+                PayloadHash = SHA256.HashData(Encoding.UTF8.GetBytes(payload)),
+                SnapshotJson = payload,
+                CapturedByUserId = actorId,
+                CapturedUtc = DateTime.UtcNow
+            });
+
+            document.Status = "Submitted";
+            await _db.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            TempData["SuccessMessage"] = "Adjustment submitted for Owner/Manager approval. Stock has not changed.";
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            _db.ChangeTracker.Clear();
+            TempData["ErrorMessage"] = "The adjustment could not be submitted. No stock changes were committed.";
+        }
+
+        return RedirectToAction(nameof(Adjustments));
     }
 
     [HttpPost]
@@ -532,6 +629,16 @@ public class StockController : Controller
             };
             await _documentLineFacade.AddDocumentLineAsync(documentLine);
 
+            var batch = await _db.ProductBatches.AsNoTracking()
+                .SingleAsync(x => x.ProductBatchId == line.ProductBatchId);
+            var bucketBalance = await _db.StockBalances.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.ProductBatchId == line.ProductBatchId &&
+                                           x.Bucket == line.Bucket.Trim());
+            var productBalance = await _db.ProductStockBalances.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.WarehouseId == batch.WarehouseId &&
+                                           x.ProductId == line.ProductId);
+            var expectedQuantity = bucketBalance?.Quantity ?? 0m;
+
             var changeLine = new StockChangeLine
             {
                 LineId = documentLine.LineId,
@@ -539,7 +646,11 @@ public class StockController : Controller
                 ProductId = line.ProductId,
                 ProductBatchId = line.ProductBatchId,
                 Bucket = line.Bucket.Trim(),
-                QuantityDelta = line.QuantityDelta
+                QuantityDelta = line.QuantityDelta,
+                ExpectedQuantity = expectedQuantity,
+                CountedQuantity = expectedQuantity + line.QuantityDelta,
+                CapturedProductMovementVersion = productBalance?.MovementVersion ?? 0,
+                CapturedBucketMovementVersion = bucketBalance?.MovementVersion ?? 0
             };
             await _changeLineFacade.AddStockChangeLineAsync(changeLine);
         }
