@@ -98,6 +98,11 @@ The payment flows are now separated by business purpose:
 
 - Posted sales receive a configured-prefix, year-scoped sequence while the serializable posting transaction holds the settings row lock. Sales Staff can open and print only their own posted invoices within assigned warehouses; Owner/Manager access is warehouse-scoped.
 
+## Additional report coverage
+
+- Added filtered Sales, Purchases / Goods Receipts, Gross Margin, Stock Summary, Expiry, and Dead Stock reports with warehouse scoping and CSV export. Gross margin subtracts posted return credits and the recovered inventory value of posted returns. Existing Customer Dues, Supplier Payables, and Stock Ledger reports remain available.
+- Employee and customer password creation/change now enforce the SRS 12-character minimum. This does not yet provide SMTP delivery or the documented short recovery-code fallback.
+
 ## Remaining SRS gaps
 
 The following items are still incomplete or have not been demonstrated against acceptance tests:
