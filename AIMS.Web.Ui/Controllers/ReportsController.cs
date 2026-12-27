@@ -109,45 +109,10 @@ public class ReportsController : Controller
         return View(await BuildSupplierPayablesAsync((asOfDate ?? DateTime.UtcNow.Date).Date));
     }
 
-    [HttpGet]
-    public async Task<IActionResult> SalesReport(DateTime? fromDate, DateTime? toDate, long? warehouseId)
-    {
-        var model = await BuildOperationalReportAsync("sales", fromDate, toDate, null, warehouseId);
-        if (model == null) return BadRequest("Invalid report date range or warehouse.");
-        return View("Operational", model);
-    }
 
-    [HttpGet]
-    public async Task<IActionResult> PurchasesReport(DateTime? fromDate, DateTime? toDate, long? warehouseId)
-    {
-        var model = await BuildOperationalReportAsync("purchases", fromDate, toDate, null, warehouseId);
-        if (model == null) return BadRequest("Invalid report date range or warehouse.");
-        return View("Operational", model);
-    }
 
-    [HttpGet]
-    public async Task<IActionResult> GrossMarginReport(DateTime? fromDate, DateTime? toDate, long? warehouseId)
-    {
-        var model = await BuildOperationalReportAsync("gross-margin", fromDate, toDate, null, warehouseId);
-        if (model == null) return BadRequest("Invalid report date range or warehouse.");
-        return View("Operational", model);
-    }
 
-    [HttpGet]
-    public async Task<IActionResult> ExpiryReport(DateTime? asOfDate, long? warehouseId)
-    {
-        var model = await BuildOperationalReportAsync("expiry", null, null, asOfDate, warehouseId);
-        if (model == null) return BadRequest("Invalid warehouse.");
-        return View("Operational", model);
-    }
 
-    [HttpGet]
-    public async Task<IActionResult> DeadStockReport(DateTime? asOfDate, long? warehouseId)
-    {
-        var model = await BuildOperationalReportAsync("dead-stock", null, null, asOfDate, warehouseId);
-        if (model == null) return BadRequest("Invalid warehouse.");
-        return View("Operational", model);
-    }
 
     [HttpGet]
     public async Task<IActionResult> StockSummaryReport(long? warehouseId)
