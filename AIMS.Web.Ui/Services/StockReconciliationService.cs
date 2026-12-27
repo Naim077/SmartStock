@@ -91,8 +91,8 @@ public sealed class StockReconciliationService
                 x => BucketKey(x.ProductBatchId, x.Bucket), x => x.Quantity, StringComparer.OrdinalIgnoreCase);
             var actualBucketMap = actualBuckets.ToDictionary(
                 x => BucketKey(x.ProductBatchId, x.Bucket), x => x.Quantity, StringComparer.OrdinalIgnoreCase);
-            var bucketProductMap = actualBuckets.ToDictionary(
-                x => BucketKey(x.ProductBatchId, x.Bucket), x => x.ProductId, StringComparer.OrdinalIgnoreCase);
+            var batchProducts = await _db.ProductBatches.AsNoTracking()
+                .ToDictionaryAsync(x => x.ProductBatchId, x => x.ProductId, cancellationToken);
 
             var expectedProductRows = await (
                 from movement in _db.StockMovements.AsNoTracking()
@@ -135,7 +135,7 @@ public sealed class StockReconciliationService
                 var parsed = key.Split('|');
                 var batchId = long.Parse(parsed[0], System.Globalization.CultureInfo.InvariantCulture);
                 var bucket = parsed[1];
-                bucketProductMap.TryGetValue(key, out var productId);
+                var productId = batchProducts.GetValueOrDefault(batchId);
                 var delta = Money(actual - expected);
                 discrepancies.Add(new ReconciliationDiscrepancy(
                     $"StockReconciliation:Bucket:{batchId}:{bucket.ToUpperInvariant()}",
@@ -175,7 +175,9 @@ public sealed class StockReconciliationService
                 var activeAlerts = await _db.Alerts
                     .Where(x => x.AlertKind == JobType && x.ResolvedUtc == null)
                     .ToListAsync(cancellationToken);
-                var activeByKey = activeAlerts.ToDictionary(x => x.ConditionKey, StringComparer.Ordinal);
+                var activeByKey = activeAlerts
+                    .GroupBy(x => x.ConditionKey, StringComparer.Ordinal)
+                    .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.LastObservedUtc).First(), StringComparer.Ordinal);
 
                 foreach (var discrepancy in discrepancies)
                 {
@@ -247,7 +249,6 @@ public sealed class StockReconciliationService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Stock reconciliation failed for JobRunId={JobRunId}.", job.JobRunId);
-            await _db.Database.RollbackTransactionAsync(cancellationToken);
             _db.ChangeTracker.Clear();
             var failedJob = await _db.JobRuns.SingleOrDefaultAsync(x => x.JobRunId == job.JobRunId, cancellationToken);
             if (failedJob != null)
