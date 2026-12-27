@@ -230,6 +230,9 @@ public class PaymentController : Controller
             (model.PaymentKind != "CustomerReceipt" || !model.SaleId.HasValue))
             return Forbid();
 
+        if (model.PaymentKind == "CustomerReceipt" && !model.SaleId.HasValue)
+            ModelState.AddModelError(nameof(model.SaleId), "Select the posted invoice this receipt will settle.");
+
         if (model.PaymentKind == "CustomerReceipt" && model.SaleId.HasValue)
         {
             var sale = await _db.Sales.AsNoTracking()
@@ -605,13 +608,15 @@ public class PaymentController : Controller
                 }
             }
         }
-        else if (string.Equals(status, "FAILED", StringComparison.OrdinalIgnoreCase))
+        else if (string.Equals(status, "FAILED", StringComparison.OrdinalIgnoreCase) &&
+                 (doc.Status == "Pending" || doc.Status == "Initiated"))
         {
             await AppendSettlementEventAsync(doc, payment, "Failed", tranId, "IPN reported failure");
             doc.Status = "Failed";
             await _db.SaveChangesAsync();
         }
-        else if (string.Equals(status, "CANCELLED", StringComparison.OrdinalIgnoreCase))
+        else if (string.Equals(status, "CANCELLED", StringComparison.OrdinalIgnoreCase) &&
+                 (doc.Status == "Pending" || doc.Status == "Initiated"))
         {
             await AppendSettlementEventAsync(doc, payment, "Cancelled", tranId, "IPN reported cancellation");
             doc.Status = "Cancelled";
