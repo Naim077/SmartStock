@@ -35,6 +35,7 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, Identi
     public DbSet<NotificationDelivery> NotificationDeliveries { get; set; } = null!;
     public DbSet<OpeningAccountBalance> OpeningAccountBalances { get; set; } = null!;
     public DbSet<Payment> Payments { get; set; } = null!;
+    public DbSet<RefundObligation> RefundObligations { get; set; } = null!;
     public DbSet<PaymentReversal> PaymentReversals { get; set; } = null!;
     public DbSet<PaymentSettlementEvent> PaymentSettlementEvents { get; set; } = null!;
     public DbSet<Permission> Permissions { get; set; } = null!;
@@ -86,6 +87,31 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, Identi
             .IsUnique()
             .HasFilter("[UserId] IS NOT NULL");
 
+
+        modelBuilder.Entity<Payment>()
+            .HasOne<Sale>()
+            .WithMany()
+            .HasForeignKey(x => x.AppliedToSaleId)
+            .OnDelete(DeleteBehavior.NoAction);
+
+        modelBuilder.Entity<RefundObligation>()
+            .HasOne<Document>()
+            .WithMany()
+            .HasForeignKey(x => x.SourceDocumentId)
+            .OnDelete(DeleteBehavior.NoAction);
+        modelBuilder.Entity<RefundObligation>()
+            .HasOne<Customer>()
+            .WithMany()
+            .HasForeignKey(x => x.CustomerId)
+            .OnDelete(DeleteBehavior.NoAction);
+        modelBuilder.Entity<RefundObligation>()
+            .HasOne<UserProfile>()
+            .WithMany()
+            .HasForeignKey(x => x.CreatedByUserId)
+            .HasPrincipalKey(x => x.UserId)
+            .OnDelete(DeleteBehavior.NoAction);
+        modelBuilder.Entity<RefundObligation>()
+            .HasIndex(x => x.SourceDocumentId).IsUnique();
 
         // FK_AccountAllocation_Credit
         modelBuilder.Entity<AccountAllocation>()
