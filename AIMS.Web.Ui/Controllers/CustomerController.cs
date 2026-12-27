@@ -1,7 +1,11 @@
+using System.Security.Cryptography;
+using AIMS.DataAccess;
 using AIMS.Entities;
 using AIMS.Facade.Interface;
 using AIMS.Web.Ui.Validation;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Mvc;
 
 namespace AIMS.Web.Ui.Controllers;
@@ -10,10 +14,17 @@ namespace AIMS.Web.Ui.Controllers;
 public class CustomerController : Controller
 {
     private readonly ICustomerFacade _customerFacade;
+    private readonly ApplicationDbContext _db;
+    private readonly UserManager<IdentityUser<Guid>> _userManager;
 
-    public CustomerController(ICustomerFacade customerFacade)
+    public CustomerController(
+        ICustomerFacade customerFacade,
+        ApplicationDbContext db,
+        UserManager<IdentityUser<Guid>> userManager)
     {
         _customerFacade = customerFacade;
+        _db = db;
+        _userManager = userManager;
     }
 
     [HttpGet]
@@ -50,6 +61,122 @@ public class CustomerController : Controller
         ViewBag.WalkInCustomers = allCustomers.Count(c => c.IsWalkIn);
 
         return View(customers.OrderBy(c => c.Name).ToList());
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Invite(long id)
+    {
+        var customer = await _db.Customers.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.CustomerId == id);
+        if (customer == null)
+            return NotFound();
+        if (customer.IsWalkIn || string.IsNullOrWhiteSpace(customer.Email))
+        {
+            TempData["ErrorMessage"] = "Only a registered customer with an email address can receive a portal invitation.";
+            return RedirectToAction(nameof(Index));
+        }
+        if (customer.UserId.HasValue)
+        {
+            TempData["InfoMessage"] = "This customer already has a linked portal account.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        return View(new CustomerInvitationViewModel
+        {
+            CustomerId = customer.CustomerId,
+            CustomerName = customer.Name,
+            Email = customer.Email
+        });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Invite(CustomerInvitationViewModel model)
+    {
+        var customer = await _db.Customers
+            .SingleOrDefaultAsync(x => x.CustomerId == model.CustomerId);
+        if (customer == null)
+            return NotFound();
+
+        model.CustomerName = customer.Name;
+        model.Email = customer.Email ?? string.Empty;
+
+        if (!customer.IsActive || customer.IsWalkIn || string.IsNullOrWhiteSpace(customer.Email))
+            ModelState.AddModelError(string.Empty, "Only active, registered customers with an email address can use the portal.");
+
+        if (customer.UserId.HasValue)
+            ModelState.AddModelError(string.Empty, "This customer is already linked to a portal account.");
+
+        if (!ModelState.IsValid)
+            return View(model);
+
+        var normalizedEmail = customer.Email.Trim();
+        if (await _userManager.FindByEmailAsync(normalizedEmail) != null)
+        {
+            ModelState.AddModelError(string.Empty, "This email already belongs to an Identity account. Use a unique customer email; an employee account cannot be converted to a customer account.");
+            return View(model);
+        }
+
+        var temporaryPassword = "XxA1!" + Convert.ToBase64String(RandomNumberGenerator.GetBytes(24));
+        var user = new IdentityUser<Guid>
+        {
+            Id = Guid.NewGuid(),
+            UserName = normalizedEmail,
+            Email = normalizedEmail,
+            EmailConfirmed = false,
+            LockoutEnabled = true
+        };
+
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+        try
+        {
+            var createResult = await _userManager.CreateAsync(user, temporaryPassword);
+            if (!createResult.Succeeded)
+            {
+                await transaction.RollbackAsync();
+                foreach (var error in createResult.Errors)
+                    ModelState.AddModelError(string.Empty, error.Description);
+                return View(model);
+            }
+
+            var roleResult = await _userManager.AddToRoleAsync(user, "Customer");
+            if (!roleResult.Succeeded)
+            {
+                await transaction.RollbackAsync();
+                foreach (var error in roleResult.Errors)
+                    ModelState.AddModelError(string.Empty, error.Description);
+                return View(model);
+            }
+
+            _db.UserProfiles.Add(new UserProfile
+            {
+                UserId = user.Id,
+                DisplayName = customer.Name,
+                IsActive = true,
+                MustChangePassword = true,
+                CreatedUtc = DateTime.UtcNow
+            });
+
+            customer.UserId = user.Id;
+            await _db.SaveChangesAsync();
+            await _userManager.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue);
+            await transaction.CommitAsync();
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            ModelState.AddModelError(string.Empty, "The customer portal account could not be created. No invitation was issued.");
+            return View(model);
+        }
+
+        var token = await _userManager.GeneratePasswordResetTokenAsync(user);
+        model.InvitationUrl = Url.Action(
+            "AcceptInvitation",
+            "Account",
+            new { userId = user.Id, token },
+            Request.Scheme);
+
+        return View(model);
     }
 
     [HttpGet]
