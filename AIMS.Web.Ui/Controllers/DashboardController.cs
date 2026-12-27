@@ -89,9 +89,18 @@ public class DashboardController : Controller
             .ToList();
 
         var docs = await _documents.GetDocumentsAsync();
+        var saleDocumentLookup = docs
+            .Where(x => x.DocumentKind.Equals("Sale", StringComparison.OrdinalIgnoreCase) ||
+                        x.DocumentKind.Equals("SalesInvoice", StringComparison.OrdinalIgnoreCase))
+            .ToDictionary(x => x.DocumentId);
         var sales = (await _sales.GetSalesAsync())
             .Where(x => allowedWarehouseIds.Contains(x.WarehouseId))
             .ToList();
+
+        if (User.IsInRole("Sales Staff"))
+            sales = sales.Where(x =>
+                saleDocumentLookup.TryGetValue(x.DocumentId, out var saleDocument) &&
+                saleDocument.CreatedByUserId == userId).ToList();
 
         var saleDocs = docs
             .Where(x =>
@@ -112,9 +121,11 @@ public class DashboardController : Controller
                 IsPosted(doc.Status))
             .ToList();
 
-        var purchaseOrders = (await _purchases.GetPurchaseOrdersAsync())
-            .Where(x => allowedWarehouseIds.Contains(x.WarehouseId))
-            .ToList();
+        var purchaseOrders = User.IsInRole("Owner") || User.IsInRole("Manager")
+            ? (await _purchases.GetPurchaseOrdersAsync())
+                .Where(x => allowedWarehouseIds.Contains(x.WarehouseId))
+                .ToList()
+            : new List<PurchaseOrder>();
 
         var poDocs = docs
             .Where(x => x.DocumentKind.Equals("PurchaseOrder", StringComparison.OrdinalIgnoreCase))
@@ -133,6 +144,7 @@ public class DashboardController : Controller
 
         var activity = docs
             .Where(x => saleIds.Contains(x.DocumentId) || poIds.Contains(x.DocumentId))
+            .Where(x => !User.IsInRole("Sales Staff") || saleIds.Contains(x.DocumentId))
             .OrderByDescending(x => x.CreatedUtc)
             .Take(8)
             .Select(doc => new DashboardActivityViewModel
