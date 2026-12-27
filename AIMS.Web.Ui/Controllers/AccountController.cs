@@ -184,8 +184,19 @@ public class AccountController : Controller
         if (result.Succeeded)
         {
             var signedInUser = await _userManager.FindByEmailAsync(model.Email.Trim());
-            if (signedInUser != null && await _userManager.IsInRoleAsync(signedInUser, "Customer"))
-                return RedirectToAction("Products", "CustomerPortal");
+            if (signedInUser != null)
+            {
+                var signedInProfile = await _context.UserProfiles.AsNoTracking()
+                    .SingleOrDefaultAsync(x => x.UserId == signedInUser.Id);
+                if (signedInProfile?.MustChangePassword == true)
+                {
+                    TempData["InfoMessage"] = "Change your temporary password before continuing.";
+                    return RedirectToAction(nameof(ChangePassword));
+                }
+
+                if (await _userManager.IsInRoleAsync(signedInUser, "Customer"))
+                    return RedirectToAction("Products", "CustomerPortal");
+            }
 
             if (!string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl))
                 return LocalRedirect(returnUrl);
