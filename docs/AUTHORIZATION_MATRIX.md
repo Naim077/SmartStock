@@ -59,6 +59,13 @@ The payment flows are now separated by business purpose:
 
 **Not yet acceptance-verified:** sandbox/live callback replay, concurrent requests against a real SQL Server database, scheduled worker behavior in the deployed host, customer invoice/receipt printing, actual ledger balances, old payable backfill, and supplier ledger source drill-down. Supplier balances from receipts posted before the new payable ledger entry change are not automatically backfilled.
 
+## Stock integrity reconciliation
+
+- A daily hosted worker runs stock reconciliation and records a JobRun. The Owner can inspect open discrepancies and recent runs in Administration > Stock integrity, and trigger a fresh run.
+- Batch/bucket quantity projections and warehouse/product quantity plus inventory-value projections are compared with the sum of StockMovement rows. A discrepancy opens or refreshes an Alert; once a later run finds the condition cleared, the alert is resolved.
+- The service is intentionally read-only with respect to stock and inventory balances. It reports discrepancies and never overwrites the balance projection or invents an adjustment.
+- Opening stock without corresponding movement history can appear as a discrepancy until controlled opening-balance/movement posting is implemented. Stock-count capture, approval, version invalidation and approved correction remain outstanding.
+
 ## Audit implementation
 
 - EF Core SaveChanges now creates redacted audit rows for tracked business-entity additions, edits, and deletes in the same SaveChanges/transaction. If the audit insert fails, the corresponding tracked entity changes are not committed.
@@ -76,7 +83,7 @@ The following items are still incomplete or have not been demonstrated against a
 2. **FR-AUD-01..03:** full event coverage and atomic audit verification for every required mutation, raw SQL path, logout/recovery/security event, report/export, scheduled job, and integration event. Application-level append-only does not prevent privileged database tampering.
 3. **FR-CUS-02 / FR-SUP-02 / FR-PUR-05:** backfill supplier payable entries for historical goods receipts; add approved opening supplier balances; add explicit supplier-to-receipt drill-down and reversal/reallocation handling for erroneous GRNs and supplier payments.
 4. **FR-SAL-04..05 / FR-SAL-09:** verify sequential invoice numbering and printable invoice/receipt; implement payment splits at sale confirmation if required by acceptance; add payment reversal links and explicit refund pending/confirmed lifecycle. Counter receipts can be applied as partial payments after invoice posting, but the initial sale-confirmation flow is not yet a fully evidenced split-tender workflow.
-5. **FR-STK-02 / FR-STK-04 / FR-STK-07:** scheduled stock-movement reconciliation with Owner alert, stock-count capture with movement-version invalidation and approval, and Owner-approved opening stock/account-balance posting.
+5. **FR-STK-02 / FR-STK-04 / FR-STK-07:** the daily reconciliation service now compares batch/bucket quantity balances and warehouse/product quantity plus inventory value against movement history, opens/resolves Owner-visible alerts, and records JobRun history. It never auto-corrects stock. Still missing: stock-count capture with movement-version invalidation and approval, controlled discrepancy adjustment, and Owner-approved opening stock/account-balance posting. Reconciliation results need database-backed runtime verification; an initial data set without opening movements may raise expected baseline discrepancies.
 6. **FR-RPT-01..03:** the current Reports page is not the complete required set of transaction-derived Stock Summary, Stock Ledger, Sales, Purchase/Receipt, Gross Margin, Supplier Payables, Customer Dues, Expiry and Dead Stock reports with filters and exports.
 7. **FR-AI2-07..09 / FR-CFG-03..04:** verify complete AI audit/rate-limit/monthly-budget enforcement, job status/freshness and retry visibility, and backup health against the SRS.
 8. **FR-PRD-06 / FR-PUR-06 / FR-RPT-03:** catalog import preview and the specified CSV/XLSX/PDF report/export capabilities need acceptance verification; audit CSV alone does not satisfy report exports.
