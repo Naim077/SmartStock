@@ -7,6 +7,10 @@
     <section class="page-heading">
         <div><span class="eyebrow">CUSTOMER PORTAL</span><h1>Product catalogue</h1><p class="page-description">Browse products and customer selling prices. Availability is shown without exposing stock quantities.</p></div>
     </section>
+    <div class="page-actions" style="margin-bottom:16px">
+        <a asp-action="NewOrderRequest" class="button button-primary">Request an order</a>
+        <a asp-action="OrderRequests" class="button button-secondary">My order requests</a>
+    </div>
     <section class="card">
         <form method="get" asp-action="Products" class="toolbar">
             <div class="toolbar-left">
