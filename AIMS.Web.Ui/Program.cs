@@ -68,7 +68,7 @@ builder.Services
     .AddEntityFrameworkStores<ApplicationDbContext>()
     .AddDefaultTokenProviders();
 
-// Revalidate security stamps frequently so role, password and deactivation changes revoke sessions promptly.\nbuilder.Services.Configure<SecurityStampValidatorOptions>(options =>\n{\n    options.ValidationInterval = TimeSpan.FromSeconds(45);\n});\n\n// Authentication cookie settings
+// Revalidate security stamps frequently so role, password and deactivation changes revoke sessions promptly.\nbuilder.Services.Configure<SecurityStampValidatorOptions>(options =>\n{\n    options.ValidationInterval = TimeSpan.FromSeconds(45);\n});\n\nbuilder.Services.Configure<DataProtectionTokenProviderOptions>(options =>\n{\n    options.TokenLifespan = TimeSpan.FromMinutes(30);\n});\n\n// Authentication cookie settings
 builder.Services.ConfigureApplicationCookie(options =>
 {
     options.LoginPath = "/Account/Login";
