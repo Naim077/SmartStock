@@ -60,6 +60,38 @@ public sealed class InventoryPostingService : IInventoryPostingService
                     ? "Only submitted stock adjustments can be approved and posted."
                     : "Only draft documents can be posted.");
 
+            if (kind.Equals("StockChange", StringComparison.OrdinalIgnoreCase))
+            {
+                var submittedChange = await _db.StockChanges.AsNoTracking()
+                    .SingleOrDefaultAsync(x => x.DocumentId == documentId);
+                var submittedLines = await _db.StockChangeLines.AsNoTracking()
+                    .Where(x => x.DocumentId == documentId)
+                    .OrderBy(x => x.LineId)
+                    .ToListAsync();
+                var submittedSnapshot = await _db.DocumentVersions.AsNoTracking()
+                    .SingleOrDefaultAsync(x => x.DocumentId == documentId &&
+                                               x.VersionNo == document.CurrentVersionNo);
+
+                if (submittedChange == null || submittedLines.Count == 0 || submittedSnapshot == null)
+                    return await FailAsync(tx, "The submitted adjustment snapshot is missing. Reopen and submit the draft again.");
+
+                var submittedPayload = JsonSerializer.Serialize(new
+                {
+                    document.DocumentId,
+                    document.DocumentKind,
+                    document.CurrentVersionNo,
+                    document.CurrencyCode,
+                    submittedChange.ChangeKind,
+                    submittedChange.Reason,
+                    submittedChange.EvidenceReference,
+                    submittedChange.WarehouseId,
+                    Lines = submittedLines
+                });
+                var submittedHash = SHA256.HashData(Encoding.UTF8.GetBytes(submittedPayload));
+                if (!CryptographicOperations.FixedTimeEquals(submittedHash, submittedSnapshot.PayloadHash))
+                    return await FailAsync(tx, "The submitted adjustment was changed after submission. Reopen it, review the current stock, and submit a new version.");
+            }
+
             var key = RequestKey(actorId, operation, documentId, document.CurrentVersionNo);
             var request = await _db.IdempotencyRequests.SingleOrDefaultAsync(x =>
                 x.ActorUserId == actorId && x.Operation == operation && x.RequestKey == key);
