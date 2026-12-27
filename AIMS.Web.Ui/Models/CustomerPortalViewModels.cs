@@ -78,6 +78,17 @@ public sealed class CustomerPortalPaymentViewModel
     public string Status { get; set; } = string.Empty;
 }
 
+public sealed class CustomerPortalRefundViewModel
+{
+    public long SourceDocumentId { get; set; }
+    public string Reference { get; set; } = string.Empty;
+    public DateTime CreatedUtc { get; set; }
+    public decimal Amount { get; set; }
+    public string CurrencyCode { get; set; } = "BDT";
+    public string Reason { get; set; } = string.Empty;
+    public string Status { get; set; } = "Open";
+}
+
 public sealed class CustomerPortalReturnViewModel
 {
     public long ReturnId { get; set; }
