@@ -28,6 +28,7 @@ public class PaymentController : Controller
     private readonly ILogger<PaymentController> _logger;
     private readonly CustomerPaymentPostingService _customerPaymentPostingService;
     private readonly SslCommerzReconciliationService _reconciliationService;
+    private readonly ManualPaymentPostingService _manualPaymentPostingService;
 
     public PaymentController(
         ApplicationDbContext db,
@@ -39,7 +40,8 @@ public class PaymentController : Controller
         IOptions<SslCommerzOptions> sslOptions,
         ILogger<PaymentController> logger,
         CustomerPaymentPostingService customerPaymentPostingService,
-        SslCommerzReconciliationService reconciliationService)
+        SslCommerzReconciliationService reconciliationService,
+        ManualPaymentPostingService manualPaymentPostingService)
     {
         _db = db;
         _paymentFacade = paymentFacade;
@@ -51,6 +53,7 @@ public class PaymentController : Controller
         _logger = logger;
         _customerPaymentPostingService = customerPaymentPostingService;
         _reconciliationService = reconciliationService;
+        _manualPaymentPostingService = manualPaymentPostingService;
     }
 
     [HttpGet]
