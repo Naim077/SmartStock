@@ -95,8 +95,19 @@
         const $backdrop = $('#sidebar-backdrop');
         const $toggle = $('#mobile-nav-toggle');
 
-        function setSidebarOpen(open) {
+        const drawerQuery = window.matchMedia('(max-width: 900px)');
+
+        function setSidebarOpen(open, restoreFocus) {
+            if (!drawerQuery.matches) {
+                $sidebar.removeClass('is-open').prop('inert', false).attr('aria-hidden', 'false');
+                $toggle.attr('aria-expanded', 'false').attr('aria-label', 'Open navigation');
+                $('body').removeClass('sidebar-open');
+                $backdrop.removeClass('is-visible').prop('hidden', true);
+                return;
+            }
+
             $sidebar.toggleClass('is-open', open);
+            $sidebar.prop('inert', !open).attr('aria-hidden', String(!open));
             $toggle.attr('aria-expanded', String(open));
             $toggle.attr('aria-label', open ? 'Close navigation' : 'Open navigation');
             $('body').toggleClass('sidebar-open', open);
@@ -105,41 +116,69 @@
                 $backdrop.prop('hidden', false);
                 window.requestAnimationFrame(function () {
                     $backdrop.addClass('is-visible');
+                    const $firstLink = $sidebar.find('a[href], button:not(:disabled)').filter(':visible').first();
+                    if ($firstLink.length) $firstLink.trigger('focus');
                 });
             } else {
                 $backdrop.removeClass('is-visible');
                 window.setTimeout(function () {
-                    if (!$backdrop.hasClass('is-visible')) {
-                        $backdrop.prop('hidden', true);
-                    }
-                }, 260);
+                    if (!$backdrop.hasClass('is-visible')) $backdrop.prop('hidden', true);
+                }, 240);
+
+                if (restoreFocus !== false) $toggle.trigger('focus');
             }
         }
 
+        function syncSidebarViewport() {
+            if (drawerQuery.matches) {
+                if (!$sidebar.hasClass('is-open')) {
+                    $sidebar.prop('inert', true).attr('aria-hidden', 'true');
+                }
+            } else {
+                $sidebar.removeClass('is-open').prop('inert', false).attr('aria-hidden', 'false');
+                $toggle.attr('aria-expanded', 'false').attr('aria-label', 'Open navigation');
+                $('body').removeClass('sidebar-open');
+                $backdrop.removeClass('is-visible').prop('hidden', true);
+            }
+        }
+
+        syncSidebarViewport();
+
         $toggle.on('click', function () {
-            setSidebarOpen(!$sidebar.hasClass('is-open'));
+            setSidebarOpen(!$sidebar.hasClass('is-open'), true);
         });
 
         $backdrop.on('click', function () {
-            setSidebarOpen(false);
-            $toggle.trigger('focus');
+            setSidebarOpen(false, true);
         });
 
         $sidebar.find('.sidebar-nav a').on('click', function () {
-            if (window.matchMedia('(max-width: 900px)').matches) {
-                setSidebarOpen(false);
-            }
+            if (drawerQuery.matches) setSidebarOpen(false, false);
         });
 
-        $(window).on('resize', function () {
-            if (window.innerWidth > 900 && $sidebar.hasClass('is-open')) {
-                setSidebarOpen(false);
-            }
-        });
+        $(window).on('resize', syncSidebarViewport);
 
         // Keyboard shortcuts: '/' focuses global product search; Escape closes overlays.
         $(document).on('keydown', function (e) {
-            if (e.key === '/' && !$(e.target).is('input, textarea, select')) {
+            if (drawerQuery.matches && $sidebar.hasClass('is-open') && e.key === 'Tab') {
+                const focusable = $sidebar.find('a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])')
+                    .filter(':visible').toArray();
+                if (focusable.length) {
+                    const first = focusable[0];
+                    const last = focusable[focusable.length - 1];
+                    if (e.shiftKey && document.activeElement === first) {
+                        e.preventDefault();
+                        last.focus();
+                    } else if (!e.shiftKey && document.activeElement === last) {
+                        e.preventDefault();
+                        first.focus();
+                    }
+                } else {
+                    e.preventDefault();
+                }
+            }
+
+            if (e.key === '/' && !$(e.target).is('input, textarea, select, [contenteditable="true"]')) {
                 const $search = $('#global-search');
                 if ($search.length) {
                     e.preventDefault();
@@ -147,7 +186,7 @@
                 }
             } else if (e.key === 'Escape') {
                 $('details.profile-menu[open]').removeAttr('open');
-                setSidebarOpen(false);
+                if (drawerQuery.matches && $sidebar.hasClass('is-open')) setSidebarOpen(false, true);
                 SSUI.closeModal();
             }
         });
