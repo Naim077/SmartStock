@@ -652,7 +652,7 @@ public class ReportsController : Controller
     {
         var asOf = DateTime.UtcNow.Date;
         var settings = await _db.BusinessSettingses.AsNoTracking().FirstOrDefaultAsync();
-        var warningDays = Math.Max(0, (int)(settings?.ExpiryWarningDays ?? 30));
+        var warningDays = Math.Max(0, Convert.ToInt32(settings?.ExpiryWarningDays ?? (short)30));
         var through = asOf.AddDays(warningDays);
         var accessible = await GetAccessibleWarehouseIdsAsync();
 
@@ -698,7 +698,7 @@ public class ReportsController : Controller
     {
         var asOf = DateTime.UtcNow.Date;
         var settings = await _db.BusinessSettingses.AsNoTracking().FirstOrDefaultAsync();
-        var thresholdDays = Math.Clamp((int)(settings?.DeadStockDays ?? 90), 1, 3650);
+        var thresholdDays = Math.Clamp(Convert.ToInt32(settings?.DeadStockDays ?? (short)90), 1, 3650);
         var cutoff = asOf.AddDays(-thresholdDays);
         var accessible = await GetAccessibleWarehouseIdsAsync();
 
