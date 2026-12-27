@@ -81,8 +81,16 @@ The payment flows are now separated by business purpose:
 - Failed login attempts are recorded using a one-way hash of the entered email; the raw email and password are not stored in that event.
 - Before/after JSON snapshots recursively redact password, token, secret, API key, connection string, email, phone, address, contact, payment-card, bank-account, and gateway transaction-reference fields.
 - HTTP 403 authorization denials are recorded with path and method, without query strings.
+- Authentication, customer portal and payment controller endpoints have fixed-window rate-limit policies; the response includes a Retry-After header. Security response headers include CSP, nosniff, frame denial, referrer policy and permissions policy. Rate-limit correctness behind the production reverse proxy depends on configuring trusted forwarded headers; otherwise users may share the proxy IP partition.
 - Owner audit-log viewing and CSV export are recorded; the CSV neutralizes spreadsheet formulas.
 - This is application-level append-only behavior, not protection against privileged database operators. The audit implementation still needs a test suite and a full review of non-EF/raw-SQL paths, logout/security events, all exports, and integration/job events before FR-AUD-01..03 can be marked fully accepted.
+
+## Operational reporting added
+
+- Customer Dues reports open posted invoice debit entries after customer receipt, return-credit and other allocations as of the chosen date. Manager access is limited to assigned warehouses.
+- Supplier Payables reports open posted goods-receipt credit entries after allocated supplier settlements as of the chosen date. Manager access is limited to assigned warehouses.
+- Stock Ledger shows dated stock movement rows with product, batch, warehouse, bucket, quantity delta and inventory-value delta. It is date/product/warehouse filtered, limits a query to 5,000 rows, and can be exported to CSV.
+- CSV values are quoted and formula-leading values are neutralized. These reports read posted ledger/movement records and do not change balances.
 
 ## Remaining SRS gaps
 
@@ -93,7 +101,7 @@ The following items are still incomplete or have not been demonstrated against a
 3. **FR-CUS-02 / FR-SUP-02 / FR-PUR-05:** backfill supplier payable entries for historical goods receipts; add approved opening supplier balances; add explicit supplier-to-receipt drill-down and reversal/reallocation handling for erroneous GRNs and supplier payments.
 4. **FR-SAL-04..05 / FR-SAL-09:** verify sequential invoice numbering and printable invoice/receipt; implement payment splits at sale confirmation if required by acceptance; add payment reversal links and explicit refund pending/confirmed lifecycle. Counter receipts can be applied as partial payments after invoice posting, but the initial sale-confirmation flow is not yet a fully evidenced split-tender workflow.
 5. **FR-STK-02 / FR-STK-04 / FR-STK-07:** the daily reconciliation service now compares batch/bucket quantity balances and warehouse/product quantity plus inventory value against movement history, opens/resolves Owner-visible alerts, and records JobRun history. It never auto-corrects stock. Still missing: stock-count capture with movement-version invalidation and approval, controlled discrepancy adjustment, and Owner-approved opening stock/account-balance posting. Reconciliation results need database-backed runtime verification; an initial data set without opening movements may raise expected baseline discrepancies.
-6. **FR-RPT-01..03:** the current Reports page is not the complete required set of transaction-derived Stock Summary, Stock Ledger, Sales, Purchase/Receipt, Gross Margin, Supplier Payables, Customer Dues, Expiry and Dead Stock reports with filters and exports.
+6. **FR-RPT-01..03:** transaction-derived Customer Dues, Supplier Payables and Stock Ledger reports are now available with date filters and CSV exports; the overview still shows basic stock/sales/purchase KPIs. Still missing the complete Sales, Purchase/Receipt, Gross Margin, Expiry and Dead Stock reports, richer filter/pagination support, and XLSX/PDF exports.
 7. **FR-AI2-07..09 / FR-CFG-03..04:** verify complete AI audit/rate-limit/monthly-budget enforcement, job status/freshness and retry visibility, and backup health against the SRS.
 8. **FR-PRD-06 / FR-PUR-06 / FR-RPT-03:** catalog import preview and the specified CSV/XLSX/PDF report/export capabilities need acceptance verification; audit CSV alone does not satisfy report exports.
 9. **Verification:** no dedicated automated test project has been verified for positive/negative role, customer ownership, warehouse scope, ledger, callback idempotency, stock concurrency, and migration scenarios. No production database migration or deployed browser/payment end-to-end test has been run in this review.
