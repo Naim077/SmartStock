@@ -204,6 +204,7 @@ public class StockController : Controller
         var products = await _productFacade.GetProductsAsync();
         var activeProducts = products.Where(x => x.IsActive).ToDictionary(x => x.ProductId);
         var batches = await GetAccessibleBatchesAsync();
+        await ApplyPhysicalCountDeltasAsync(model, batches);
         await ValidateAdjustmentAsync(model, activeProducts, batches);
 
         if (!ModelState.IsValid)
@@ -289,7 +290,8 @@ public class StockController : Controller
                 ProductId = x.ProductId,
                 ProductBatchId = x.ProductBatchId,
                 Bucket = x.Bucket,
-                QuantityDelta = x.QuantityDelta
+                QuantityDelta = x.QuantityDelta,
+                CountedQuantity = x.CountedQuantity ?? ((x.ExpectedQuantity ?? 0m) + x.QuantityDelta)
             }).ToList()
         });
     }
@@ -318,6 +320,7 @@ public class StockController : Controller
         var products = await _productFacade.GetProductsAsync();
         var activeProducts = products.Where(x => x.IsActive).ToDictionary(x => x.ProductId);
         var batches = await GetAccessibleBatchesAsync();
+        await ApplyPhysicalCountDeltasAsync(model, batches);
         await ValidateAdjustmentAsync(model, activeProducts, batches);
 
         if (!ModelState.IsValid)
@@ -648,7 +651,9 @@ public class StockController : Controller
                 Bucket = line.Bucket.Trim(),
                 QuantityDelta = line.QuantityDelta,
                 ExpectedQuantity = expectedQuantity,
-                CountedQuantity = expectedQuantity + line.QuantityDelta,
+                CountedQuantity = model.ChangeKind.Equals("CountAdjustment", StringComparison.OrdinalIgnoreCase)
+                    ? line.CountedQuantity
+                    : expectedQuantity + line.QuantityDelta,
                 CapturedProductMovementVersion = productBalance?.MovementVersion ?? 0,
                 CapturedBucketMovementVersion = bucketBalance?.MovementVersion ?? 0
             };
