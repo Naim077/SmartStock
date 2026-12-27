@@ -1,0 +1,87 @@
+@model AIMS.Web.Ui.Models.ManualPaymentEntryViewModel
+@using AIMS.Web.Ui.Models
+@{
+    ViewData["Title"] = "Record customer receipt";
+    Layout = "_PrivateLayout";
+    var sources = ViewBag.PaymentSources as List<PaymentSourceOptionViewModel> ?? new();
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div>
+            <span class="eyebrow">COUNTER PAYMENT</span>
+            <h1>Record customer receipt</h1>
+            <p class="page-description">Apply a cash, bank-transfer, or cheque receipt to one posted invoice. Payments cannot exceed the current due.</p>
+        </div>
+        <div class="page-actions">
+            <a asp-controller="Payment" asp-action="Index" class="button button-secondary">Back to payments</a>
+        </div>
+    </section>
+
+    <form asp-controller="Payment" asp-action="RecordCustomerReceipt" method="post" class="card" style="padding:24px">
+        @Html.AntiForgeryToken()
+        <input asp-for="RequestKey" type="hidden" />
+        <div asp-validation-summary="ModelOnly" class="text-danger" style="margin-bottom:12px"></div>
+        <div class="form-grid">
+            <label>Posted invoice <span style="color:#c0392b">*</span>
+                <select asp-for="SaleId" class="form-control" required>
+                    <option value="">Select invoice</option>
+                    @foreach (var source in sources)
+                    {
+                        <option value="@source.Id" selected="@(Model.SaleId == source.Id)">@source.Label</option>
+                    }
+                </select>
+                <span asp-validation-for="SaleId" class="text-danger"></span>
+            </label>
+            <label>Amount to apply (BDT) <span style="color:#c0392b">*</span>
+                <input asp-for="Amount" type="number" min="0.01" step="0.01" class="form-control" required />
+                <span asp-validation-for="Amount" class="text-danger"></span>
+            </label>
+            <label>Payment method
+                <select asp-for="Method" id="receiptMethod" class="form-control">
+                    <option value="Cash">Cash</option>
+                    <option value="BankTransfer">Bank transfer</option>
+                    <option value="Cheque">Cheque</option>
+                </select>
+                <span asp-validation-for="Method" class="text-danger"></span>
+            </label>
+            <label>Payment date
+                <input asp-for="PaymentDate" type="date" class="form-control" required />
+                <span asp-validation-for="PaymentDate" class="text-danger"></span>
+            </label>
+            <label id="cashTenderWrap">Cash tendered (BDT)
+                <input asp-for="CashTenderedAmount" id="cashTendered" type="number" min="0.01" step="0.01" class="form-control" />
+                <span asp-validation-for="CashTenderedAmount" class="text-danger"></span>
+                <span class="form-hint">Change is recorded separately and is not added to invoice revenue.</span>
+            </label>
+            <label>Reference
+                <input asp-for="Reference" maxlength="200" class="form-control" placeholder="Bank transfer or cheque reference" />
+                <span asp-validation-for="Reference" class="text-danger"></span>
+            </label>
+        </div>
+        @if (sources.Count == 0)
+        {
+            <div class="notice notice-info" style="margin-top:16px">There are no posted invoices with an outstanding balance available in your permitted scope.</div>
+        }
+        <div class="page-actions" style="margin-top:20px">
+            <a asp-controller="Payment" asp-action="Index" class="button button-secondary">Cancel</a>
+            <button type="submit" class="button button-primary" disabled="@(sources.Count == 0)">Record receipt</button>
+        </div>
+    </form>
+</main>
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+    <script>
+        (() => {
+            const method = document.getElementById('receiptMethod');
+            const wrap = document.getElementById('cashTenderWrap');
+            const tender = document.getElementById('cashTendered');
+            const sync = () => {
+                const cash = method.value === 'Cash';
+                wrap.hidden = !cash;
+                tender.required = cash;
+            };
+            method.addEventListener('change', sync);
+            sync();
+        })();
+    </script>
+}
