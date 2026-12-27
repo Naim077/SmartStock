@@ -30,7 +30,7 @@ public sealed class StockReconciliationService
         _logger = logger;
     }
 
-    public async Task<StockReconciliationResult> RunDailyAsync(CancellationToken cancellationToken = default)
+    public async Task<StockReconciliationResult> RunDailyAsync(bool force = false, CancellationToken cancellationToken = default)
     {
         var now = DateTime.UtcNow;
         var jobKey = $"{JobType}:{now:yyyyMMdd}";
@@ -49,7 +49,7 @@ public sealed class StockReconciliationService
                     QueuedUtc = now
                 };
 
-            if (job.JobRunId != 0 && job.Status == "Succeeded")
+            if (!force && job.JobRunId != 0 && job.Status == "Succeeded")
             {
                 await jobTransaction.CommitAsync(cancellationToken);
                 return new StockReconciliationResult
