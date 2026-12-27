@@ -185,6 +185,7 @@ public sealed class SslCommerzService : ISslCommerzService
                 CardType = ReadString(root, "card_type"),
                 BankTransactionId = ReadString(root, "bank_tran_id"),
                 StoreAmount = ReadString(root, "store_amount"),
+                RiskLevel = ReadString(root, "risk_level"),
                 ErrorMessage = isValid ? null : $"Transaction status is '{status ?? "UNKNOWN"}'."
             };
         }
