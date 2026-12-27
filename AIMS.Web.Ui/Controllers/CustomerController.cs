@@ -344,15 +344,18 @@ public class CustomerController : Controller
                 if (linkedUser == null || linkedProfile == null)
                     return Conflict("The customer login link is incomplete. Repair the account link before changing status.");
 
-                linkedProfile.IsActive = newIsActive;
-                linkedProfile.DeactivatedUtc = newIsActive ? null : DateTime.UtcNow;
-                linkedProfile.MustChangePassword = !newIsActive || linkedProfile.MustChangePassword;
+                // Archive is a business-record state, not an authentication deactivation.
+                // Keep the linked login/profile active so the Customer can still sign in
+                // and view invoices, payments, credits and due balance in read-only mode.
+                linkedProfile.IsActive = true;
+                linkedProfile.DeactivatedUtc = null;
 
-                await _userManager.SetLockoutEnabledAsync(linkedUser, true);
-                await _userManager.SetLockoutEndDateAsync(
-                    linkedUser,
-                    newIsActive ? null : DateTimeOffset.MaxValue);
-                await _userManager.UpdateSecurityStampAsync(linkedUser);
+                if (linkedUser.EmailConfirmed)
+                {
+                    await _userManager.SetLockoutEnabledAsync(linkedUser, true);
+                    await _userManager.SetLockoutEndDateAsync(linkedUser, null);
+                    await _userManager.UpdateSecurityStampAsync(linkedUser);
+                }
             }
 
             customer.IsActive = newIsActive;
@@ -373,8 +376,8 @@ public class CustomerController : Controller
         }
 
         TempData["SuccessMessage"] = customer.IsActive
-            ? "Customer activated successfully."
-            : "Customer deactivated successfully. Linked portal sessions will be revoked.";
+            ? "Customer activated successfully. The linked portal is available."
+            : "Customer archived successfully. The linked customer can still view their account history in read-only mode.";
 
         return RedirectToAction(nameof(Index));
     }
