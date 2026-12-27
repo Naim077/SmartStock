@@ -92,6 +92,12 @@ The payment flows are now separated by business purpose:
 - Stock Ledger shows dated stock movement rows with product, batch, warehouse, bucket, quantity delta and inventory-value delta. It is date/product/warehouse filtered, limits a query to 5,000 rows, and can be exported to CSV.
 - CSV values are quoted and formula-leading values are neutralized. These reports read posted ledger/movement records and do not change balances.
 
+## Implemented stock-control follow-up
+
+- Stock adjustments now follow Draft → Submitted → Approved/Rejected. Submission stores an immutable payload hash and server-captured bucket/product movement versions; approval refuses stale or modified payloads. Physical-count entry accepts the counted quantity and computes variance on the server. The count snapshot is currently captured when the count form is submitted, not at the start of a long-running physical count; a persisted count-session start/finish workflow is still required for that exact SRS control.
+
+- Posted sales receive a configured-prefix, year-scoped sequence while the serializable posting transaction holds the settings row lock. Sales Staff can open and print only their own posted invoices within assigned warehouses; Owner/Manager access is warehouse-scoped.
+
 ## Remaining SRS gaps
 
 The following items are still incomplete or have not been demonstrated against acceptance tests:
