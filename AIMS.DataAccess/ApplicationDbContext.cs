@@ -1,4 +1,9 @@
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using AIMS.Entities;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -7,7 +12,14 @@ namespace AIMS.DataAccess;
 
 public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, IdentityRole<Guid>, Guid>
 {
-    public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options) : base(options) { }
+    private readonly IHttpContextAccessor? _httpContextAccessor;
+
+    public ApplicationDbContext(
+        DbContextOptions<ApplicationDbContext> options,
+        IHttpContextAccessor? httpContextAccessor = null) : base(options)
+    {
+        _httpContextAccessor = httpContextAccessor;
+    }
 
     public DbSet<AccountAllocation> AccountAllocations { get; set; } = null!;
     public DbSet<AccountEntry> AccountEntries { get; set; } = null!;
@@ -75,27 +87,195 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, Identi
             throw new InvalidOperationException("Audit log records are append-only and cannot be updated or deleted.");
     }
 
-    public override int SaveChanges()
+    // Every business mutation is audited in the same SaveChanges operation as
+    // the mutation. If the audit insert fails, EF does not commit the business
+    // changes. When a caller owns a wider transaction, the audit rows participate
+    // in that transaction as well.
+    private void AddAutomaticAuditRecords()
     {
-        EnsureAuditLogsAppendOnly();
-        return base.SaveChanges();
+        ChangeTracker.DetectChanges();
+
+        var changedEntries = ChangeTracker.Entries()
+            .Where(entry => entry.Entity is not AuditLog &&
+                            entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+            .Where(entry => ShouldAudit(entry.Metadata.ClrType.Name))
+            .ToList();
+
+        if (changedEntries.Count == 0)
+            return;
+
+        var httpContext = _httpContextAccessor?.HttpContext;
+        var principal = httpContext?.User;
+        var actorId = Guid.TryParse(
+            principal?.FindFirstValue(ClaimTypes.NameIdentifier), out var parsedActor)
+            ? parsedActor
+            : (Guid?)null;
+        var actorType = ResolveActorType(principal, httpContext);
+        var correlationId = ResolveCorrelationId(httpContext?.TraceIdentifier);
+
+        foreach (var entry in changedEntries)
+        {
+            var state = entry.State;
+            var entityType = entry.Metadata.ClrType.Name;
+            var key = ResolveEntityKey(entry);
+            var before = state == EntityState.Added ? null : CaptureValues(entry, current: false);
+            var after = state == EntityState.Deleted ? null : CaptureValues(entry, current: true);
+            var action = state switch
+            {
+                EntityState.Added => "Created",
+                EntityState.Modified => "Updated",
+                EntityState.Deleted => "Deleted",
+                _ => "Changed"
+            };
+
+            AuditLogs.Add(new AuditLog
+            {
+                ActorUserId = actorId,
+                ActorType = actorType,
+                OccurredUtc = DateTime.UtcNow,
+                CorrelationId = correlationId,
+                Action = $"{entityType}.{action}",
+                Outcome = "Succeeded",
+                EntityType = entityType,
+                EntityReference = key,
+                DocumentId = ReadLong(entry, "DocumentId"),
+                PostingId = ReadLong(entry, "PostingId"),
+                ProductId = ReadLong(entry, "ProductId"),
+                TargetUserId = ReadGuid(entry, "UserId") ?? ReadGuid(entry, "Id"),
+                ImportBatchId = ReadLong(entry, "ImportBatchId"),
+                JobRunId = ReadLong(entry, "JobRunId"),
+                BeforeRedactedJson = before,
+                AfterRedactedJson = after
+            });
+        }
     }
+
+    private static bool ShouldAudit(string entityName)
+    {
+        // High-volume telemetry and authentication-token payloads have their own
+        // retention model and must never be copied into the general audit table.
+        return !entityName.Contains("AuditLog", StringComparison.OrdinalIgnoreCase) &&
+               !entityName.Contains("AiChatLog", StringComparison.OrdinalIgnoreCase) &&
+               !entityName.Contains("AiToolCallLog", StringComparison.OrdinalIgnoreCase) &&
+               !entityName.Contains("ForecastObservation", StringComparison.OrdinalIgnoreCase) &&
+               !entityName.Contains("ForecastPoint", StringComparison.OrdinalIgnoreCase) &&
+               !entityName.Contains("ForecastMetric", StringComparison.OrdinalIgnoreCase) &&
+               !entityName.Contains("JobRun", StringComparison.OrdinalIgnoreCase) &&
+               !entityName.Contains("NotificationDelivery", StringComparison.OrdinalIgnoreCase) &&
+               !entityName.Contains("IdentityUserToken", StringComparison.OrdinalIgnoreCase) &&
+               !entityName.Contains("IdentityUserLogin", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string ResolveActorType(ClaimsPrincipal? principal, HttpContext? httpContext)
+    {
+        if (principal?.Identity?.IsAuthenticated == true)
+            return principal.FindFirst(ClaimTypes.Role)?.Value ?? "AuthenticatedUser";
+        if (httpContext == null)
+            return "System";
+        if (httpContext.Request.Path.StartsWithSegments("/Payment", StringComparison.OrdinalIgnoreCase))
+            return "ExternalGateway";
+        return "Anonymous";
+    }
+
+    private static Guid ResolveCorrelationId(string? traceIdentifier)
+    {
+        if (Guid.TryParse(traceIdentifier, out var correlationId))
+            return correlationId;
+
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(
+            string.IsNullOrWhiteSpace(traceIdentifier) ? Guid.NewGuid().ToString("N") : traceIdentifier));
+        return new Guid(bytes.AsSpan(0, 16));
+    }
+
+    private static string? ResolveEntityKey(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry)
+    {
+        var key = entry.Metadata.FindPrimaryKey();
+        if (key == null)
+            return null;
+
+        return string.Join(",", key.Properties.Select(property =>
+            $"{property.Name}={entry.Property(property.Name).CurrentValue ?? entry.Property(property.Name).OriginalValue}"));
+    }
+
+    private static long? ReadLong(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry, string propertyName)
+    {
+        var value = entry.Properties.FirstOrDefault(property => property.Metadata.Name == propertyName)?.CurrentValue;
+        if (value == null)
+            value = entry.Properties.FirstOrDefault(property => property.Metadata.Name == propertyName)?.OriginalValue;
+        return value == null ? null : long.TryParse(value.ToString(), out var parsed) ? parsed : null;
+    }
+
+    private static Guid? ReadGuid(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry, string propertyName)
+    {
+        var property = entry.Properties.FirstOrDefault(item => item.Metadata.Name == propertyName);
+        var value = property?.CurrentValue ?? property?.OriginalValue;
+        return Guid.TryParse(value?.ToString(), out var parsed) ? parsed : null;
+    }
+
+    private static string? CaptureValues(
+        Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry, bool current)
+    {
+        var values = new SortedDictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var property in entry.Properties)
+        {
+            if (!current && entry.State == EntityState.Modified && !property.IsModified)
+                continue;
+            if (IsSensitiveProperty(property.Metadata.Name, entry.Metadata.ClrType.Name))
+                continue;
+
+            var value = current ? property.CurrentValue : property.OriginalValue;
+            if (value == null || value is byte[] || value.GetType().IsClass && value is not string)
+                continue;
+
+            if (value is string text)
+            {
+                if (text.Length > 256)
+                    continue;
+                values[property.Metadata.Name] = text;
+            }
+            else if (value is DateTime dateTime)
+                values[property.Metadata.Name] = dateTime.ToUniversalTime().ToString("O");
+            else if (value is DateTimeOffset dateTimeOffset)
+                values[property.Metadata.Name] = dateTimeOffset.ToUniversalTime().ToString("O");
+            else if (value is Guid or decimal or int or long or short or bool or double or float or byte)
+                values[property.Metadata.Name] = value;
+        }
+
+        return values.Count == 0 ? null : JsonSerializer.Serialize(values);
+    }
+
+    private static bool IsSensitiveProperty(string propertyName, string entityName)
+    {
+        var name = propertyName.ToLowerInvariant();
+        if (name.Contains("password") || name.Contains("token") || name.Contains("secret") ||
+            name.Contains("securitystamp") || name.Contains("email") || name.Contains("phone") ||
+            name.Contains("address") || name.Contains("normalized") || name.Contains("connection") ||
+            name.Contains("apikey") || name.Contains("credential") || name.Contains("twofactor"))
+            return true;
+
+        // Customer and user names are personal data; audit their stable IDs and
+        // business changes without copying those names into the audit payload.
+        return (entityName.Contains("Customer", StringComparison.OrdinalIgnoreCase) ||
+                entityName.Contains("User", StringComparison.OrdinalIgnoreCase))
+               && (name == "name" || name == "displayname" || name == "username");
+    }
+
+    public override int SaveChanges() => SaveChanges(acceptAllChangesOnSuccess: true);
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
+        AddAutomaticAuditRecords();
         EnsureAuditLogsAppendOnly();
         return base.SaveChanges(acceptAllChangesOnSuccess);
     }
 
-    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
-    {
-        EnsureAuditLogsAppendOnly();
-        return base.SaveChangesAsync(cancellationToken);
-    }
+    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
+        SaveChangesAsync(acceptAllChangesOnSuccess: true, cancellationToken);
 
     public override Task<int> SaveChangesAsync(
         bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
+        AddAutomaticAuditRecords();
         EnsureAuditLogsAppendOnly();
         return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
