@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace AIMS.Web.Ui.Controllers;
 
-[Authorize(Roles = "Owner,Manager,Sales Staff")]
+[Authorize(Roles = "Owner,Manager")]
 public class CustomerController : Controller
 {
     private readonly ICustomerFacade _customerFacade;
