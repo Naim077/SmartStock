@@ -750,7 +750,13 @@ public sealed class InventoryPostingService : IInventoryPostingService
                 return "A valid approved unit cost is required when adding stock.";
             var newBucket = Qty(bb.Quantity + line.QuantityDelta);
             var newQty = Qty(pb.Quantity + line.QuantityDelta);
-            var valueDelta = line.ExplicitValueDelta ?? Money(line.QuantityDelta * unitCost);
+            // If this movement empties the warehouse/product balance, remove the
+            // exact remaining value. Rounding unit cost here could leave a small
+            // value residual in movement history while the projection is forced
+            // to zero, causing daily stock reconciliation to report a false drift.
+            var valueDelta = newQty == 0m
+                ? -pb.InventoryValue
+                : line.ExplicitValueDelta ?? Money(line.QuantityDelta * unitCost);
             var newValue = Money(pb.InventoryValue + valueDelta);
             if (newBucket < 0 || newQty < 0 || newValue < 0)
                 return "Adjustment would make a stock bucket, warehouse quantity or inventory value negative.";
