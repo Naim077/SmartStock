@@ -1,6 +1,8 @@
 using System.Security.Claims;
 using AIMS.DataAccess;
 using AIMS.Entities;
+using AIMS.Web.Ui.Services;
+using AIMS.Web.Ui.Validation;
 using AIMS.Web.Ui.Models;
 using AIMS.Web.Ui.Validation;
 using Microsoft.AspNetCore.Authorization;
@@ -16,15 +18,18 @@ public sealed class CustomerPortalController : Controller
     private readonly ApplicationDbContext _db;
     private readonly UserManager<IdentityUser<Guid>> _userManager;
     private readonly SignInManager<IdentityUser<Guid>> _signInManager;
+    private readonly ISslCommerzService _sslCommerz;
 
     public CustomerPortalController(
         ApplicationDbContext db,
         UserManager<IdentityUser<Guid>> userManager,
-        SignInManager<IdentityUser<Guid>> signInManager)
+        SignInManager<IdentityUser<Guid>> signInManager,
+        ISslCommerzService sslCommerz)
     {
         _db = db;
         _userManager = userManager;
         _signInManager = signInManager;
+        _sslCommerz = sslCommerz;
     }
 
     [HttpGet]
@@ -140,6 +145,7 @@ public sealed class CustomerPortalController : Controller
             })
             .ToListAsync();
 
+        var dueAmount = await GetInvoiceDueAsync(record.Sale, record.Document);
         return View(new CustomerPortalInvoiceViewModel
         {
             SaleId = id,
@@ -149,8 +155,184 @@ public sealed class CustomerPortalController : Controller
             InvoiceUtc = record.Document.CreatedUtc,
             CurrencyCode = record.Document.CurrencyCode,
             TotalAmount = record.Sale.TotalAmount,
+            DueAmount = dueAmount,
+            IsReadOnly = !customer.IsActive,
             Lines = lines
         });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> PayInvoice(long id, decimal amount)
+    {
+        var customer = await GetLinkedCustomerAsync();
+        if (customer == null || !customer.IsActive)
+            return Forbid();
+
+        if (!_sslCommerz.IsConfigured)
+        {
+            TempData["ErrorMessage"] = "Online payment is not configured yet. Please contact the business.";
+            return RedirectToAction(nameof(Invoice), new { id });
+        }
+
+        var sale = await _db.Sales.SingleOrDefaultAsync(x => x.DocumentId == id && x.CustomerId == customer.CustomerId);
+        var saleDocument = sale == null ? null : await _db.Documents.SingleOrDefaultAsync(x =>
+            x.DocumentId == id && x.DocumentKind == "Sale" && x.Status == "Posted");
+        if (sale == null || saleDocument == null)
+            return NotFound();
+
+        if (!string.Equals(saleDocument.CurrencyCode, "BDT", StringComparison.OrdinalIgnoreCase))
+        {
+            TempData["ErrorMessage"] = "Online customer payments are available only for BDT invoices.";
+            return RedirectToAction(nameof(Invoice), new { id });
+        }
+
+        var due = await GetInvoiceDueAsync(sale, saleDocument);
+        if (amount < 10m || amount > 500000m || amount > due)
+        {
+            TempData["ErrorMessage"] = $"Enter an amount between BDT 10.00 and BDT 500,000.00, not exceeding the current invoice due of BDT {due:N2}.";
+            return RedirectToAction(nameof(Invoice), new { id });
+        }
+
+        if (!ValidationRules.IsValidEmail(customer.Email))
+        {
+            TempData["ErrorMessage"] = "Update your customer email with the business before paying online.";
+            return RedirectToAction(nameof(Invoice), new { id });
+        }
+        if (!ValidationRules.IsValidPhone(customer.Phone))
+        {
+            TempData["ErrorMessage"] = "Update your customer phone number with the business before paying online.";
+            return RedirectToAction(nameof(Invoice), new { id });
+        }
+        if (string.IsNullOrWhiteSpace(customer.Address))
+        {
+            TempData["ErrorMessage"] = "A billing address is required before starting online payment.";
+            return RedirectToAction(nameof(Invoice), new { id });
+        }
+
+        var now = DateTime.UtcNow;
+        var staleAttempts = await (
+            from payment in _db.Payments
+            join document in _db.Documents on payment.DocumentId equals document.DocumentId
+            where payment.AppliedToSaleId == id && payment.Method == "SSLCommerz" &&
+                  (document.Status == "Pending" || document.Status == "Initiated") &&
+                  document.CreatedUtc <= now.AddMinutes(-30)
+            select new { Payment = payment, Document = document })
+            .ToListAsync();
+        foreach (var stale in staleAttempts)
+        {
+            stale.Document.Status = "Expired";
+            var lastNo = (await _db.PaymentSettlementEvents
+                .Where(x => x.PaymentId == stale.Payment.DocumentId)
+                .Select(x => (int?)x.EventNo).MaxAsync()) ?? 0;
+            _db.PaymentSettlementEvents.Add(new PaymentSettlementEvent
+            {
+                PaymentId = stale.Payment.DocumentId,
+                EventNo = lastNo + 1,
+                SettlementStatus = "Expired",
+                ExternalReference = stale.Payment.ExternalReference,
+                EvidenceReference = "Customer checkout exceeded the 30-minute attempt window.",
+                RecordedByUserId = stale.Document.CreatedByUserId,
+                RecordedUtc = now
+            });
+        }
+
+        var openAttempt = await (
+            from payment in _db.Payments.AsNoTracking()
+            join document in _db.Documents.AsNoTracking() on payment.DocumentId equals document.DocumentId
+            where payment.AppliedToSaleId == id && payment.Method == "SSLCommerz" &&
+                  (document.Status == "Pending" || document.Status == "Initiated") &&
+                  document.CreatedUtc > now.AddMinutes(-30)
+            select payment.DocumentId)
+            .AnyAsync();
+        if (openAttempt)
+        {
+            await _db.SaveChangesAsync();
+            TempData["ErrorMessage"] = "A payment attempt is already open for this invoice. Complete it or wait for it to expire before retrying.";
+            return RedirectToAction(nameof(Invoice), new { id });
+        }
+
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!Guid.TryParse(userId, out var actorId))
+            return Forbid();
+
+        var transactionId = $"SS{Guid.NewGuid():N}"[..30];
+        var documentRecord = new Document
+        {
+            DocumentKind = "Payment",
+            DocumentNo = transactionId,
+            Status = "Pending",
+            CurrentVersionNo = 1,
+            CurrencyCode = "BDT",
+            CreatedByUserId = actorId,
+            CreatedUtc = now
+        };
+        _db.Documents.Add(documentRecord);
+        await _db.SaveChangesAsync();
+
+        var paymentRecord = new Payment
+        {
+            DocumentId = documentRecord.DocumentId,
+            PaymentKind = "CustomerReceipt",
+            CustomerId = customer.CustomerId,
+            AppliedToSaleId = sale.DocumentId,
+            Amount = decimal.Round(amount, 2, MidpointRounding.AwayFromZero),
+            Method = "SSLCommerz",
+            ExternalReference = transactionId
+        };
+        _db.Payments.Add(paymentRecord);
+        _db.PaymentSettlementEvents.Add(new PaymentSettlementEvent
+        {
+            PaymentId = documentRecord.DocumentId,
+            EventNo = 1,
+            SettlementStatus = "Initiated",
+            ExternalReference = transactionId,
+            RecordedByUserId = actorId,
+            RecordedUtc = now
+        });
+        await _db.SaveChangesAsync();
+
+        var callbackBase = $"{Request.Scheme}://{Request.Host}";
+        var init = await _sslCommerz.InitiatePaymentAsync(new SslCommerzInitRequest
+        {
+            TransactionId = transactionId,
+            TotalAmount = paymentRecord.Amount,
+            Currency = "BDT",
+            SuccessUrl = $"{callbackBase}{Url.Action("Success", "Payment")}",
+            FailUrl = $"{callbackBase}{Url.Action("Fail", "Payment")}",
+            CancelUrl = $"{callbackBase}{Url.Action("Cancel", "Payment")}",
+            IpnUrl = $"{callbackBase}{Url.Action("Ipn", "Payment")}",
+            CustomerName = customer.Name,
+            CustomerEmail = customer.Email!,
+            CustomerPhone = customer.Phone!,
+            CustomerAddress = customer.Address,
+            ProductName = $"SmartStock invoice {sale.DocumentId}",
+            ValueA = sale.DocumentId.ToString()
+        });
+
+        if (!init.Succeeded || string.IsNullOrWhiteSpace(init.GatewayPageUrl))
+        {
+            documentRecord.Status = "Failed";
+            _db.PaymentSettlementEvents.Add(new PaymentSettlementEvent
+            {
+                PaymentId = documentRecord.DocumentId,
+                EventNo = 2,
+                SettlementStatus = "GatewayInitFailed",
+                ExternalReference = transactionId,
+                EvidenceReference = init.FailedReason,
+                RecordedByUserId = actorId,
+                RecordedUtc = DateTime.UtcNow
+            });
+            await _db.SaveChangesAsync();
+            TempData["ErrorMessage"] = init.FailedReason ?? "Could not start the secure payment page.";
+            return RedirectToAction(nameof(Invoice), new { id });
+        }
+
+        var initialEvent = await _db.PaymentSettlementEvents.SingleAsync(x =>
+            x.PaymentId == documentRecord.DocumentId && x.EventNo == 1);
+        initialEvent.EvidenceReference = init.SessionKey;
+        await _db.SaveChangesAsync();
+        return Redirect(init.GatewayPageUrl);
     }
 
     [HttpGet]
@@ -329,6 +511,25 @@ public sealed class CustomerPortalController : Controller
         await _signInManager.RefreshSignInAsync(user);
         TempData["SuccessMessage"] = "Your password was changed successfully.";
         return RedirectToAction(nameof(Profile));
+    }
+
+    private async Task<decimal> GetInvoiceDueAsync(Sale sale, Document saleDocument)
+    {
+        var posting = await _db.Postings.AsNoTracking().SingleOrDefaultAsync(x =>
+            x.DocumentId == sale.DocumentId && x.VersionNo == saleDocument.CurrentVersionNo);
+        if (posting == null)
+            return decimal.Round(sale.TotalAmount, 2, MidpointRounding.AwayFromZero);
+
+        var invoiceEntry = await _db.AccountEntries.AsNoTracking().SingleOrDefaultAsync(x =>
+            x.PostingId == posting.PostingId && x.CustomerId == sale.CustomerId &&
+            x.EntryKind == "CustomerInvoice" && x.Side == "Debit");
+        if (invoiceEntry == null)
+            return decimal.Round(sale.TotalAmount, 2, MidpointRounding.AwayFromZero);
+
+        var allocated = await _db.AccountAllocations.AsNoTracking()
+            .Where(x => x.DebitEntryId == invoiceEntry.AccountEntryId)
+            .SumAsync(x => (decimal?)x.Amount) ?? 0m;
+        return Math.Max(0m, decimal.Round(invoiceEntry.Amount - allocated, 2, MidpointRounding.AwayFromZero));
     }
 
     private async Task<Customer?> GetLinkedCustomerAsync()
