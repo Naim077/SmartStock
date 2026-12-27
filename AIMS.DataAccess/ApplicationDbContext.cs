@@ -68,6 +68,38 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, Identi
     public DbSet<Warehouse> Warehouses { get; set; } = null!;
     public DbSet<WarehouseUserAssignment> WarehouseUserAssignments { get; set; } = null!;
 
+    private void EnsureAuditLogsAppendOnly()
+    {
+        if (ChangeTracker.Entries<AuditLog>().Any(entry =>
+            entry.State == EntityState.Modified || entry.State == EntityState.Deleted))
+            throw new InvalidOperationException("Audit log records are append-only and cannot be updated or deleted.");
+    }
+
+    public override int SaveChanges()
+    {
+        EnsureAuditLogsAppendOnly();
+        return base.SaveChanges();
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        EnsureAuditLogsAppendOnly();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        EnsureAuditLogsAppendOnly();
+        return base.SaveChangesAsync(cancellationToken);
+    }
+
+    public override Task<int> SaveChangesAsync(
+        bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        EnsureAuditLogsAppendOnly();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
