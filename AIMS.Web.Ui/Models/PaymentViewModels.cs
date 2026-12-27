@@ -72,6 +72,21 @@ public sealed class PaymentDetailsViewModel
     public List<PaymentSettlementEvent> Events { get; set; } = new();
 }
 
+public sealed class RefundObligationRowViewModel
+{
+    public long RefundObligationId { get; set; }
+    public long SourceDocumentId { get; set; }
+    public string SourceReference { get; set; } = string.Empty;
+    public string CustomerName { get; set; } = string.Empty;
+    public decimal Amount { get; set; }
+    public string CurrencyCode { get; set; } = "BDT";
+    public string Reason { get; set; } = string.Empty;
+    public string Status { get; set; } = "Open";
+    public DateTime CreatedUtc { get; set; }
+    public DateTime? ResolvedUtc { get; set; }
+    public string? ResolutionReference { get; set; }
+}
+
 public sealed class PaymentResultViewModel
 {
     public bool Succeeded { get; set; }
