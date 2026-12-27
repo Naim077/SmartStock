@@ -646,6 +646,81 @@ public class PaymentController : Controller
     }
 
     [Authorize(Roles = "Owner,Manager")]
+    [HttpGet]
+    public async Task<IActionResult> Refunds(string? search, string? status)
+    {
+        var query =
+            from refund in _db.RefundObligations.AsNoTracking()
+            join source in _db.Documents.AsNoTracking() on refund.SourceDocumentId equals source.DocumentId
+            join customer in _db.Customers.AsNoTracking() on refund.CustomerId equals customer.CustomerId
+            select new RefundObligationRowViewModel
+            {
+                RefundObligationId = refund.RefundObligationId,
+                SourceDocumentId = refund.SourceDocumentId,
+                SourceReference = source.DocumentNo ?? ("DOC-" + source.DocumentId),
+                CustomerName = customer.Name,
+                Amount = refund.Amount,
+                CurrencyCode = refund.CurrencyCode,
+                Reason = refund.Reason,
+                Status = refund.Status,
+                CreatedUtc = refund.CreatedUtc,
+                ResolvedUtc = refund.ResolvedUtc,
+                ResolutionReference = refund.ResolutionReference
+            };
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim();
+            query = query.Where(x => x.CustomerName.Contains(term) ||
+                                     x.SourceReference.Contains(term) ||
+                                     x.Reason.Contains(term));
+        }
+        if (!string.IsNullOrWhiteSpace(status) && !status.Equals("All", StringComparison.OrdinalIgnoreCase))
+            query = query.Where(x => x.Status == status);
+
+        ViewBag.Search = search ?? string.Empty;
+        ViewBag.SelectedStatus = status ?? "Open";
+        return View(await query.OrderByDescending(x => x.CreatedUtc).ToListAsync());
+    }
+
+    [Authorize(Roles = "Owner")]
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ResolveRefund(long id, string resolutionReference)
+    {
+        if (string.IsNullOrWhiteSpace(resolutionReference) || resolutionReference.Trim().Length > 200)
+        {
+            TempData["ErrorMessage"] = "Enter the bank, cash, or gateway refund reference (maximum 200 characters).";
+            return RedirectToAction(nameof(Refunds));
+        }
+
+        await using var tx = await _db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        var refund = await _db.RefundObligations
+            .FromSqlInterpolated($"SELECT * FROM [ss].[RefundObligation] WITH (UPDLOCK, HOLDLOCK) WHERE [RefundObligationId] = {id}")
+            .SingleOrDefaultAsync();
+        if (refund == null)
+        {
+            await tx.RollbackAsync();
+            return NotFound();
+        }
+        if (!string.Equals(refund.Status, "Open", StringComparison.OrdinalIgnoreCase))
+        {
+            await tx.RollbackAsync();
+            TempData["ErrorMessage"] = "Only an open refund obligation can be marked settled.";
+            return RedirectToAction(nameof(Refunds));
+        }
+
+        refund.Status = "Settled";
+        refund.ResolvedUtc = DateTime.UtcNow;
+        refund.ResolutionReference = resolutionReference.Trim();
+        await _db.SaveChangesAsync();
+        await tx.CommitAsync();
+
+        TempData["SuccessMessage"] = "Refund settlement reference recorded.";
+        return RedirectToAction(nameof(Refunds));
+    }
+
+    [Authorize(Roles = "Owner,Manager")]
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> ReconcilePending()
