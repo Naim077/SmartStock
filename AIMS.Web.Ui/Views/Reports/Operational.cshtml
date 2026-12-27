@@ -98,7 +98,7 @@
                 @foreach (var row in Model.Rows)
                 {
                     <tr>
-                        <td>@(row.Date.HasValue ? row.Date.Value.ToLocalTime().ToString("dd MMM yyyy") : "—")</td>
+                        <td>@(row.Date.HasValue ? row.Date.Value.ToString("dd MMM yyyy") : "—")</td>
                         <td>@row.Reference</td>
                         <td>@row.Name</td>
                         <td>@row.Details</td>
