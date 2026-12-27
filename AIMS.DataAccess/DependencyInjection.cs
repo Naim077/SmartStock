@@ -75,6 +75,7 @@ namespace AIMS.DataAccess
             services.AddScoped<IWarehouseRepository, WarehouseRepository>();
             services.AddScoped<IInventoryPostingService, InventoryPostingService>();
             services.AddScoped<CustomerPaymentPostingService>();
+            services.AddScoped<ManualPaymentPostingService>();
             return services;
         }
     }
