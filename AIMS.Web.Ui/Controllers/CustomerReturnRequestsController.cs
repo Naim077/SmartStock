@@ -137,10 +137,10 @@ public sealed class CustomerReturnRequestsController : Controller
             var returnedByAllocation = await (
                 from returnLine in _db.SalesReturnLines
                 join salesReturn in _db.SalesReturns on returnLine.DocumentId equals salesReturn.DocumentId
-                join returnDocument in _db.Documents on salesReturn.DocumentId equals returnDocument.DocumentId
+                join existingReturnDocument in _db.Documents on salesReturn.DocumentId equals existingReturnDocument.DocumentId
                 where salesReturn.OriginalSaleId == sale.DocumentId &&
                       allocationIds.Contains(returnLine.OriginalAllocationId) &&
-                      (returnDocument.Status == "Draft" || returnDocument.Status == "Posted")
+                      (existingReturnDocument.Status == "Draft" || existingReturnDocument.Status == "Posted")
                 group returnLine by returnLine.OriginalAllocationId into g
                 select new { AllocationId = g.Key, Quantity = g.Sum(x => x.Quantity) })
                 .ToDictionaryAsync(x => x.AllocationId, x => x.Quantity);
