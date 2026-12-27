@@ -7,6 +7,7 @@
     var canRecordSales = canManagePurchases || User.IsInRole("Sales Staff");
     var canViewReports = canManagePurchases;
     var canViewFinancials = canManagePurchases;
+    var canViewSalesSummary = canManagePurchases || User.IsInRole("Sales Staff");
     var canViewStock = canManagePurchases || User.IsInRole("Storekeeper");
 }
 <main class="main-content dashboard-page" id="main-content">
@@ -54,12 +55,12 @@
             <p class="stat-meta">@Model.UnitsOnHand.ToString("N2") units on hand</p>
             <span class="stat-icon" aria-hidden="true"><svg class="icon"><use href="#i-box"></use></svg></span>
         </article>
-        @if (canViewFinancials)
+        @if (canViewSalesSummary)
         {
             <article class="stat-card dashboard-stat-card">
                 <div class="stat-label">Today's sales</div>
                 <div class="stat-value"><span class="currency">@Model.CurrencyCode</span>@Model.TodaySales.ToString("N2")</div>
-                <p class="stat-meta">@Model.TodayInvoices.ToString("N0") posted invoice(s)</p>
+                <p class="stat-meta">Your posted invoice(s): @Model.TodayInvoices.ToString("N0")</p>
                 <span class="stat-icon" aria-hidden="true"><svg class="icon"><use href="#i-cart"></use></svg></span>
             </article>
         }
@@ -153,7 +154,7 @@
             }
         </section>
 
-        @if (canViewFinancials)
+        @if (canViewSalesSummary)
         {
             <section class="card dashboard-panel" aria-labelledby="recent-documents-heading">
                 <header class="card-header">
@@ -227,6 +228,17 @@
             <a class="quick-link" asp-controller="Stock" asp-action="Index">
                 <svg class="icon" aria-hidden="true"><use href="#i-stock"></use></svg>
                 Stock overview
+            </a>
+        }
+        @if (User.IsInRole("Storekeeper"))
+        {
+            <a class="quick-link" asp-controller="InventoryWorkflow" asp-action="Receipts">
+                <svg class="icon" aria-hidden="true"><use href="#i-truck"></use></svg>
+                Goods receipts
+            </a>
+            <a class="quick-link" asp-controller="Stock" asp-action="Adjustments">
+                <svg class="icon" aria-hidden="true"><use href="#i-sliders"></use></svg>
+                Stock adjustments
             </a>
         }
         @if (canViewReports)
