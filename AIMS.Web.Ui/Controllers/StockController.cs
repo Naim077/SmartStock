@@ -478,6 +478,10 @@ public class StockController : Controller
             return RedirectToAction(nameof(Adjustments));
         }
 
+        if (string.Equals(change?.ChangeKind, "OpeningStock", StringComparison.OrdinalIgnoreCase) &&
+            !User.IsInRole("Owner"))
+            return Forbid();
+
         var accessibleBatchIds = (await GetAccessibleBatchesAsync()).Select(x => x.ProductBatchId).ToHashSet();
         var existingLines = (await _changeLineFacade.GetStockChangeLinesAsync())
             .Where(x => x.DocumentId == id)
@@ -516,6 +520,9 @@ public class StockController : Controller
             ModelState.AddModelError(nameof(model.ChangeKind), "Change type is required.");
         else if (string.Equals(model.ChangeKind.Trim(), "Transfer", StringComparison.OrdinalIgnoreCase))
             ModelState.AddModelError(nameof(model.ChangeKind), "Use warehouse transfers for moving stock between warehouses.");
+        else if (!new[] { "CountAdjustment", "Damage", "Loss", "Expiry", "Found", "Correction", "OpeningStock" }
+            .Contains(model.ChangeKind.Trim(), StringComparer.OrdinalIgnoreCase))
+            ModelState.AddModelError(nameof(model.ChangeKind), "Select a supported stock adjustment type.");
 
         if (string.IsNullOrWhiteSpace(model.Reason))
             ModelState.AddModelError(nameof(model.Reason), "Reason is required.");
