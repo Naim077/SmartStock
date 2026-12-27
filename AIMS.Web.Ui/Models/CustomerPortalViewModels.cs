@@ -25,6 +25,47 @@ public sealed class AcceptInvitationViewModel
     public string ConfirmPassword { get; set; } = string.Empty;
 }
 
+
+public sealed class CustomerOrderRequestLineInputViewModel
+{
+    [Range(1, long.MaxValue)]
+    public long ProductId { get; set; }
+
+    [Range(typeof(decimal), "0.0001", "999999999", ErrorMessage = "Enter a quantity greater than zero.")]
+    public decimal Quantity { get; set; }
+}
+
+public sealed class CustomerOrderRequestEntryViewModel
+{
+    [Required]
+    public Guid RequestKey { get; set; }
+
+    [MinLength(1, ErrorMessage = "Add at least one product line.")]
+    [MaxLength(100, ErrorMessage = "An order request can contain at most 100 product lines.")]
+    public List<CustomerOrderRequestLineInputViewModel> Lines { get; set; } = new() { new() };
+}
+
+public sealed class CustomerOrderRequestLineViewModel
+{
+    public long ProductId { get; set; }
+    public string ProductName { get; set; } = string.Empty;
+    public string Unit { get; set; } = string.Empty;
+    public decimal Quantity { get; set; }
+    public decimal UnitPriceAtSubmission { get; set; }
+}
+
+public sealed class CustomerOrderRequestRowViewModel
+{
+    public long RequestId { get; set; }
+    public DateTime CreatedUtc { get; set; }
+    public string Status { get; set; } = string.Empty;
+    public string? RejectionReason { get; set; }
+    public long? ConvertedSaleId { get; set; }
+    public decimal RequestedTotal { get; set; }
+    public string CurrencyCode { get; set; } = "BDT";
+    public List<CustomerOrderRequestLineViewModel> Lines { get; set; } = new();
+}
+
 public sealed class CustomerPortalProductViewModel
 {
     public long ProductId { get; set; }
