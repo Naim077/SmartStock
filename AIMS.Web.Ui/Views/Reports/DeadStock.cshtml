@@ -1,0 +1,14 @@
+@model AIMS.Web.Ui.Models.DeadStockReportViewModel
+@{
+    ViewData["Title"] = "Dead stock";
+    Layout = "_PrivateLayout";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading"><div><span class="eyebrow">INVENTORY EFFICIENCY</span><h1>Dead stock</h1><p class="page-description">Batches with positive available stock and no movement for at least @Model.ThresholdDays days, based on Business Settings.</p></div><div class="page-actions"><a asp-action="ExportDeadStockCsv" class="button button-secondary">Export CSV</a></div></section>
+    <section class="card"><div class="card-header"><h2 class="card-title">No recent movement</h2><span class="text-muted">@Model.Rows.Count batch(es)</span></div>
+        <div class="table-wrap"><table class="data-table"><thead><tr><th>Product</th><th>Batch</th><th>Warehouse</th><th class="text-right">Available</th><th>Last movement</th><th class="text-right">Days inactive</th></tr></thead><tbody>
+        @if (!Model.Rows.Any()) { <tr><td colspan="6">No positive-quantity batches currently meet the dead-stock threshold.</td></tr> }
+        @foreach (var x in Model.Rows) { <tr><td>@x.Sku — @x.ProductName</td><td>@x.BatchNumber</td><td>@x.WarehouseName</td><td class="text-right tnum">@x.AvailableQuantity.ToString("N2")</td><td>@(x.LastMovementUtc?.ToLocalTime().ToString("dd MMM yyyy") ?? "No movement recorded")</td><td class="text-right tnum">@x.DaysWithoutMovement</td></tr> }
+        </tbody></table></div>
+    </section>
+</main>
