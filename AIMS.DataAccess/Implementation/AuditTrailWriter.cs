@@ -108,7 +108,10 @@ public sealed class AuditTrailWriter
                key.Contains("accountnumber", StringComparison.Ordinal) ||
                key.Contains("nationalid", StringComparison.Ordinal) ||
                key.Contains("passport", StringComparison.Ordinal) ||
-               key.Contains("val id", StringComparison.Ordinal);
+               key == "valid" ||
+               key.Contains("validationid", StringComparison.Ordinal) ||
+               key.Contains("banktransactionid", StringComparison.Ordinal) ||
+               key.Contains("externalreference", StringComparison.Ordinal);
     }
 
     private static string Limit(string value, int maxLength) =>
