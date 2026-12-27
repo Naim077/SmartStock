@@ -1,0 +1,369 @@
+using System.Security.Claims;
+using AIMS.DataAccess;
+using AIMS.Entities;
+using AIMS.Web.Ui.Models;
+using AIMS.Web.Ui.Validation;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace AIMS.Web.Ui.Controllers;
+
+[Authorize(Roles = "Customer")]
+public sealed class CustomerPortalController : Controller
+{
+    private readonly ApplicationDbContext _db;
+    private readonly UserManager<IdentityUser<Guid>> _userManager;
+    private readonly SignInManager<IdentityUser<Guid>> _signInManager;
+
+    public CustomerPortalController(
+        ApplicationDbContext db,
+        UserManager<IdentityUser<Guid>> userManager,
+        SignInManager<IdentityUser<Guid>> signInManager)
+    {
+        _db = db;
+        _userManager = userManager;
+        _signInManager = signInManager;
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Products(string? search)
+    {
+        var customer = await GetLinkedCustomerAsync();
+        if (customer == null)
+            return Forbid();
+
+        var products = await _db.Products.AsNoTracking()
+            .Where(x => x.IsActive)
+            .OrderBy(x => x.Name)
+            .ToListAsync();
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim();
+            products = products.Where(x =>
+                x.Name.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                x.Sku.Contains(term, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+
+        var productIds = products.Select(x => x.ProductId).ToArray();
+        var today = DateTime.UtcNow.Date;
+        var availableProductIds = await (
+            from batch in _db.ProductBatches.AsNoTracking()
+            join balance in _db.StockBalances.AsNoTracking()
+                on batch.ProductBatchId equals balance.ProductBatchId
+            where productIds.Contains(batch.ProductId) &&
+                  balance.Bucket == "Available" &&
+                  balance.Quantity > 0 &&
+                  (!batch.ExpiryDate.HasValue || batch.ExpiryDate.Value >= today)
+            select batch.ProductId)
+            .Distinct()
+            .ToListAsync();
+
+        var categories = await _db.Categories.AsNoTracking()
+            .ToDictionaryAsync(x => x.CategoryId, x => x.Name);
+
+        return View(products.Select(product => new CustomerPortalProductViewModel
+        {
+            ProductId = product.ProductId,
+            Name = product.Name,
+            CategoryName = categories.GetValueOrDefault(product.CategoryId, "Unassigned"),
+            Unit = product.BaseUnit,
+            SellingPrice = product.SellingUnitPrice,
+            IsInStock = availableProductIds.Contains(product.ProductId)
+        }).ToList());
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Invoices()
+    {
+        var customer = await GetLinkedCustomerAsync();
+        if (customer == null)
+            return Forbid();
+
+        var rows = await (
+            from sale in _db.Sales.AsNoTracking()
+            join document in _db.Documents.AsNoTracking()
+                on sale.DocumentId equals document.DocumentId
+            where sale.CustomerId == customer.CustomerId &&
+                  document.DocumentKind == "Sale" &&
+                  document.Status == "Posted"
+            orderby document.CreatedUtc descending
+            select new CustomerPortalInvoiceRowViewModel
+            {
+                SaleId = sale.DocumentId,
+                InvoiceNumber = string.IsNullOrWhiteSpace(document.DocumentNo)
+                    ? "INV-" + sale.DocumentId
+                    : document.DocumentNo,
+                InvoiceUtc = document.CreatedUtc,
+                Status = document.Status,
+                CurrencyCode = document.CurrencyCode,
+                TotalAmount = sale.TotalAmount
+            }).ToListAsync();
+
+        return View(rows);
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Invoice(long id)
+    {
+        var customer = await GetLinkedCustomerAsync();
+        if (customer == null)
+            return Forbid();
+
+        var record = await (
+            from sale in _db.Sales.AsNoTracking()
+            join document in _db.Documents.AsNoTracking()
+                on sale.DocumentId equals document.DocumentId
+            where sale.DocumentId == id &&
+                  sale.CustomerId == customer.CustomerId &&
+                  document.DocumentKind == "Sale" &&
+                  document.Status == "Posted"
+            select new { Sale = sale, Document = document })
+            .SingleOrDefaultAsync();
+
+        if (record == null)
+            return NotFound();
+
+        var lines = await _db.SaleLines.AsNoTracking()
+            .Where(x => x.DocumentId == id)
+            .OrderBy(x => x.LineId)
+            .Select(x => new CustomerPortalInvoiceLineViewModel
+            {
+                ProductName = x.ProductNameSnapshot,
+                Quantity = x.Quantity,
+                Unit = x.UnitSnapshot,
+                UnitPrice = x.UnitPrice,
+                DiscountAmount = x.ExplicitDiscountAmount,
+                NetAmount = x.NetAmount
+            })
+            .ToListAsync();
+
+        return View(new CustomerPortalInvoiceViewModel
+        {
+            SaleId = id,
+            InvoiceNumber = string.IsNullOrWhiteSpace(record.Document.DocumentNo)
+                ? "INV-" + id
+                : record.Document.DocumentNo,
+            InvoiceUtc = record.Document.CreatedUtc,
+            CurrencyCode = record.Document.CurrencyCode,
+            TotalAmount = record.Sale.TotalAmount,
+            Lines = lines
+        });
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Payments()
+    {
+        var customer = await GetLinkedCustomerAsync();
+        if (customer == null)
+            return Forbid();
+
+        var rows = await (
+            from payment in _db.Payments.AsNoTracking()
+            join document in _db.Documents.AsNoTracking()
+                on payment.DocumentId equals document.DocumentId
+            where payment.CustomerId == customer.CustomerId &&
+                  payment.PaymentKind == "CustomerReceipt"
+            orderby document.CreatedUtc descending
+            select new CustomerPortalPaymentViewModel
+            {
+                PaymentId = payment.DocumentId,
+                Reference = string.IsNullOrWhiteSpace(document.DocumentNo)
+                    ? "PAY-" + payment.DocumentId
+                    : document.DocumentNo,
+                CreatedUtc = document.CreatedUtc,
+                Amount = payment.Amount,
+                CurrencyCode = document.CurrencyCode,
+                Method = payment.Method,
+                Status = document.Status
+            }).ToListAsync();
+
+        return View(rows);
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Returns()
+    {
+        var customer = await GetLinkedCustomerAsync();
+        if (customer == null)
+            return Forbid();
+
+        var rows = await (
+            from salesReturn in _db.SalesReturns.AsNoTracking()
+            join sale in _db.Sales.AsNoTracking()
+                on salesReturn.OriginalSaleId equals sale.DocumentId
+            join document in _db.Documents.AsNoTracking()
+                on salesReturn.DocumentId equals document.DocumentId
+            join originalDocument in _db.Documents.AsNoTracking()
+                on sale.DocumentId equals originalDocument.DocumentId
+            where sale.CustomerId == customer.CustomerId
+            orderby document.CreatedUtc descending
+            select new
+            {
+                salesReturn.DocumentId,
+                salesReturn.Reason,
+                document.DocumentNo,
+                document.CreatedUtc,
+                document.Status,
+                document.CurrencyCode,
+                OriginalDocumentNo = originalDocument.DocumentNo
+            }).ToListAsync();
+
+        var returnIds = rows.Select(x => x.DocumentId).ToArray();
+        var creditByReturn = await _db.SalesReturnLines.AsNoTracking()
+            .Where(x => returnIds.Contains(x.DocumentId))
+            .GroupBy(x => x.DocumentId)
+            .Select(group => new { Id = group.Key, Credit = group.Sum(x => x.CreditAmount) })
+            .ToDictionaryAsync(x => x.Id, x => x.Credit);
+
+        return View(rows.Select(row => new CustomerPortalReturnViewModel
+        {
+            ReturnId = row.DocumentId,
+            InvoiceNumber = string.IsNullOrWhiteSpace(row.OriginalDocumentNo)
+                ? "INV-" + row.DocumentId
+                : row.OriginalDocumentNo,
+            CreatedUtc = row.CreatedUtc,
+            Reason = row.Reason,
+            Status = row.Status,
+            CreditAmount = creditByReturn.GetValueOrDefault(row.DocumentId),
+            CurrencyCode = row.CurrencyCode
+        }).ToList());
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Profile()
+    {
+        var customer = await GetLinkedCustomerAsync();
+        if (customer == null)
+            return Forbid();
+
+        return View(await BuildProfileViewModelAsync(customer));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Profile(CustomerPortalProfileViewModel model)
+    {
+        var customer = await GetLinkedCustomerAsync();
+        if (customer == null)
+            return Forbid();
+
+        if (!customer.IsActive)
+            return Forbid();
+
+        ModelState.Remove(nameof(model.Email));
+        ModelState.Remove(nameof(model.CreditLimit));
+        ModelState.Remove(nameof(model.DueBalance));
+        ModelState.Remove(nameof(model.IsReadOnly));
+
+        if (!string.IsNullOrWhiteSpace(model.Phone) && !ValidationRules.IsValidPhone(model.Phone))
+            ModelState.AddModelError(nameof(model.Phone), ValidationRules.PhoneErrorMessage);
+
+        if (string.IsNullOrWhiteSpace(model.Name))
+            ModelState.AddModelError(nameof(model.Name), "Name is required.");
+
+        if (!ModelState.IsValid)
+        {
+            var current = await BuildProfileViewModelAsync(customer);
+            model.Email = current.Email;
+            model.CreditLimit = current.CreditLimit;
+            model.DueBalance = current.DueBalance;
+            return View(model);
+        }
+
+        customer.Name = model.Name.Trim();
+        customer.Phone = string.IsNullOrWhiteSpace(model.Phone) ? null : model.Phone.Trim();
+        customer.Address = string.IsNullOrWhiteSpace(model.Address) ? null : model.Address.Trim();
+        await _db.SaveChangesAsync();
+
+        var user = await _userManager.GetUserAsync(User);
+        if (user != null)
+        {
+            var profile = await _db.UserProfiles.SingleOrDefaultAsync(x => x.UserId == user.Id);
+            if (profile != null)
+            {
+                profile.DisplayName = customer.Name;
+                await _db.SaveChangesAsync();
+            }
+        }
+
+        TempData["SuccessMessage"] = "Your contact details were updated.";
+        return RedirectToAction(nameof(Profile));
+    }
+
+    [HttpGet]
+    public IActionResult ChangePassword() => View(new CustomerChangePasswordViewModel());
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ChangePassword(CustomerChangePasswordViewModel model)
+    {
+        var customer = await GetLinkedCustomerAsync();
+        if (customer == null || !customer.IsActive)
+            return Forbid();
+
+        if (!ModelState.IsValid)
+            return View(model);
+
+        var user = await _userManager.GetUserAsync(User);
+        if (user == null)
+            return Challenge();
+
+        var result = await _userManager.ChangePasswordAsync(user, model.CurrentPassword, model.NewPassword);
+        if (!result.Succeeded)
+        {
+            foreach (var error in result.Errors)
+                ModelState.AddModelError(string.Empty, error.Description);
+            return View(model);
+        }
+
+        var profile = await _db.UserProfiles.SingleOrDefaultAsync(x => x.UserId == user.Id);
+        if (profile != null)
+        {
+            profile.MustChangePassword = false;
+            await _db.SaveChangesAsync();
+        }
+
+        await _signInManager.RefreshSignInAsync(user);
+        TempData["SuccessMessage"] = "Your password was changed successfully.";
+        return RedirectToAction(nameof(Profile));
+    }
+
+    private async Task<Customer?> GetLinkedCustomerAsync()
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+            return null;
+
+        var profile = await _db.UserProfiles.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.UserId == userId && x.IsActive);
+        if (profile == null)
+            return null;
+
+        return await _db.Customers.SingleOrDefaultAsync(x => x.UserId == userId);
+    }
+
+    private async Task<CustomerPortalProfileViewModel> BuildProfileViewModelAsync(Customer customer)
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        var accountEntries = await _db.AccountEntries.AsNoTracking()
+            .Where(x => x.CustomerId == customer.CustomerId)
+            .ToListAsync();
+
+        var dueBalance = accountEntries.Sum(entry =>
+            entry.Side.Equals("Debit", StringComparison.OrdinalIgnoreCase) ? entry.Amount :
+            entry.Side.Equals("Credit", StringComparison.OrdinalIgnoreCase) ? -entry.Amount : 0m);
+
+        return new CustomerPortalProfileViewModel
+        {
+            Name = customer.Name,
+            Email = customer.Email ?? string.Empty,
+            Phone = customer.Phone ?? string.Empty,
+            Address = customer.Address,
+            CreditLimit = customer.CreditLimit,
+            DueBalance = dueBalance,
+            IsReadOnly = !customer.IsActive
+        };
+    }
+}
