@@ -1,63 +1,89 @@
-# SmartStock Role Authorization Matrix
+# SmartStock Role Authorization and SRS Implementation Status
 
-This document describes the role rules implemented on `feature/smartstock-ui-ux-redesign` and compares them with the five-role matrix in the supplied **SmartStock SRS v1.5 (Draft for Review, 27 December 2026)**. It is an implementation status record, not a claim that every SRS requirement is complete.
+This document records the implementation observed on `feature/smartstock-ui-ux-redesign` against **SmartStock SRS v1.5, Draft for Review, 27 December 2026**. The SRS is a draft, not an approved baseline. A green build is not a substitute for runtime, migration, security, or business acceptance testing.
 
-## Employee and customer roles
+## Role matrix
 
 | Capability | Owner | Manager | Sales Staff | Storekeeper | Customer |
 |---|---:|---:|---:|---:|---:|
-| Dashboard | Full business view | Operational and financial view | Own sales view | Stock/receiving view | No employee dashboard |
-| Product catalogue | View and maintain | View and maintain | View, selling price only | Operational fields only | Active catalogue, selling price and availability only |
+| Dashboard | Full business view | Operational/financial view | Own sales view | Stock/receiving view | No employee dashboard |
+| Product catalogue | Maintain and view | Maintain and view | Selling price and saleable information | Operational fields | Active products, selling price and availability |
 | Product/category maintenance | Yes | Yes | No | No | No |
-| Supplier master | Yes | Yes | No | No | No |
-| Customer master | Yes | Yes | Select for own sales only | No | Own contact details only |
+| Supplier/customer master | Yes | Yes | Select customers for permitted sales | No | Own contact details only |
 | Customer portal invitation | Yes | Yes | No | No | No |
 | Purchase order create/approve/cancel | Yes | Yes | No | No | No |
-| View approved PO/receive goods | Yes | Yes | No | Approved receiving information only | No |
-| Sales | All authorized warehouses | All assigned warehouses | Own-created sale documents and assigned warehouses | No | Submit order request (not implemented yet) |
-| Customer receipts | Yes | Yes | Only against own-created sale | No | Own due payment online (not implemented yet) |
+| View approved PO/receive goods | Yes | Yes | No | Assigned/authorized receiving work | No |
+| Sales | All permitted records/warehouses | Permitted records/warehouses | Own-created sales and assigned warehouses | No | Submit an order request |
+| Customer receipts | Yes | Yes | Own-sale scope only | No | Pay own posted invoice due online |
 | Supplier payments | Yes | Yes | No | No | No |
-| Stock overview and operational movements | Yes | Yes | No | Yes, assigned warehouses | Availability only |
+| Stock overview/movements | Yes | Yes | No | Assigned warehouses, operational quantities | Availability only |
 | Stock adjustment submission | Yes | Yes | No | Yes | No |
 | Stock adjustment approval/posting | Yes | Yes | No | No | No |
-| Sales return request creation | Yes | Yes | Request against permitted sale | No | Customer return requests (not implemented yet) |
-| Sales return approval/posting | Yes | Yes | No | No | No |
-| Reports and financial valuation | Yes | Yes | Own sales only, no cost/margin reports | No financial reports or valuation | Own invoices, receipts and due summary |
+| Customer return requests | Review/approve/reject | Review/approve/reject | No customer return approval | No | Submit/cancel own request |
+| Sales return posting | Yes | Yes | Request only | No | No |
+| Financial reports/valuation | Yes | Yes | No cost/margin visibility | No | Own invoices, payment/refund/due views |
 | Smart Reorder and AI Assistant | Yes | Yes | No | No | No |
 | User/role administration | Yes | No | No | No | No |
-| Business settings, warehouses and audit | Yes | No | No | No | No |
+| Business settings and audit | Yes | No | No | No | No |
 
 ## Server-side enforcement
 
-- Controllers use ASP.NET Core Identity role authorization. The application has a fallback authorization policy, so newly added endpoints require an authenticated user unless explicitly marked anonymous.
-- Customer routes use `[Authorize(Roles = "Customer")]`. Each portal query derives the customer record from the authenticated User ID and the optional one-to-one `Customer.UserId` link. No portal action accepts a caller-selected CustomerId.
-- Customer login creation is limited to the Owner/Manager invitation action. Employee User Administration excludes Customer-role accounts and rejects attempts to create or assign that role without a Customer link.
-- Customer archival is separate from login deactivation. An archived customer keeps a usable linked Identity account and can sign in to read invoices, payments, returns/credits, credit limit and due balance; the portal profile is read-only. Owner/Manager can reactivate the customer record. Manual login security revocation remains an Identity/Profile operation.
-- Sales Staff sale lists, draft edit/delete actions, fulfilment, returns, and payment details are restricted to documents they created. Sales Staff payments must reference one of their own sales; supplier payments and general customer-ledger receipts are denied.
-- Storekeeper can view and receive only approved/partially received purchase orders. Purchase approval and sales-return posting are Owner/Manager operations.
-- Stock, product, and dashboard responses omit purchase cost, WAC/inventory valuation, or business-wide purchase/financial metrics from roles that must not see them. Storekeeper receives operational quantities; Customer sees availability only.
-- Non-Owner operational inventory access is scoped to assigned warehouses in the relevant controllers. Owner has business-wide warehouse access.
-- The UI hides links that are not relevant to a role, but server-side authorization and action-level ownership/warehouse checks remain the security boundary.
+- ASP.NET Core Identity role authorization is used with an authenticated fallback policy. Public endpoints must opt in using `[AllowAnonymous]`.
+- Customer portal actions require the Customer role and derive the customer from the authenticated user ID and one-to-one `Customer.UserId` link. Customer IDs are not accepted as authorization inputs.
+- Customer login creation is initiated from the Owner/Manager customer invitation flow. Customer-role accounts are excluded from employee User Administration.
+- An archived customer can still authenticate and view their own historical information; profile updates and new customer transactions are blocked while archived. The account remains read-only until the customer is reactivated.
+- Sales Staff sale access, draft edits/deletes, fulfilment, and payment details are scoped to their own sales. Supplier payments and general customer-ledger receipts are denied to Sales Staff.
+- Storekeeper purchase receiving is restricted to approved/partially received orders and authorized warehouse assignments. Purchase approval and sales-return posting are Owner/Manager operations.
+- Customer product responses contain selling price and in-stock status, not stock quantities, purchase cost, WAC, margin, or supplier information.
+- UI navigation is not the security boundary; action-level authorization, ownership checks, and warehouse scope must remain enforced server-side.
 
-## Customer account lifecycle
+## Customer workflows now present
 
-1. Owner/Manager selects an active, registered customer with a unique email and generates a single-use Identity reset link.
-2. The Customer Identity account is created with the Customer role, a UserProfile, and a one-to-one Customer.UserId link. It is initially locked until the recipient sets a password.
-3. The token provider is configured for a 30-minute token lifetime. When SMTP is not configured, the current view exposes the one-time link for the Owner/Manager to deliver securely; automatic email delivery is not yet wired.
-4. Customer login redirects to the customer portal. Customer details are not exposed to employee routes through the portal navigation.
-5. Deactivating a linked customer deactivates the UserProfile, locks the Identity account, and rotates the security stamp. Reactivating restores access.
+| SRS reference | Current implementation | Status |
+|---|---|---|
+| FR-PORT-01 | Owner/Manager creates a linked Customer Identity account and a single-use Identity password-reset invitation URL. The view presents the URL for secure manual delivery. | Partial: SMTP delivery and the specified short one-time-code fallback are not wired. |
+| FR-PORT-02 | Customer searches active products and sees category, unit, selling price, and In Stock/Out of Stock. | Implemented in the portal response. |
+| FR-PORT-03 | Customer sees their own posted invoices, payment attempts/receipts, return credits, refund obligations, credit limit and due summary. | Partial: verify invoice print/receipt output and end-to-end ledger balances before acceptance. |
+| FR-PORT-04/05 | Customer submits up to 100 line order requests, retries are deduplicated, cancellation is allowed only while Submitted, and staff may convert to one draft sale or reject with a reason. Conversion does not reserve stock or post a sale. | Implemented workflow; browser/runtime and concurrency tests outstanding. |
+| FR-PORT-06 | Customer submits a return request against own posted invoice lines, constrained by remaining allocated/returnable quantity. Staff approval creates a draft sales-return document; rejection reason and status are visible to the customer. | Implemented request/review workflow; stock and financial effects occur only when the draft return is posted through the normal posting workflow. |
+| FR-PORT-07 | Customer can change password/contact details; credit limit and account state are not customer-editable. Archived records are view-only. | Implemented; verify in runtime tests. |
 
-## Verification and remaining SRS gaps
+## Customer online payment workflow
 
-The .NET 10 GitHub Actions build passes for the current role/customer invitation changes. This does not constitute a runtime permission test, database migration test, or end-to-end browser test.
+The branch now includes a dedicated customer invoice payment action and a customer-receipt posting service:
 
-The following SRS workflows are **not yet implemented** and must not be treated as available:
-- Customer order requests, cancellation while Submitted, staff conversion/rejection with a reason, and deduplication (FR-PORT-04/05).
-- Customer-initiated return requests with staff approval/rejection state (FR-PORT-06). Current customer Returns page displays existing sale-return records only.
-- Customer online due payments and verified SSLCommerz payment allocation into the customer ledger (FR-PAY-01..08). Current Customer Payments page is read-only history; the existing gateway callback records settlement status but does not implement the complete customer due allocation/reconciliation workflow specified by the SRS.
-- Authentication cookies expire after 30 minutes of inactivity and now carry a protected session-start timestamp that enforces a 12-hour absolute lifetime even when sliding renewal occurs. Security-stamp revalidation is 45 seconds; deactivation, role changes and password changes rotate the security stamp.
-- SRS audit requirements for privileged denials, all security events, exports and atomic audit persistence.
-- Stock-count capture/approval and several financial reports/dashboard metrics listed in FR-STK-04 and FR-RPT-01..03.
-- Automated tests for positive and negative role/warehouse/ownership cases; the repository currently has no dedicated test project.
+- The portal derives the customer from the signed-in account, checks that the invoice is theirs and Posted, limits online payment to BDT 10.00–500,000.00, and prevents a second unexpired checkout attempt for the invoice.
+- The server saves the attempt and a unique transaction ID before creating the SSLCommerz hosted-checkout session.
+- Success and IPN callbacks call server-side Order Validation and compare the transaction ID, amount, and currency against the stored attempt.
+- A low-risk verified customer receipt is posted in a serializable transaction, including the invoice receivable, customer receipt credit, allocation, idempotency record, settlement event, and payment status.
+- High-risk attempts are held without reducing due. Owner approval posts the receipt; rejection creates a refund obligation. Verified overpayment also creates a refund obligation.
+- The reconciliation service queries unresolved transactions and re-validates successful transactions before attempting the same idempotent posting. Owner/Manager can trigger reconciliation and review gateway attempts/refunds.
 
-Any additional SRS requirements should be implemented as explicit transactional workflows and migrations, not approximated with navigation visibility or browser-only state.
+**Not yet acceptance-verified:** sandbox/live callback replay, concurrent callback behavior against a real SQL Server database, scheduled worker behavior in the deployed host, statement/receipt printing, and actual customer ledger balances. Refund obligations are recorded and can be marked settled with an external reference; the app does not execute an SSLCommerz refund on its own.
+
+## Audit implementation
+
+- EF Core SaveChanges now creates redacted audit rows for tracked business-entity additions, edits, and deletes in the same SaveChanges/transaction. If the audit insert fails, the corresponding tracked entity changes are not committed.
+- Audit rows are append-only through the ApplicationDbContext SaveChanges API.
+- Failed login attempts are recorded using a one-way hash of the entered email; the raw email and password are not stored in that event.
+- HTTP 403 authorization denials are recorded with path and method, without query strings.
+- Owner audit-log viewing and CSV export are recorded; the CSV neutralizes spreadsheet formulas.
+- This is application-level append-only behavior, not protection against privileged database operators. The audit implementation still needs a test suite and a full review of non-EF/raw-SQL paths, logout/security events, all exports, and integration/job events before FR-AUD-01..03 can be marked fully accepted.
+
+## Remaining SRS gaps
+
+The following items are still incomplete or have not been demonstrated against acceptance tests:
+
+1. **FR-AUTH-05 / FR-PORT-01:** automatic SMTP invitation/reset delivery; a documented Owner-issued short one-time recovery code when SMTP is unavailable.
+2. **FR-AUD-01..03:** full event coverage and atomic audit verification for every required mutation, raw SQL path, logout/recovery/security event, report/export, scheduled job, and integration event. Application-level append-only does not prevent privileged database tampering.
+3. **FR-CUS-02 / FR-SUP-02 / FR-PUR-05:** complete supplier payable and supplier-payment allocations/drill-down, and a verified end-to-end counter-payment/customer-receipt allocation path.
+4. **FR-SAL-04..05 / FR-SAL-09:** confirm sequential invoice numbering, printable receipt, cash/split tender/change recording, payment reversal links, and refund pending/confirmed lifecycle. The current customer SSLCommerz payment feature does not replace these counter-payment requirements.
+5. **FR-STK-02 / FR-STK-04 / FR-STK-07:** scheduled stock-movement reconciliation with Owner alert, stock-count capture with movement-version invalidation and approval, and Owner-approved opening stock/account-balance posting.
+6. **FR-RPT-01..03:** the current Reports page is not the complete required set of transaction-derived Stock Summary, Stock Ledger, Sales, Purchase/Receipt, Gross Margin, Supplier Payables, Customer Dues, Expiry and Dead Stock reports with filters and exports.
+7. **FR-AI2-07..09 / FR-CFG-03..04:** verify complete AI audit/rate-limit/monthly-budget enforcement, job status/freshness and retry visibility, and backup health against the SRS.
+8. **FR-PRD-06 / FR-PUR-06 / FR-RPT-03:** catalog import preview and the specified CSV/XLSX/PDF report/export capabilities need acceptance verification; audit CSV alone does not satisfy report exports.
+9. **Verification:** no dedicated automated test project has been verified for positive/negative role, customer ownership, warehouse scope, ledger, callback idempotency, stock concurrency, and migration scenarios. No production database migration or deployed browser/payment end-to-end test has been run in this review.
+
+## Scope decision to resolve
+
+The SRS v1.5 describes a single-business, single-location system and excludes warehouse transfers. The current implementation contains multi-warehouse and stock-transfer concepts. This differs from earlier project requirements that requested multiple warehouses. The intended release scope should be formally confirmed before removing or accepting those capabilities; this status document does not silently change the product scope.
