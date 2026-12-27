@@ -98,3 +98,39 @@ public sealed class PaymentResultViewModel
     public string Currency { get; set; } = "BDT";
     public long? PaymentDocumentId { get; set; }
 }
+
+
+public sealed class PaymentSourceOptionViewModel
+{
+    public long Id { get; set; }
+    public string Label { get; set; } = string.Empty;
+    public decimal Outstanding { get; set; }
+}
+
+public sealed class ManualPaymentEntryViewModel
+{
+    public long? SaleId { get; set; }
+    public long? SupplierId { get; set; }
+
+    [Required]
+    [Range(typeof(decimal), "0.01", "999999999", ErrorMessage = "Enter a positive payment amount.")]
+    public decimal Amount { get; set; }
+
+    [Required]
+    [RegularExpression("^(Cash|BankTransfer|Cheque)$", ErrorMessage = "Select Cash, Bank Transfer, or Cheque.")]
+    public string Method { get; set; } = "Cash";
+
+    [Required]
+    [DataType(DataType.Date)]
+    public DateTime PaymentDate { get; set; } = DateTime.Today;
+
+    [StringLength(200)]
+    public string? Reference { get; set; }
+
+    [Range(typeof(decimal), "0.00", "999999999", ErrorMessage = "Enter a valid cash tendered amount.")]
+    public decimal? CashTenderedAmount { get; set; }
+
+    public string CounterpartyName { get; set; } = string.Empty;
+    public decimal Outstanding { get; set; }
+    public Guid RequestKey { get; set; } = Guid.NewGuid();
+}
