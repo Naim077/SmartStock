@@ -1,5 +1,6 @@
 using System.Data;
 using AIMS.DataAccess;
+using AIMS.DataAccess.Implementation;
 using AIMS.Entities;
 using AIMS.Web.Ui.Models;
 using Microsoft.AspNetCore.Authorization;
@@ -16,17 +17,20 @@ public class AccountController : Controller
     private readonly SignInManager<IdentityUser<Guid>> _signInManager;
     private readonly ApplicationDbContext _context;
     private readonly ILogger<AccountController> _logger;
+    private readonly AuditTrailWriter _auditTrailWriter;
 
     public AccountController(
         UserManager<IdentityUser<Guid>> userManager,
         SignInManager<IdentityUser<Guid>> signInManager,
         ApplicationDbContext context,
-        ILogger<AccountController> logger)
+        ILogger<AccountController> logger,
+        AuditTrailWriter auditTrailWriter)
     {
         _userManager = userManager;
         _signInManager = signInManager;
         _context = context;
         _logger = logger;
+        _auditTrailWriter = auditTrailWriter;
     }
 
     [AllowAnonymous]
@@ -170,6 +174,11 @@ public class AccountController : Controller
                 .SingleOrDefaultAsync(x => x.UserId == account.Id);
             if (profile == null || !profile.IsActive)
             {
+                await _auditTrailWriter.WriteAsync(
+                    "Authentication.LoginFailed", "Denied", "AuthenticationAttempt",
+                    AuditTrailWriter.HashReference(model.Email),
+                    null, "Anonymous",
+                    after: new { Reason = "InactiveOrUnlinkedAccount" });
                 ModelState.AddModelError(string.Empty, "Invalid email or password.");
                 return View(model);
             }
@@ -206,6 +215,14 @@ public class AccountController : Controller
 
         // Use the same public message for invalid credentials and lockout so
         // callers cannot use sign-in responses to enumerate account state.
+        await _auditTrailWriter.WriteAsync(
+            "Authentication.LoginFailed",
+            result.IsLockedOut ? "LockedOut" : "Denied",
+            "AuthenticationAttempt",
+            AuditTrailWriter.HashReference(model.Email),
+            null,
+            "Anonymous",
+            after: new { Reason = result.IsLockedOut ? "Lockout" : "InvalidCredentials" });
         ModelState.AddModelError(string.Empty, "Invalid email or password.");
         return View(model);
     }
