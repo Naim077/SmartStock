@@ -13,6 +13,7 @@ public class Payment
     [Column(TypeName = "nvarchar(max)")]
     public string PaymentKind { get; set; } = null!;
     public long? CustomerId { get; set; }
+    public long? AppliedToSaleId { get; set; }
     public long? SupplierId { get; set; }
     public long? PurchaseOrderId { get; set; }
     [Column(TypeName = "decimal(18, 2)")]
