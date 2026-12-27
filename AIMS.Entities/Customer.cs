@@ -22,7 +22,8 @@ public class Customer
     [Column(TypeName = "decimal(18, 2)")]
     public decimal CreditLimit { get; set; }
     public bool IsWalkIn { get; set; }
-    public bool IsActive { get; set; }\n    public Guid? UserId { get; set; }
+    public bool IsActive { get; set; }
+    public Guid? UserId { get; set; }
     [Timestamp]
     public byte[] RowVersion { get; set; } = null!;
 }
