@@ -553,6 +553,13 @@ public class StockController : Controller
 
             if (!products.TryGetValue(line.ProductId, out var product))
                 ModelState.AddModelError(nameof(model.Lines), $"Product {line.ProductId} is unavailable.");
+            else if (string.Equals(model.ChangeKind, "CountAdjustment", StringComparison.OrdinalIgnoreCase) &&
+                     !ValidationRules.HasValidScale(line.CountedQuantity, product.QuantityScale))
+                ModelState.AddModelError(
+                    nameof(model.Lines),
+                    product.QuantityScale == 0
+                        ? $"Physical count for {product.Name} must be a whole number ({product.BaseUnit})."
+                        : $"Physical count for {product.Name} allows at most {product.QuantityScale} decimal place(s).");
             else if (!ValidationRules.HasValidScale(line.QuantityDelta, product.QuantityScale))
                 ModelState.AddModelError(
                     nameof(model.Lines),
@@ -624,6 +631,49 @@ public class StockController : Controller
             .ToList();
         ViewBag.Batches = await GetAccessibleBatchesAsync();
         ViewBag.Warehouses = await GetAccessibleWarehousesAsync();
+    }
+
+    private async Task ApplyPhysicalCountDeltasAsync(
+        StockAdjustmentViewModel model,
+        IReadOnlyCollection<ProductBatch> accessibleBatches)
+    {
+        if (!string.Equals(model.ChangeKind?.Trim(), "CountAdjustment", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        var varianceLines = new List<StockAdjustmentLineViewModel>();
+        var hasInvalidSelection = false;
+
+        foreach (var line in model.Lines)
+        {
+            var batch = accessibleBatches.SingleOrDefault(x =>
+                x.ProductBatchId == line.ProductBatchId && x.ProductId == line.ProductId);
+            if (batch == null || string.IsNullOrWhiteSpace(line.Bucket))
+            {
+                hasInvalidSelection = true;
+                continue;
+            }
+
+            var expectedQuantity = await _db.StockBalances.AsNoTracking()
+                .Where(x => x.ProductBatchId == batch.ProductBatchId &&
+                            x.Bucket == line.Bucket.Trim())
+                .Select(x => (decimal?)x.Quantity)
+                .SingleOrDefaultAsync() ?? 0m;
+
+            // Never trust a browser-computed delta. Calculate it from the current
+            // server-side ledger quantity and the physical count entered by staff.
+            line.QuantityDelta = line.CountedQuantity - expectedQuantity;
+            if (line.QuantityDelta != 0m)
+                varianceLines.Add(line);
+        }
+
+        // Keep invalid rows in the model so the regular validation path can report
+        // their product/batch/bucket errors instead of silently dropping them.
+        if (hasInvalidSelection)
+            return;
+
+        model.Lines = varianceLines;
+        if (model.Lines.Count == 0)
+            ModelState.AddModelError(nameof(model.Lines), "The physical count has no variances to post.");
     }
 
     private async Task ReplaceAdjustmentLines(long documentId, StockAdjustmentViewModel model)
