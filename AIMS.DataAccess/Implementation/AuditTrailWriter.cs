@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using AIMS.Entities;
 
 namespace AIMS.DataAccess.Implementation;
@@ -49,8 +50,66 @@ public sealed class AuditTrailWriter
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalized)));
     }
 
-    private static string? SerializeRedacted(object? value) =>
-        value == null ? null : JsonSerializer.Serialize(value);
+    private static string? SerializeRedacted(object? value)
+    {
+        if (value == null)
+            return null;
+
+        var node = JsonSerializer.SerializeToNode(value);
+        RedactNode(node);
+        return node?.ToJsonString();
+    }
+
+    private static void RedactNode(JsonNode? node)
+    {
+        if (node is JsonObject jsonObject)
+        {
+            foreach (var propertyName in jsonObject.Select(property => property.Key).ToList())
+            {
+                if (IsSensitiveProperty(propertyName))
+                {
+                    jsonObject[propertyName] = JsonValue.Create("[REDACTED]");
+                    continue;
+                }
+
+                RedactNode(jsonObject[propertyName]);
+            }
+        }
+        else if (node is JsonArray jsonArray)
+        {
+            foreach (var child in jsonArray)
+                RedactNode(child);
+        }
+    }
+
+    private static bool IsSensitiveProperty(string propertyName)
+    {
+        var key = new string(propertyName
+            .Where(char.IsLetterOrDigit)
+            .Select(char.ToLowerInvariant)
+            .ToArray());
+
+        return key.Contains("password", StringComparison.Ordinal) ||
+               key.Contains("token", StringComparison.Ordinal) ||
+               key.Contains("secret", StringComparison.Ordinal) ||
+               key.Contains("apikey", StringComparison.Ordinal) ||
+               key.Contains("connectionstring", StringComparison.Ordinal) ||
+               key.Contains("authorization", StringComparison.Ordinal) ||
+               key.Contains("cookie", StringComparison.Ordinal) ||
+               key.Contains("email", StringComparison.Ordinal) ||
+               key.Contains("phone", StringComparison.Ordinal) ||
+               key.Contains("address", StringComparison.Ordinal) ||
+               key.Contains("contact", StringComparison.Ordinal) ||
+               key.Contains("payername", StringComparison.Ordinal) ||
+               key.Contains("customername", StringComparison.Ordinal) ||
+               key.Contains("suppliername", StringComparison.Ordinal) ||
+               key.Contains("cardnumber", StringComparison.Ordinal) ||
+               key.Contains("bankaccount", StringComparison.Ordinal) ||
+               key.Contains("accountnumber", StringComparison.Ordinal) ||
+               key.Contains("nationalid", StringComparison.Ordinal) ||
+               key.Contains("passport", StringComparison.Ordinal) ||
+               key.Contains("val id", StringComparison.Ordinal);
+    }
 
     private static string Limit(string value, int maxLength) =>
         value.Length <= maxLength ? value : value[..maxLength];
