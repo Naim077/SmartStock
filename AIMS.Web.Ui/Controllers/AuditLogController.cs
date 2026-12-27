@@ -1,4 +1,6 @@
 using AIMS.Facade.Interface;
+using AIMS.DataAccess.Implementation;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -8,10 +10,12 @@ namespace AIMS.Web.Ui.Controllers;
 public class AuditLogController : Controller
 {
     private readonly IAuditLogFacade _auditLogFacade;
+    private readonly AuditTrailWriter _auditTrailWriter;
 
-    public AuditLogController(IAuditLogFacade auditLogFacade)
+    public AuditLogController(IAuditLogFacade auditLogFacade, AuditTrailWriter auditTrailWriter)
     {
         _auditLogFacade = auditLogFacade;
+        _auditTrailWriter = auditTrailWriter;
     }
 
     [HttpGet]
@@ -30,6 +34,14 @@ public class AuditLogController : Controller
                     (x.Outcome ?? string.Empty).Contains(term, StringComparison.OrdinalIgnoreCase))
                 .ToList();
         }
+
+        var actorId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var parsedActor)
+            ? parsedActor
+            : (Guid?)null;
+        await _auditTrailWriter.WriteAsync(
+            "AuditLog.View", "Succeeded", "AuditLog", "Latest250",
+            actorId, "Owner",
+            after: new { SearchProvided = !string.IsNullOrWhiteSpace(search), ResultCount = Math.Min(logs.Count, 250) });
 
         ViewBag.Search = search ?? string.Empty;
         ViewBag.TotalLogs = logs.Count;
