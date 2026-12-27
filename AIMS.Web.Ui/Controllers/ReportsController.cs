@@ -154,8 +154,8 @@ public class ReportsController : Controller
 
         var model = new StockLedgerReportViewModel
         {
-            FromDate = from,
-            ToDate = to,
+            FromDate = startDate,
+            ToDate = endDate,
             ProductId = productId,
             WarehouseId = warehouseId,
             Rows = await query.OrderByDescending(x => x.BusinessDate)
