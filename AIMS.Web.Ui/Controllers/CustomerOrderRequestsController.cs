@@ -333,12 +333,8 @@ public sealed class CustomerOrderRequestsController : Controller
 
     private static bool ValidQuantity(decimal quantity, Product product) =>
         quantity > 0 &&
-        (product.QuantityScale >= 0 && product.QuantityScale <= 4
-            ? decimal.Round(quantity, product.QuantityScale) == quantity
-            : false) &&
-        product.QuantityIncrement > 0 &&
-        decimal.Round(quantity / product.QuantityIncrement, 6) ==
-            decimal.Round(quantity / product.QuantityIncrement, 0);
+        AIMS.Web.Ui.Validation.ValidationRules.HasValidScale(quantity, product.QuantityScale) &&
+        AIMS.Web.Ui.Validation.ValidationRules.HasValidIncrement(quantity, product.QuantityIncrement);
 
     private Guid ActorId() =>
         Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : Guid.Empty;
