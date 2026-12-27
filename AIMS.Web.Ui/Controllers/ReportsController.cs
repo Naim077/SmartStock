@@ -112,9 +112,9 @@ public class ReportsController : Controller
     [HttpGet]
     public async Task<IActionResult> StockLedger(DateTime? fromDate, DateTime? toDate, long? productId, long? warehouseId)
     {
-        var from = (fromDate ?? DateTime.UtcNow.Date.AddDays(-30)).Date;
-        var to = (toDate ?? DateTime.UtcNow.Date).Date;
-        if (from > to)
+        var startDate = (fromDate ?? DateTime.UtcNow.Date.AddDays(-30)).Date;
+        var endDate = (toDate ?? DateTime.UtcNow.Date).Date;
+        if (startDate > endDate)
             return BadRequest("From date must be on or before to date.");
 
         var accessible = await GetAccessibleWarehouseIdsAsync();
@@ -127,7 +127,7 @@ public class ReportsController : Controller
             join batch in _db.ProductBatches.AsNoTracking() on movement.ProductBatchId equals batch.ProductBatchId
             join product in _db.Products.AsNoTracking() on movement.ProductId equals product.ProductId
             join warehouse in _db.Warehouses.AsNoTracking() on batch.WarehouseId equals warehouse.WarehouseId
-            where posting.BusinessDate >= from && posting.BusinessDate < to.AddDays(1) &&
+            where posting.BusinessDate >= startDate && posting.BusinessDate < endDate.AddDays(1) &&
                   accessible.Contains(batch.WarehouseId)
             select new StockLedgerReportRowViewModel
             {
@@ -199,9 +199,9 @@ public class ReportsController : Controller
     [HttpGet]
     public async Task<IActionResult> ExportStockLedgerCsv(DateTime? fromDate, DateTime? toDate, long? productId, long? warehouseId)
     {
-        var from = (fromDate ?? DateTime.UtcNow.Date.AddDays(-30)).Date;
-        var to = (toDate ?? DateTime.UtcNow.Date).Date;
-        if (from > to)
+        var startDate = (fromDate ?? DateTime.UtcNow.Date.AddDays(-30)).Date;
+        var endDate = (toDate ?? DateTime.UtcNow.Date).Date;
+        if (startDate > endDate)
             return BadRequest("From date must be on or before to date.");
 
         var accessible = await GetAccessibleWarehouseIdsAsync();
@@ -214,7 +214,7 @@ public class ReportsController : Controller
             join batch in _db.ProductBatches.AsNoTracking() on movement.ProductBatchId equals batch.ProductBatchId
             join product in _db.Products.AsNoTracking() on movement.ProductId equals product.ProductId
             join warehouse in _db.Warehouses.AsNoTracking() on batch.WarehouseId equals warehouse.WarehouseId
-            where posting.BusinessDate >= from && posting.BusinessDate < to.AddDays(1) &&
+            where posting.BusinessDate >= startDate && posting.BusinessDate < endDate.AddDays(1) &&
                   accessible.Contains(batch.WarehouseId)
             select new
             {
@@ -240,7 +240,7 @@ public class ReportsController : Controller
                 Csv(x.ProductBatchId.ToString()), Csv(x.BatchNumber), Csv(x.Bucket), Csv(x.MovementKind),
                 Csv(x.QuantityDelta.ToString("0.00", CultureInfo.InvariantCulture)),
                 Csv(x.ValueDelta.ToString("0.00", CultureInfo.InvariantCulture))));
-        return CsvDownload(csv, $"Stock-Ledger-{from:yyyyMMdd}-{to:yyyyMMdd}.csv");
+        return CsvDownload(csv, $"Stock-Ledger-{startDate:yyyyMMdd}-{endDate:yyyyMMdd}.csv");
     }
 
     private async Task<CustomerDueReportViewModel> BuildCustomerDuesAsync(DateTime asOfDate)
