@@ -90,7 +90,7 @@ public class AuditLogController : Controller
     {
         var safe = value ?? string.Empty;
         // Neutralize spreadsheet formulas if the CSV is opened in Excel.
-        if (safe.Length > 0 && safe[0] is '=' or '+' or '-' or '@' or '\\t' or '\\r')
+        if (safe.Length > 0 && safe[0] is '=' or '+' or '-' or '@' or '\t' or '\r')
             safe = "'" + safe;
         return "\"" + safe.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
     }
