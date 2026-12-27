@@ -48,6 +48,7 @@ Applied to this branch:
 - Responsive dashboard redesign using the existing `DashboardViewModel` only.
 - Dashboard financial summaries and recent aggregate transaction records restricted in the view to Owner/Manager; server-side authorization remains the security boundary.
 - Login/register visual palette aligned with the workspace.
+- Page-specific styles aligned for Products, Suppliers, Customers, Purchases and the AI Assistant.
 - Mobile navigation drawer keyboard handling improved with inert closed state, focus movement, focus wrapping and Escape/backdrop support.
 - Design decisions and current SRS gaps recorded in `design-system/smartstock/MASTER.md`.
 
