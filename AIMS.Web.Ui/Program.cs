@@ -1,5 +1,6 @@
 using AIMS.Facade;
 using AIMS.DataAccess;
+using AIMS.DataAccess.Implementation;
 using AIMS.Web.Ui.Options;
 using AIMS.Web.Ui.Services;
 using Microsoft.AspNetCore.DataProtection;
@@ -190,6 +191,43 @@ app.Use(async (context, next) =>
 });
 
 app.UseAuthorization();
+
+// Capture server-side authorization denials without storing query strings,
+// which may contain customer data or one-time tokens.
+app.Use(async (context, next) =>
+{
+    await next();
+
+    if (context.Response.StatusCode != StatusCodes.Status403Forbidden)
+        return;
+
+    try
+    {
+        await using var scope = context.RequestServices.CreateAsyncScope();
+        var audit = scope.ServiceProvider.GetRequiredService<AuditTrailWriter>();
+        var actorId = Guid.TryParse(
+            context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value,
+            out var parsedActor) ? parsedActor : (Guid?)null;
+        var actorType = context.User.Identity?.IsAuthenticated == true
+            ? context.User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? "AuthenticatedUser"
+            : "Anonymous";
+
+        await audit.WriteAsync(
+            "Authorization.AccessDenied",
+            "Denied",
+            "HttpRequest",
+            context.Request.Path.Value ?? "/",
+            actorId,
+            actorType,
+            after: new { Method = context.Request.Method, StatusCode = context.Response.StatusCode });
+    }
+    catch (Exception ex)
+    {
+        context.RequestServices.GetRequiredService<ILoggerFactory>()
+            .CreateLogger("SmartStock.SecurityAudit")
+            .LogError(ex, "Could not persist the authorization-denial audit event.");
+    }
+});
 
 app.MapStaticAssets();
 
