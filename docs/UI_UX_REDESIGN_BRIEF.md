@@ -39,3 +39,20 @@ Redesign the existing SmartStock ASP.NET Core MVC application into a cohesive, p
 - No icon-only controls without accessible labels.
 - Do not remove antiforgery tokens, model validation, input names, query parameters, or form actions.
 - Do not refactor backend architecture as part of UI work.
+
+
+## Implementation status — 27 December 2026
+
+Applied to this branch:
+- Shared light/dark design tokens and reusable workspace styling in `AIMS.Web.Ui/wwwroot/css/styles.css`.
+- Responsive dashboard redesign using the existing `DashboardViewModel` only.
+- Dashboard financial summaries and recent aggregate transaction records restricted in the view to Owner/Manager; server-side authorization remains the security boundary.
+- Login/register visual palette aligned with the workspace.
+- Mobile navigation drawer keyboard handling improved with inert closed state, focus movement, focus wrapping and Escape/backdrop support.
+- Design decisions and current SRS gaps recorded in `design-system/smartstock/MASTER.md`.
+
+Not complete yet:
+- Every module view has not received page-specific visual QA/refinement.
+- SRS dashboard metrics absent from the current view model (gross margin, top-five products and 30-day sales trend) have not been fabricated.
+- Customer portal routes are not present in the current hardened MVC baseline and were not invented.
+- Build and role-based browser verification still need to be run in a .NET 10 environment.
