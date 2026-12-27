@@ -363,3 +363,25 @@
     align-items: flex-start;
   }
 }
+
+
+/* SmartStock blue inventory-card refinement. */
+.product-card { border-color:var(--border); border-radius:14px; box-shadow:var(--shadow); }
+.product-card:hover { border-color:color-mix(in srgb,var(--primary) 35%,var(--border)); box-shadow:var(--shadow-hover); }
+.pc-tone-0,.pc-tone-1,.pc-tone-2,.pc-tone-3,.pc-tone-4,.pc-tone-5 {
+  background:linear-gradient(145deg,#1E40AF 0%,#3B82F6 100%);
+  color:#EFF6FF;
+}
+.dot-instock { background:#16A34A; }
+.dot-lowstock { background:#D97706; }
+.dot-outstock { background:#DC2626; }
+.product-chip-success { background:#DCFCE7; color:#166534; }
+.product-chip-warning { background:#FEF3C7; color:#92400E; }
+.product-chip-danger { background:#FEE2E2; color:#991B1B; }
+.product-chip-soft { background:#DBEAFE; color:#1E40AF; }
+.product-chip-neutral { background:#E2E8F0; color:#475569; }
+:root[data-theme="dark"] .product-chip-success { background:#153B2A; color:#BBF7D0; }
+:root[data-theme="dark"] .product-chip-warning { background:#42361B; color:#FDE68A; }
+:root[data-theme="dark"] .product-chip-danger { background:#46232B; color:#FECACA; }
+:root[data-theme="dark"] .product-chip-soft { background:#183458; color:#BFDBFE; }
+:root[data-theme="dark"] .product-chip-neutral { background:#263650; color:#CBD5E1; }
