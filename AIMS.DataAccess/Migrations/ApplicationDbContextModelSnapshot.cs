@@ -73,6 +73,14 @@ namespace AIMS.DataAccess.Migrations
                     b.ToTable("AccountAllocation", "ss");
                 });
 
+            modelBuilder.Entity("AIMS.Entities.Customer", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.NoAction);
+                });
+
             modelBuilder.Entity("AIMS.Entities.AccountEntry", b =>
                 {
                     b.Property<long>("AccountEntryId")
@@ -570,6 +578,9 @@ namespace AIMS.DataAccess.Migrations
 
             modelBuilder.Entity("AIMS.Entities.Customer", b =>
                 {
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<long>("CustomerId")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bigint");
@@ -605,6 +616,10 @@ namespace AIMS.DataAccess.Migrations
                         .HasColumnType("rowversion");
 
                     b.HasKey("CustomerId");
+
+                    b.HasIndex("UserId")
+                        .IsUnique()
+                        .HasFilter("[UserId] IS NOT NULL");
 
                     b.ToTable("Customer", "ss");
                 });
