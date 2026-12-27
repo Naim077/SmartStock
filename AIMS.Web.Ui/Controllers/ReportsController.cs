@@ -1,4 +1,9 @@
 using System.Security.Claims;
+using System.Text;
+using System.Globalization;
+using AIMS.DataAccess;
+using AIMS.Web.Ui.Models;
+using Microsoft.EntityFrameworkCore;
 using AIMS.Facade.Interface;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -14,6 +19,7 @@ public class ReportsController : Controller
     private readonly IDocumentFacade _documentFacade;
     private readonly IPurchaseOrderFacade _purchaseFacade;
     private readonly IWarehouseFacade _warehouseFacade;
+    private readonly ApplicationDbContext _db;
 
     public ReportsController(
         IProductFacade productFacade,
@@ -21,7 +27,8 @@ public class ReportsController : Controller
         ISaleFacade saleFacade,
         IDocumentFacade documentFacade,
         IPurchaseOrderFacade purchaseFacade,
-        IWarehouseFacade warehouseFacade)
+        IWarehouseFacade warehouseFacade,
+        ApplicationDbContext db)
     {
         _productFacade = productFacade;
         _stockFacade = stockFacade;
@@ -29,6 +36,7 @@ public class ReportsController : Controller
         _documentFacade = documentFacade;
         _purchaseFacade = purchaseFacade;
         _warehouseFacade = warehouseFacade;
+        _db = db;
     }
 
     [HttpGet]
