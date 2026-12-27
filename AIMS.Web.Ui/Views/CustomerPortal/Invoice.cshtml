@@ -1,0 +1,27 @@
+@model AIMS.Web.Ui.Models.CustomerPortalInvoiceViewModel
+@{
+    ViewData["Title"] = Model.InvoiceNumber;
+    Layout = "_PrivateLayout";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div><span class="eyebrow">MY INVOICE</span><h1>@Model.InvoiceNumber</h1><p class="page-description">Issued @Model.InvoiceUtc.ToLocalTime().ToString("dd MMMM yyyy, HH:mm").</p></div>
+        <div class="page-actions"><a asp-action="Invoices" class="button button-secondary">Back to invoices</a><button type="button" class="button button-primary" onclick="window.print()">Print invoice</button></div>
+    </section>
+    <section class="card">
+        <div class="card-header"><h2 class="card-title">Invoice items</h2></div>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead><tr><th scope="col">Product</th><th scope="col">Quantity</th><th scope="col">Unit price</th><th scope="col">Discount</th><th scope="col" class="text-right">Net amount</th></tr></thead>
+                <tbody>
+                @foreach (var line in Model.Lines)
+                {
+                    <tr><td>@line.ProductName</td><td>@line.Quantity.ToString("N2") @line.Unit</td><td>@Model.CurrencyCode @line.UnitPrice.ToString("N2")</td><td>@Model.CurrencyCode @line.DiscountAmount.ToString("N2")</td><td class="text-right">@Model.CurrencyCode @line.NetAmount.ToString("N2")</td></tr>
+                }
+                </tbody>
+                <tfoot><tr><th colspan="4" class="text-right">Invoice total</th><th class="text-right">@Model.CurrencyCode @Model.TotalAmount.ToString("N2")</th></tr></tfoot>
+            </table>
+        </div>
+    </section>
+</main>
+<style media="print">.sidebar,.topbar,.workspace-footer,.skip-link,.page-actions { display:none!important; } .workspace { margin:0!important; } .main-content { padding:0!important; } .card { box-shadow:none!important; }</style>
