@@ -681,6 +681,17 @@ public sealed class InventoryWorkflowController : Controller
             return Forbid();
 
         var result = await _posting.PostSalesReturnAsync(id, actor);
+        if (result.Succeeded)
+        {
+            var customerRequest = await _db.CustomerReturnRequests
+                .SingleOrDefaultAsync(x => x.ReturnDocumentId == id && x.Status == "Approved");
+            if (customerRequest != null)
+            {
+                customerRequest.Status = "Posted";
+                customerRequest.UpdatedUtc = DateTime.UtcNow;
+                await _db.SaveChangesAsync();
+            }
+        }
         SetPostingResult(result, "Sales return");
         return RedirectToAction(nameof(Returns));
     }
