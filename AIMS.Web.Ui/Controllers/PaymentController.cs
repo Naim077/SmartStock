@@ -352,6 +352,109 @@ public class PaymentController : Controller
     }
 
     [HttpGet]
+    public async Task<IActionResult> RecordCustomerReceipt()
+    {
+        var model = new ManualPaymentEntryViewModel { PaymentDate = DateTime.Today };
+        await LoadCustomerReceiptSourcesAsync(model.SaleId);
+        return View(model);
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> RecordCustomerReceipt(ManualPaymentEntryViewModel model)
+    {
+        if (!model.SaleId.HasValue)
+            ModelState.AddModelError(nameof(model.SaleId), "Select a posted customer invoice.");
+
+        if (User.IsInRole("Sales Staff") && !model.SaleId.HasValue)
+            return Forbid();
+
+        if (model.SaleId.HasValue)
+        {
+            var sale = await _db.Sales.AsNoTracking().SingleOrDefaultAsync(x => x.DocumentId == model.SaleId.Value);
+            var document = sale == null ? null : await _db.Documents.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.DocumentId == sale.DocumentId);
+            if (sale == null || document == null || document.Status != "Posted")
+                return NotFound();
+            if (User.IsInRole("Sales Staff") && document.CreatedByUserId != CurrentUserId())
+                return Forbid();
+        }
+
+        if (model.Method != "Cash")
+            model.CashTenderedAmount = null;
+        else if (!model.CashTenderedAmount.HasValue || model.CashTenderedAmount.Value < model.Amount)
+            ModelState.AddModelError(nameof(model.CashTenderedAmount), "Cash tendered must be at least the receipt amount.");
+
+        if (!ModelState.IsValid)
+        {
+            await LoadCustomerReceiptSourcesAsync(model.SaleId);
+            return View(model);
+        }
+
+        var actor = CurrentUserId();
+        if (actor == Guid.Empty)
+            return Forbid();
+
+        var result = await _manualPaymentPostingService.PostCustomerReceiptAsync(
+            model.SaleId!.Value, model.Amount, model.Method, model.PaymentDate,
+            model.Reference, model.CashTenderedAmount, actor, model.RequestKey);
+        if (!result.Succeeded)
+        {
+            ModelState.AddModelError(string.Empty, result.Message);
+            await LoadCustomerReceiptSourcesAsync(model.SaleId);
+            return View(model);
+        }
+
+        TempData["SuccessMessage"] = result.Message;
+        return RedirectToAction(nameof(Details), new { id = result.PaymentDocumentId });
+    }
+
+    [Authorize(Roles = "Owner,Manager")]
+    [HttpGet]
+    public async Task<IActionResult> RecordSupplierPayment(long? supplierId)
+    {
+        var model = new ManualPaymentEntryViewModel
+        {
+            SupplierId = supplierId,
+            PaymentDate = DateTime.Today
+        };
+        await LoadSupplierPaymentSourcesAsync(model.SupplierId);
+        return View(model);
+    }
+
+    [Authorize(Roles = "Owner,Manager")]
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> RecordSupplierPayment(ManualPaymentEntryViewModel model)
+    {
+        if (!model.SupplierId.HasValue)
+            ModelState.AddModelError(nameof(model.SupplierId), "Select a supplier with an outstanding payable.");
+
+        if (!ModelState.IsValid)
+        {
+            await LoadSupplierPaymentSourcesAsync(model.SupplierId);
+            return View(model);
+        }
+
+        var actor = CurrentUserId();
+        if (actor == Guid.Empty)
+            return Forbid();
+
+        var result = await _manualPaymentPostingService.PostSupplierPaymentAsync(
+            model.SupplierId!.Value, model.Amount, model.Method, model.PaymentDate,
+            model.Reference, actor, model.RequestKey);
+        if (!result.Succeeded)
+        {
+            ModelState.AddModelError(string.Empty, result.Message);
+            await LoadSupplierPaymentSourcesAsync(model.SupplierId);
+            return View(model);
+        }
+
+        TempData["SuccessMessage"] = result.Message;
+        return RedirectToAction(nameof(Details), new { id = result.PaymentDocumentId });
+    }
+
+    [HttpGet]
     public async Task<IActionResult> Details(long id)
     {
         var payment = await _paymentFacade.GetPaymentByIdAsync(id);
@@ -753,6 +856,63 @@ public class PaymentController : Controller
 
     private Guid CurrentUserId() =>
         Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) ? userId : Guid.Empty;
+
+    private async Task LoadCustomerReceiptSourcesAsync(long? selectedSaleId)
+    {
+        var rows = await (
+            from sale in _db.Sales.AsNoTracking()
+            join document in _db.Documents.AsNoTracking() on sale.DocumentId equals document.DocumentId
+            where document.Status == "Posted"
+            orderby document.CreatedUtc descending
+            select new { Sale = sale, Document = document })
+            .ToListAsync();
+
+        if (User.IsInRole("Sales Staff"))
+        {
+            var actor = CurrentUserId();
+            rows = rows.Where(x => x.Document.CreatedByUserId == actor).ToList();
+        }
+
+        var options = new List<PaymentSourceOptionViewModel>();
+        foreach (var row in rows)
+        {
+            var due = await _manualPaymentPostingService.GetCustomerInvoiceDueAsync(row.Sale.DocumentId);
+            if (due <= 0m)
+                continue;
+
+            options.Add(new PaymentSourceOptionViewModel
+            {
+                Id = row.Sale.DocumentId,
+                Outstanding = due,
+                Label = $"{row.Document.DocumentNo ?? $"INV-{row.Sale.DocumentId}"} · {row.Sale.CustomerNameSnapshot} · Due BDT {due:N2}"
+            });
+        }
+
+        ViewBag.PaymentSources = options;
+        ViewBag.SelectedSaleId = selectedSaleId;
+    }
+
+    private async Task LoadSupplierPaymentSourcesAsync(long? selectedSupplierId)
+    {
+        var suppliers = await _supplierFacade.GetSuppliersAsync();
+        var options = new List<PaymentSourceOptionViewModel>();
+        foreach (var supplier in suppliers.OrderBy(x => x.Name))
+        {
+            var payable = await _manualPaymentPostingService.GetSupplierPayableAsync(supplier.SupplierId);
+            if (payable <= 0m)
+                continue;
+
+            options.Add(new PaymentSourceOptionViewModel
+            {
+                Id = supplier.SupplierId,
+                Outstanding = payable,
+                Label = $"{supplier.Name} · Payable BDT {payable:N2}"
+            });
+        }
+
+        ViewBag.PaymentSources = options;
+        ViewBag.SelectedSupplierId = selectedSupplierId;
+    }
 
     private async Task LoadFormOptionsAsync()
     {
