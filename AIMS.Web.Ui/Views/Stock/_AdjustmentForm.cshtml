@@ -19,13 +19,17 @@
                 <option value="Expiry">Expiry</option>
                 <option value="Found">Found stock</option>
                 <option value="Correction">Correction</option>
+                @if (User.IsInRole("Owner"))
+                {
+                    <option value="OpeningStock">Opening stock (Owner only)</option>
+                }
             </select>
         </label>
         <label>Evidence reference<input asp-for="EvidenceReference" class="form-control" /></label>
         <label style="grid-column:1/-1">Reason<textarea asp-for="Reason" class="form-control" rows="3" required></textarea></label>
     </div>
     <h2 class="card-title" style="margin-top:24px">Adjustment lines</h2>
-    <p class="page-description">For a physical count, enter the actual counted quantity. The server captures the current expected quantity and movement versions. Other change types use a signed quantity adjustment.</p>
+    <p class="page-description">For a physical count, enter the actual counted quantity. The server captures the current expected quantity and movement versions. Other change types use a signed quantity adjustment. Opening stock is Owner-only and requires a never-stocked product/warehouse baseline with a positive default purchase cost.</p>
     <div class="table-wrap"><table class="data-table">
         <thead><tr><th>Product</th><th>Batch</th><th>Bucket</th><th class="delta-column">Quantity change (+ / -)</th><th class="count-column">Physical count</th><th></th></tr></thead>
         <tbody id="adjustment-lines">
