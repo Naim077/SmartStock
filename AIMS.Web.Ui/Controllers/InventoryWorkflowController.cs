@@ -926,6 +926,11 @@ public sealed class InventoryWorkflowController : Controller
         var doc = await _db.Documents.FindAsync(id);
         if (change == null || doc == null || doc.DocumentKind != "StockChange" || change.ChangeKind == "Transfer")
             return NotFound();
+        if (!doc.Status.Equals("Submitted", StringComparison.OrdinalIgnoreCase))
+        {
+            TempData["ErrorMessage"] = "Only submitted adjustments can be approved.";
+            return RedirectToAction(nameof(Approvals));
+        }
 
         var lines = await _db.StockChangeLines.Where(x => x.DocumentId == id).ToListAsync();
         var batchIds = lines.Select(x => x.ProductBatchId).Distinct().ToArray();
@@ -939,6 +944,71 @@ public sealed class InventoryWorkflowController : Controller
 
         var result = await _posting.ApproveStockAdjustmentAsync(id, actor);
         SetPostingResult(result, "Stock adjustment");
+        return RedirectToAction(nameof(Approvals));
+    }
+
+    [HttpPost]
+    [Authorize(Roles = "Owner,Manager")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> RejectAdjustment(long id, string reason)
+    {
+        var actor = ActorId();
+        if (actor == Guid.Empty)
+            return Forbid();
+        if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length > 1000)
+        {
+            TempData["ErrorMessage"] = "A rejection reason from 1 to 1,000 characters is required.";
+            return RedirectToAction(nameof(Approvals));
+        }
+
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+        try
+        {
+            var document = await _db.Documents
+                .FromSqlInterpolated($"SELECT * FROM [ss].[Document] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {id}")
+                .SingleOrDefaultAsync();
+            var change = await _db.StockChanges.SingleOrDefaultAsync(x => x.DocumentId == id);
+            if (document == null || change == null || document.DocumentKind != "StockChange" ||
+                !document.Status.Equals("Submitted", StringComparison.OrdinalIgnoreCase))
+            {
+                await transaction.RollbackAsync();
+                TempData["ErrorMessage"] = "Only a submitted stock adjustment can be rejected.";
+                return RedirectToAction(nameof(Approvals));
+            }
+
+            var lines = await _db.StockChangeLines.AsNoTracking().Where(x => x.DocumentId == id).ToListAsync();
+            var batchIds = lines.Select(x => x.ProductBatchId).Distinct().ToArray();
+            var batches = await _db.ProductBatches.AsNoTracking()
+                .Where(x => batchIds.Contains(x.ProductBatchId)).ToListAsync();
+            var allowed = await AllowedWarehouseIdsAsync();
+            if (batches.Count != batchIds.Length || batches.Any(x => !allowed.Contains(x.WarehouseId)))
+            {
+                await transaction.RollbackAsync();
+                return Forbid();
+            }
+
+            _db.Approvals.Add(new Approval
+            {
+                DocumentId = id,
+                VersionNo = document.CurrentVersionNo,
+                Purpose = "StockAdjustment",
+                Decision = "Rejected",
+                Reason = reason.Trim(),
+                ReviewedByUserId = actor,
+                ReviewedUtc = DateTime.UtcNow
+            });
+            document.Status = "Rejected";
+            await _db.SaveChangesAsync();
+            await transaction.CommitAsync();
+            TempData["SuccessMessage"] = "Stock adjustment rejected. No stock was changed.";
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            _db.ChangeTracker.Clear();
+            TempData["ErrorMessage"] = "The stock adjustment could not be rejected.";
+        }
+
         return RedirectToAction(nameof(Approvals));
     }
 
