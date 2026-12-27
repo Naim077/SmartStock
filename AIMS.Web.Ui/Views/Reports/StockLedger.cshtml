@@ -1,0 +1,44 @@
+@using AIMS.Entities
+@model AIMS.Web.Ui.Models.StockLedgerReportViewModel
+@{
+    ViewData["Title"] = "Stock ledger";
+    Layout = "_PrivateLayout";
+    var products = ViewBag.Products as List<Product> ?? new();
+    var warehouses = ViewBag.Warehouses as List<Warehouse> ?? new();
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div><span class="eyebrow">INVENTORY REPORT</span><h1>Stock ledger</h1><p class="page-description">Chronological stock movements with quantity and inventory-value deltas. Maximum 5,000 rows per query.</p></div>
+        <div class="page-actions"><a asp-action="ExportStockLedgerCsv" asp-route-fromDate="@Model.FromDate.ToString("yyyy-MM-dd")" asp-route-toDate="@Model.ToDate.ToString("yyyy-MM-dd")" asp-route-productId="@Model.ProductId" asp-route-warehouseId="@Model.WarehouseId" class="button button-secondary">Export CSV</a></div>
+    </section>
+    <section class="card" style="padding:20px">
+        <form method="get" asp-action="StockLedger" class="form-grid">
+            <label>From <input type="date" name="fromDate" value="@Model.FromDate.ToString("yyyy-MM-dd")" /></label>
+            <label>To <input type="date" name="toDate" value="@Model.ToDate.ToString("yyyy-MM-dd")" /></label>
+            <label>Product
+                <select name="productId"><option value="">All products</option>
+                    @foreach (var product in products) { <option value="@product.ProductId" selected="@(Model.ProductId == product.ProductId)">@product.Sku — @product.Name</option> }
+                </select>
+            </label>
+            <label>Warehouse
+                <select name="warehouseId"><option value="">All assigned warehouses</option>
+                    @foreach (var warehouse in warehouses) { <option value="@warehouse.WarehouseId" selected="@(Model.WarehouseId == warehouse.WarehouseId)">@warehouse.Name</option> }
+                </select>
+            </label>
+            <div class="page-actions" style="grid-column:1/-1"><button type="submit" class="button button-primary">Apply filters</button></div>
+        </form>
+    </section>
+    <section class="card">
+        <div class="card-header"><h2 class="card-title">Movement records</h2><span class="text-muted">@Model.Rows.Count row(s)</span></div>
+        <div class="table-wrap"><table class="data-table">
+            <thead><tr><th>Date</th><th>Product</th><th>Warehouse</th><th>Batch / bucket</th><th>Movement</th><th class="text-right">Quantity delta</th><th class="text-right">Value delta (BDT)</th></tr></thead>
+            <tbody>
+            @if (!Model.Rows.Any()) { <tr><td colspan="7">No stock movements were found for the selected filters.</td></tr> }
+            @foreach (var row in Model.Rows)
+            {
+                <tr><td>@row.BusinessDate.ToLocalTime().ToString("dd MMM yyyy")</td><td>@row.ProductSku — @row.ProductName</td><td>@row.WarehouseName</td><td>@row.BatchNumber / @row.Bucket</td><td>@row.MovementKind <small>#@row.StockMovementId</small></td><td class="text-right tnum">@row.QuantityDelta.ToString("N2")</td><td class="text-right tnum">@row.ValueDelta.ToString("N2")</td></tr>
+            }
+            </tbody>
+        </table></div>
+    </section>
+</main>
