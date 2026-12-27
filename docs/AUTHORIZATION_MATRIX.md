@@ -48,18 +48,16 @@ This document records the implementation observed on `feature/smartstock-ui-ux-r
 | FR-PORT-06 | Customer submits a return request against own posted invoice lines, constrained by remaining allocated/returnable quantity. Staff approval creates a draft sales-return document; rejection reason and status are visible to the customer. | Implemented request/review workflow; stock and financial effects occur only when the draft return is posted through the normal posting workflow. |
 | FR-PORT-07 | Customer can change password/contact details; credit limit and account state are not customer-editable. Archived records are view-only. | Implemented; verify in runtime tests. |
 
-## Customer online payment workflow
+## Customer collections and supplier settlements
 
-The branch now includes a dedicated customer invoice payment action and a customer-receipt posting service:
+The payment flows are now separated by business purpose:
 
-- The portal derives the customer from the signed-in account, checks that the invoice is theirs and Posted, limits online payment to BDT 10.00–500,000.00, and prevents a second unexpired checkout attempt for the invoice.
-- The server saves the attempt and a unique transaction ID before creating the SSLCommerz hosted-checkout session.
-- Success and IPN callbacks call server-side Order Validation and compare the transaction ID, amount, and currency against the stored attempt.
-- A low-risk verified customer receipt is posted in a serializable transaction, including the invoice receivable, customer receipt credit, allocation, idempotency record, settlement event, and payment status.
-- High-risk attempts are held without reducing due. Owner approval posts the receipt; rejection creates a refund obligation. Verified overpayment also creates a refund obligation.
-- The reconciliation service queries unresolved transactions and re-validates successful transactions before attempting the same idempotent posting. Owner/Manager can trigger reconciliation and review gateway attempts/refunds.
+- **Online customer due payment (FR-PAY-01..08):** the portal derives the customer from the signed-in account, checks invoice ownership and Posted state, enforces BDT 10.00–500,000.00, and prevents a second unexpired checkout attempt for the invoice. The server saves the attempt and unique transaction ID before hosted checkout. Success/IPN callbacks call server-side Order Validation and compare transaction ID, amount and currency. A low-risk validated receipt posts in a serializable transaction with invoice receivable, receipt credit, allocation, idempotency and settlement history. High-risk payments are held until Owner review; rejection/overpayment creates refund obligations. Pending transactions are rechecked by the reconciliation service/worker.
+- **Counter customer receipt (FR-SAL-05):** Owner/Manager can record receipts against any posted invoice; Sales Staff can record only against their own created sales. Amount cannot exceed the current invoice due. Cash, bank transfer and cheque are supported; cash tender/change are stored separately. Allocation links the receipt to the invoice debit in one serializable transaction.
+- **Supplier payable settlement (FR-SUP-02/FR-PUR-05):** each newly posted goods receipt writes a supplier payable credit entry. Owner/Manager can record cash, bank-transfer or cheque payments, capped at the current posted payable (no supplier advances). The payment is allocated oldest-first to outstanding goods-receipt payable entries. A new Supplier Ledger page shows posted receipts, allocated and outstanding amounts, payment references and allocations.
+- SSLCommerz is now used for customer incoming payments only. Legacy SupplierPayment gateway callbacks are held for manual reconciliation rather than falsely marked as a supplier settlement. Refund obligations are recorded and can be marked settled with an external reference; the app does not execute an SSLCommerz refund on its own.
 
-**Not yet acceptance-verified:** sandbox/live callback replay, concurrent callback behavior against a real SQL Server database, scheduled worker behavior in the deployed host, statement/receipt printing, and actual customer ledger balances. Refund obligations are recorded and can be marked settled with an external reference; the app does not execute an SSLCommerz refund on its own.
+**Not yet acceptance-verified:** sandbox/live callback replay, concurrent requests against a real SQL Server database, scheduled worker behavior in the deployed host, customer invoice/receipt printing, actual ledger balances, old payable backfill, and supplier ledger source drill-down. Supplier balances from receipts posted before the new payable ledger entry change are not automatically backfilled.
 
 ## Audit implementation
 
@@ -76,8 +74,8 @@ The following items are still incomplete or have not been demonstrated against a
 
 1. **FR-AUTH-05 / FR-PORT-01:** automatic SMTP invitation/reset delivery; a documented Owner-issued short one-time recovery code when SMTP is unavailable.
 2. **FR-AUD-01..03:** full event coverage and atomic audit verification for every required mutation, raw SQL path, logout/recovery/security event, report/export, scheduled job, and integration event. Application-level append-only does not prevent privileged database tampering.
-3. **FR-CUS-02 / FR-SUP-02 / FR-PUR-05:** complete supplier payable and supplier-payment allocations/drill-down, and a verified end-to-end counter-payment/customer-receipt allocation path.
-4. **FR-SAL-04..05 / FR-SAL-09:** confirm sequential invoice numbering, printable receipt, cash/split tender/change recording, payment reversal links, and refund pending/confirmed lifecycle. The current customer SSLCommerz payment feature does not replace these counter-payment requirements.
+3. **FR-CUS-02 / FR-SUP-02 / FR-PUR-05:** backfill supplier payable entries for historical goods receipts; add approved opening supplier balances; add explicit supplier-to-receipt drill-down and reversal/reallocation handling for erroneous GRNs and supplier payments.
+4. **FR-SAL-04..05 / FR-SAL-09:** verify sequential invoice numbering and printable invoice/receipt; implement payment splits at sale confirmation if required by acceptance; add payment reversal links and explicit refund pending/confirmed lifecycle. Counter receipts can be applied as partial payments after invoice posting, but the initial sale-confirmation flow is not yet a fully evidenced split-tender workflow.
 5. **FR-STK-02 / FR-STK-04 / FR-STK-07:** scheduled stock-movement reconciliation with Owner alert, stock-count capture with movement-version invalidation and approval, and Owner-approved opening stock/account-balance posting.
 6. **FR-RPT-01..03:** the current Reports page is not the complete required set of transaction-derived Stock Summary, Stock Ledger, Sales, Purchase/Receipt, Gross Margin, Supplier Payables, Customer Dues, Expiry and Dead Stock reports with filters and exports.
 7. **FR-AI2-07..09 / FR-CFG-03..04:** verify complete AI audit/rate-limit/monthly-budget enforcement, job status/freshness and retry visibility, and backup health against the SRS.
