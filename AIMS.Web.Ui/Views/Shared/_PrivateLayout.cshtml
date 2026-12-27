@@ -274,7 +274,7 @@
     <div class="app-shell">
         <div class="sidebar-backdrop" id="sidebar-backdrop" hidden></div>
         <aside class="sidebar" id="sidebar" aria-label="Main navigation">
-            <a asp-controller="Dashboard" asp-action="Index" class="brand" aria-label="SmartStock overview">
+            <a asp-controller="@(User.IsInRole("Customer") ? "CustomerPortal" : "Dashboard")" asp-action="@(User.IsInRole("Customer") ? "Products" : "Index")" class="brand" aria-label="SmartStock overview">
                 <span class="brand-mark">
                     <svg viewBox="0 0 34 36" aria-hidden="true">
                         <path d="M17 2 31 10 17 18 3 10Z" fill="#c5dba9" />
@@ -284,6 +284,34 @@
                 <span class="brand-word">smartstock<span>.</span></span>
             </a>
             <nav class="sidebar-nav" aria-label="SmartStock modules">
+                @if (User.IsInRole("Customer"))
+                {
+                    <div class="nav-group">
+                        <h2 class="sidebar-caption">Customer portal</h2>
+                        <a class="@NavClass("CustomerPortal")" asp-controller="CustomerPortal" asp-action="Products" aria-current="@NavCurrent("CustomerPortal")">
+                            <svg class="icon" aria-hidden="true"><use href="#i-box"></use></svg>
+                            <span>Products</span>
+                        </a>
+                        <a class="@NavClass("CustomerPortal")" asp-controller="CustomerPortal" asp-action="Invoices" aria-current="@NavCurrent("CustomerPortal")">
+                            <svg class="icon" aria-hidden="true"><use href="#i-receipt"></use></svg>
+                            <span>My invoices</span>
+                        </a>
+                        <a class="@NavClass("CustomerPortal")" asp-controller="CustomerPortal" asp-action="Payments" aria-current="@NavCurrent("CustomerPortal")">
+                            <svg class="icon" aria-hidden="true"><use href="#i-credit-card"></use></svg>
+                            <span>My payments</span>
+                        </a>
+                        <a class="@NavClass("CustomerPortal")" asp-controller="CustomerPortal" asp-action="Returns" aria-current="@NavCurrent("CustomerPortal")">
+                            <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
+                            <span>My returns</span>
+                        </a>
+                        <a class="@NavClass("CustomerPortal")" asp-controller="CustomerPortal" asp-action="Profile" aria-current="@NavCurrent("CustomerPortal")">
+                            <svg class="icon" aria-hidden="true"><use href="#i-users"></use></svg>
+                            <span>Profile</span>
+                        </a>
+                    </div>
+                }
+                else
+                {
                 <div class="nav-group">
                     <h2 class="sidebar-caption">Workspace</h2>
                     <a class="@NavClass("Dashboard")" asp-controller="Dashboard" asp-action="Index" aria-current="@NavCurrent("Dashboard")">
@@ -344,7 +372,7 @@
                             <span>Suppliers</span>
                         </a>
                     }
-                    @if (User.IsInRole("Owner") || User.IsInRole("Manager") || User.IsInRole("Sales Staff"))
+                    @if (User.IsInRole("Owner") || User.IsInRole("Manager"))
                     {
                         <a class="@NavClass("Customer")" asp-controller="Customer" asp-action="Index" aria-current="@NavCurrent("Customer")">
                             <svg class="icon" aria-hidden="true"><use href="#i-users"></use></svg>
@@ -388,6 +416,7 @@
                         </a>
                     </div>
                 }
+                }
             </nav>
             <div class="sidebar-bottom">
                 <form asp-controller="Account" asp-action="Logout" method="post">
@@ -409,12 +438,16 @@
                     <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
                     <strong>@(ViewData["Title"] ?? "Dashboard")</strong>
                 </div>
-                <form asp-controller="Product" asp-action="Index" method="get" class="global-search" role="search">
-                    <label class="sr-only" for="global-search">Search products by name or SKU</label>
-                    <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
-                    <input type="search" name="search" id="global-search" placeholder="Search products, SKU..." autocomplete="off">
-                    <kbd aria-hidden="true">/</kbd>
-                </form>
+                @if (!User.IsInRole("Customer"))
+                {
+                    <form asp-controller="Product" asp-action="Index" method="get" class="global-search" role="search">
+                                        <label class="sr-only" for="global-search">Search products by name or SKU</label>
+                                        <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
+                                        <input type="search" name="search" id="global-search" placeholder="Search products, SKU..." autocomplete="off">
+                                        <kbd aria-hidden="true">/</kbd>
+                                    </form>
+                }
+
                 <div class="topbar-actions">
                     @if (User.IsInRole("Owner") || User.IsInRole("Manager") || User.IsInRole("Storekeeper"))
                     {
@@ -433,7 +466,16 @@
                             <svg class="icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
                         </summary>
                         <div class="profile-dropdown">
-                            @if (User.IsInRole("Owner"))
+                            @if (User.IsInRole("Customer"))
+                            {
+                                <a asp-controller="CustomerPortal" asp-action="Profile">
+                                    <svg class="icon" aria-hidden="true"><use href="#i-users"></use></svg>My profile
+                                </a>
+                                <a asp-controller="CustomerPortal" asp-action="ChangePassword">
+                                    <svg class="icon" aria-hidden="true"><use href="#i-lock"></use></svg>Change password
+                                </a>
+                            }
+                            else if (User.IsInRole("Owner"))
                             {
                                 <a asp-controller="Settings" asp-action="Index">
                                     <svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg>Workspace settings
