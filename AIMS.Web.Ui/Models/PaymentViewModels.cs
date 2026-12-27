@@ -70,6 +70,17 @@ public sealed class PaymentDetailsViewModel
     public Document Document { get; set; } = null!;
     public string CounterpartyName { get; set; } = string.Empty;
     public List<PaymentSettlementEvent> Events { get; set; } = new();
+    public List<PaymentAllocationRowViewModel> Allocations { get; set; } = new();
+}
+
+public sealed class PaymentAllocationRowViewModel
+{
+    public long SourceDocumentId { get; set; }
+    public string SourceDocumentNo { get; set; } = string.Empty;
+    public string SourceDocumentKind { get; set; } = string.Empty;
+    public decimal Amount { get; set; }
+    public DateTime PostedUtc { get; set; }
+    public string AllocationKind { get; set; } = string.Empty;
 }
 
 public sealed class RefundObligationRowViewModel
