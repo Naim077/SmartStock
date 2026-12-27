@@ -212,6 +212,84 @@ public class SalesController : Controller
     }
 
     [HttpGet]
+    public async Task<IActionResult> Invoice(long id)
+    {
+        var record = await (
+            from sale in _db.Sales.AsNoTracking()
+            join document in _db.Documents.AsNoTracking()
+                on sale.DocumentId equals document.DocumentId
+            where sale.DocumentId == id &&
+                  document.DocumentKind == "Sale" &&
+                  document.Status == "Posted"
+            select new { Sale = sale, Document = document })
+            .SingleOrDefaultAsync();
+
+        if (record == null)
+            return NotFound();
+
+        if (User.IsInRole("Sales Staff") &&
+            record.Document.CreatedByUserId != CurrentUserId())
+            return Forbid();
+
+        var warehouses = await GetAccessibleWarehousesAsync();
+        var warehouse = warehouses.SingleOrDefault(x => x.WarehouseId == record.Sale.WarehouseId);
+        if (warehouse == null)
+            return Forbid();
+
+        var posting = await _db.Postings.AsNoTracking()
+            .Where(x => x.DocumentId == id && x.VersionNo == record.Document.CurrentVersionNo)
+            .Select(x => new { x.PostedUtc })
+            .SingleOrDefaultAsync();
+
+        var invoiceEntryId = await (
+            from entry in _db.AccountEntries.AsNoTracking()
+            join sourcePosting in _db.Postings.AsNoTracking()
+                on entry.PostingId equals sourcePosting.PostingId
+            where sourcePosting.DocumentId == id &&
+                  sourcePosting.VersionNo == record.Document.CurrentVersionNo &&
+                  entry.EntryKind == "CustomerInvoice" &&
+                  entry.Side == "Debit"
+            select (long?)entry.AccountEntryId)
+            .SingleOrDefaultAsync();
+
+        var appliedAmount = invoiceEntryId.HasValue
+            ? await _db.AccountAllocations.AsNoTracking()
+                .Where(x => x.DebitEntryId == invoiceEntryId.Value)
+                .SumAsync(x => (decimal?)x.Amount) ?? 0m
+            : 0m;
+        var dueAmount = Math.Max(0m,
+            decimal.Round(record.Sale.TotalAmount - appliedAmount, 2, MidpointRounding.AwayFromZero));
+
+        var lines = await _db.SaleLines.AsNoTracking()
+            .Where(x => x.DocumentId == id)
+            .OrderBy(x => x.LineId)
+            .Select(x => new SalesInvoiceLineViewModel
+            {
+                ProductName = x.ProductNameSnapshot,
+                Quantity = x.Quantity,
+                Unit = x.UnitSnapshot,
+                UnitPrice = x.UnitPrice,
+                DiscountAmount = x.ExplicitDiscountAmount + x.InvoiceDiscountAllocation,
+                NetAmount = x.NetAmount
+            })
+            .ToListAsync();
+
+        return View(new SalesInvoiceViewModel
+        {
+            SaleId = id,
+            InvoiceNumber = record.Document.DocumentNo ?? $"INV-{id}",
+            IssuedUtc = posting?.PostedUtc ?? record.Document.CreatedUtc,
+            CustomerName = record.Sale.CustomerNameSnapshot,
+            WarehouseName = warehouse.Name,
+            CurrencyCode = record.Document.CurrencyCode,
+            TotalAmount = record.Sale.TotalAmount,
+            PaidAmount = Math.Max(0m, record.Sale.TotalAmount - dueAmount),
+            DueAmount = dueAmount,
+            Lines = lines
+        });
+    }
+
+    [HttpGet]
     public async Task<IActionResult> Edit(long id)
     {
         var document = await _documentFacade.GetDocumentByIdAsync(id);
