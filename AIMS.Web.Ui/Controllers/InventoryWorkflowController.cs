@@ -404,9 +404,24 @@ public sealed class InventoryWorkflowController : Controller
             .ToListAsync();
 
         var ids = rows.Select(x => x.DocumentId).ToArray();
-        ViewBag.Documents = await _db.Documents
+        var documents = await _db.Documents
             .Where(x => ids.Contains(x.DocumentId))
             .ToDictionaryAsync(x => x.DocumentId);
+
+        if (User.IsInRole("Sales Staff"))
+        {
+            var actor = ActorId();
+            if (actor == Guid.Empty)
+                return Forbid();
+
+            rows = rows.Where(x => documents.TryGetValue(x.DocumentId, out var document) &&
+                                   document.CreatedByUserId == actor).ToList();
+            ids = rows.Select(x => x.DocumentId).ToArray();
+            documents = documents.Where(x => ids.Contains(x.Key))
+                .ToDictionary(x => x.Key, x => x.Value);
+        }
+
+        ViewBag.Documents = documents;
         ViewBag.WarehouseNames = await _db.Warehouses
             .Where(x => allowed.Contains(x.WarehouseId))
             .ToDictionaryAsync(x => x.WarehouseId, x => x.Name);
@@ -424,8 +439,12 @@ public sealed class InventoryWorkflowController : Controller
             return Forbid();
 
         var sale = await _db.Sales.FindAsync(id);
-        if (sale == null)
+        var saleDocument = await _db.Documents.FindAsync(id);
+        if (sale == null || saleDocument == null)
             return NotFound();
+
+        if (!CanAccessSalesDocument(saleDocument))
+            return Forbid();
 
         if (!await CanAccessWarehouseAsync(sale.WarehouseId))
             return Forbid();
@@ -443,6 +462,9 @@ public sealed class InventoryWorkflowController : Controller
         var doc = await _db.Documents.FindAsync(id);
         if (sale == null || doc == null || doc.Status != "Posted")
             return NotFound();
+
+        if (!CanAccessSalesDocument(doc))
+            return Forbid();
 
         if (!await CanAccessWarehouseAsync(sale.WarehouseId))
             return Forbid();
@@ -471,6 +493,9 @@ public sealed class InventoryWorkflowController : Controller
         var sdoc = await _db.Documents.FindAsync(model.OriginalSaleId);
         if (sale == null || sdoc == null || sdoc.Status != "Posted")
             return NotFound();
+
+        if (!CanAccessSalesDocument(sdoc))
+            return Forbid();
 
         if (!await CanAccessWarehouseAsync(sale.WarehouseId))
             return Forbid();
@@ -613,6 +638,18 @@ public sealed class InventoryWorkflowController : Controller
             .Select(x => x.DocumentId)
             .ToArrayAsync();
 
+        if (User.IsInRole("Sales Staff"))
+        {
+            var actor = ActorId();
+            if (actor == Guid.Empty)
+                return Forbid();
+
+            saleIds = await _db.Documents
+                .Where(x => saleIds.Contains(x.DocumentId) && x.CreatedByUserId == actor)
+                .Select(x => x.DocumentId)
+                .ToArrayAsync();
+        }
+
         var rows = await _db.SalesReturns
             .Where(x => saleIds.Contains(x.OriginalSaleId))
             .OrderByDescending(x => x.DocumentId)
@@ -627,7 +664,7 @@ public sealed class InventoryWorkflowController : Controller
     }
 
     [HttpPost]
-    [Authorize(Roles = "Owner,Manager,Sales Staff")]
+    [Authorize(Roles = "Owner,Manager")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> PostReturn(long id)
     {
@@ -1009,6 +1046,15 @@ public sealed class InventoryWorkflowController : Controller
 
     private async Task<bool> CanAccessWarehouseAsync(long warehouseId) =>
         (await AllowedWarehouseIdsAsync()).Contains(warehouseId);
+
+    private bool CanAccessSalesDocument(Document document)
+    {
+        if (!User.IsInRole("Sales Staff"))
+            return true;
+
+        var actor = ActorId();
+        return actor != Guid.Empty && document.CreatedByUserId == actor;
+    }
 
     private Guid ActorId() =>
         Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : Guid.Empty;
