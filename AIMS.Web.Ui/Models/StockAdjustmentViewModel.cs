@@ -33,5 +33,5 @@ public class StockAdjustmentLineViewModel
     public decimal QuantityDelta { get; set; }
 
     [Range(typeof(decimal), "0", "999999999")]
-    public decimal CountedQuantity { get; set; }
+    public decimal? CountedQuantity { get; set; }
 }
