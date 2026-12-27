@@ -90,6 +90,18 @@ public class PaymentController : Controller
             });
         }
 
+        if (User.IsInRole("Sales Staff"))
+        {
+            var actor = CurrentUserId();
+            if (actor == Guid.Empty)
+                return Forbid();
+
+            rows = rows.Where(row =>
+                row.Payment.PaymentKind == "CustomerReceipt" &&
+                row.Payment.CustomerId.HasValue &&
+                row.Document.CreatedByUserId == actor).ToList();
+        }
+
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim();
@@ -133,6 +145,9 @@ public class PaymentController : Controller
     [HttpGet]
     public async Task<IActionResult> Create(long? saleId, long? purchaseOrderId)
     {
+        if (purchaseOrderId.HasValue && !(User.IsInRole("Owner") || User.IsInRole("Manager")))
+            return Forbid();
+
         var model = new InitiatePaymentViewModel
         {
             GatewayConfigured = _sslCommerz.IsConfigured,
@@ -144,6 +159,13 @@ public class PaymentController : Controller
             var sale = await _db.Sales.AsNoTracking().SingleOrDefaultAsync(x => x.DocumentId == saleId.Value);
             if (sale != null)
             {
+                var saleDocument = await _db.Documents.AsNoTracking()
+                    .SingleOrDefaultAsync(x => x.DocumentId == sale.DocumentId);
+                if (saleDocument == null)
+                    return NotFound();
+                if (User.IsInRole("Sales Staff") && saleDocument.CreatedByUserId != CurrentUserId())
+                    return Forbid();
+
                 var customer = await _customerFacade.GetCustomerByIdAsync(sale.CustomerId);
                 model.PaymentKind = "CustomerReceipt";
                 model.SaleId = sale.DocumentId;
@@ -188,6 +210,21 @@ public class PaymentController : Controller
     {
         model.GatewayConfigured = _sslCommerz.IsConfigured;
         model.IsSandbox = _sslOptions.IsSandbox;
+
+        if (model.PaymentKind == "SupplierPayment" && !(User.IsInRole("Owner") || User.IsInRole("Manager")))
+            return Forbid();
+
+        if (model.PaymentKind == "CustomerReceipt" && model.SaleId.HasValue)
+        {
+            var sale = await _db.Sales.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.DocumentId == model.SaleId.Value);
+            var saleDocument = sale == null ? null : await _db.Documents.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.DocumentId == sale.DocumentId);
+            if (sale == null || saleDocument == null || sale.CustomerId != model.CustomerId)
+                return Forbid();
+            if (User.IsInRole("Sales Staff") && saleDocument.CreatedByUserId != CurrentUserId())
+                return Forbid();
+        }
 
         if (!ValidationRules.IsValidEmail(model.PayerEmail))
             ModelState.AddModelError(nameof(model.PayerEmail), ValidationRules.EmailErrorMessage);
@@ -305,6 +342,10 @@ public class PaymentController : Controller
         var doc = await _db.Documents.AsNoTracking().SingleOrDefaultAsync(x => x.DocumentId == id);
         if (payment == null || doc == null)
             return NotFound();
+
+        if (User.IsInRole("Sales Staff") &&
+            (payment.PaymentKind != "CustomerReceipt" || !payment.CustomerId.HasValue || doc.CreatedByUserId != CurrentUserId()))
+            return Forbid();
 
         var events = await _db.PaymentSettlementEvents.AsNoTracking()
             .Where(x => x.PaymentId == id)
@@ -543,6 +584,9 @@ public class PaymentController : Controller
             RecordedUtc = DateTime.UtcNow
         });
     }
+
+    private Guid CurrentUserId() =>
+        Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) ? userId : Guid.Empty;
 
     private async Task LoadFormOptionsAsync()
     {
