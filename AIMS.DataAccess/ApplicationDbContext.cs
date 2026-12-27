@@ -19,6 +19,8 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, Identi
     public DbSet<BusinessSettings> BusinessSettingses { get; set; } = null!;
     public DbSet<Category> Categories { get; set; } = null!;
     public DbSet<Customer> Customers { get; set; } = null!;
+    public DbSet<CustomerOrderRequest> CustomerOrderRequests { get; set; } = null!;
+    public DbSet<CustomerOrderRequestLine> CustomerOrderRequestLines { get; set; } = null!;
     public DbSet<Document> Documents { get; set; } = null!;
     public DbSet<DocumentLine> DocumentLines { get; set; } = null!;
     public DbSet<DocumentVersion> DocumentVersions { get; set; } = null!;
@@ -87,6 +89,39 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, Identi
             .IsUnique()
             .HasFilter("[UserId] IS NOT NULL");
 
+
+        modelBuilder.Entity<CustomerOrderRequest>()
+            .HasOne<Customer>()
+            .WithMany()
+            .HasForeignKey(x => x.CustomerId)
+            .OnDelete(DeleteBehavior.NoAction);
+        modelBuilder.Entity<CustomerOrderRequest>()
+            .HasOne<Sale>()
+            .WithMany()
+            .HasForeignKey(x => x.ConvertedSaleId)
+            .OnDelete(DeleteBehavior.NoAction);
+        modelBuilder.Entity<CustomerOrderRequest>()
+            .HasOne<UserProfile>()
+            .WithMany()
+            .HasForeignKey(x => x.ReviewedByUserId)
+            .HasPrincipalKey(x => x.UserId)
+            .OnDelete(DeleteBehavior.NoAction);
+        modelBuilder.Entity<CustomerOrderRequest>()
+            .HasIndex(x => new { x.CustomerId, x.RequestKey })
+            .IsUnique();
+        modelBuilder.Entity<CustomerOrderRequestLine>()
+            .HasOne<CustomerOrderRequest>()
+            .WithMany()
+            .HasForeignKey(x => x.CustomerOrderRequestId)
+            .OnDelete(DeleteBehavior.NoAction);
+        modelBuilder.Entity<CustomerOrderRequestLine>()
+            .HasOne<Product>()
+            .WithMany()
+            .HasForeignKey(x => x.ProductId)
+            .OnDelete(DeleteBehavior.NoAction);
+        modelBuilder.Entity<CustomerOrderRequestLine>()
+            .HasIndex(x => new { x.CustomerOrderRequestId, x.ProductId })
+            .IsUnique();
 
         modelBuilder.Entity<Payment>()
             .HasOne<Sale>()
