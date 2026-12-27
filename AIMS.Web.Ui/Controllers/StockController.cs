@@ -90,13 +90,13 @@ public class StockController : Controller
                 .ToList();
         }
 
-        ViewBag.Balances = balances;
+        ViewBag.Balances = balances;\n        ViewBag.CanViewFinancials = User.IsInRole("Owner") || User.IsInRole("Manager");
         ViewBag.Search = search ?? string.Empty;
         ViewBag.StockStatus = stockStatus ?? "All";
         ViewBag.TotalProducts = products.Count;
-        ViewBag.InventoryValue = products
-            .Where(p => balances.ContainsKey(p.ProductId))
-            .Sum(p => balances[p.ProductId].InventoryValue);
+        ViewBag.InventoryValue = (bool)ViewBag.CanViewFinancials
+            ? products.Where(p => balances.ContainsKey(p.ProductId)).Sum(p => balances[p.ProductId].InventoryValue)
+            : 0m;
         ViewBag.OutOfStock = products
             .Count(p => !balances.ContainsKey(p.ProductId) || balances[p.ProductId].Quantity <= 0);
 
