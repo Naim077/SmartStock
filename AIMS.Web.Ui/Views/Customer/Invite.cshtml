@@ -1,0 +1,47 @@
+@model AIMS.Web.Ui.Models.CustomerInvitationViewModel
+@{
+    ViewData["Title"] = "Customer portal invitation";
+    Layout = "_PrivateLayout";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div>
+            <span class="eyebrow">CUSTOMER ACCESS</span>
+            <h1>Invite customer to portal</h1>
+            <p class="page-description">Create a customer-only sign-in linked to this exact customer record.</p>
+        </div>
+        <a asp-action="Index" class="button button-secondary">Back to customers</a>
+    </section>
+    <section class="card">
+        <div class="card-body">
+            <p><strong>Customer:</strong> @Model.CustomerName</p>
+            <p><strong>Email:</strong> @Model.Email</p>
+            @if (!string.IsNullOrWhiteSpace(Model.InvitationUrl))
+            {
+                <div class="notice notice-success" role="status">
+                    <strong>One-time invitation created.</strong>
+                    <p>The link expires in 30 minutes and can only be used once. The current application does not have an SMTP sender wired, so copy it and deliver it securely to the customer’s registered email address.</p>
+                </div>
+                <label class="field-label" for="customer-invite-url">Customer invitation link</label>
+                <textarea id="customer-invite-url" class="form-control" rows="4" readonly>@Model.InvitationUrl</textarea>
+                <div class="page-actions" style="margin-top:14px">
+                    <button type="button" class="button button-primary" onclick="navigator.clipboard.writeText(document.getElementById('customer-invite-url').value).then(()=>this.textContent='Copied')">Copy invitation link</button>
+                    <a asp-action="Index" class="button button-secondary">Finish</a>
+                </div>
+            }
+            else
+            {
+                <div asp-validation-summary="ModelOnly" class="validation-summary-errors" role="alert"></div>
+                <form asp-action="Invite" method="post">
+                    @Html.AntiForgeryToken()
+                    <input asp-for="CustomerId" type="hidden" />
+                    <p class="page-description">A new Identity user is created in the Customer role. The invitation link lets the customer set their own password; no employee role or employee navigation is assigned.</p>
+                    <div class="page-actions" style="margin-top:18px">
+                        <a asp-action="Index" class="button button-secondary">Cancel</a>
+                        <button type="submit" class="button button-primary">Generate one-time invitation</button>
+                    </div>
+                </form>
+            }
+        </div>
+    </section>
+</main>
