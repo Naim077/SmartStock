@@ -130,6 +130,46 @@ public sealed class CustomerPortalRefundViewModel
     public string Status { get; set; } = "Open";
 }
 
+
+public sealed class CustomerReturnRequestLineInputViewModel
+{
+    public long SaleLineId { get; set; }
+    public decimal Quantity { get; set; }
+}
+
+public sealed class CustomerReturnRequestEntryViewModel
+{
+    public long SaleId { get; set; }
+    public Guid RequestKey { get; set; }
+    [Required, StringLength(1000, MinimumLength = 3)]
+    public string Reason { get; set; } = string.Empty;
+    public List<CustomerReturnRequestLineInputViewModel> Lines { get; set; } = new();
+    public List<CustomerReturnRequestLineViewModel> AvailableLines { get; set; } = new();
+}
+
+public sealed class CustomerReturnRequestLineViewModel
+{
+    public long SaleLineId { get; set; }
+    public string ProductName { get; set; } = string.Empty;
+    public string Unit { get; set; } = string.Empty;
+    public decimal SoldQuantity { get; set; }
+    public decimal ReturnableQuantity { get; set; }
+    public decimal RequestedQuantity { get; set; }
+}
+
+public sealed class CustomerReturnRequestRowViewModel
+{
+    public long RequestId { get; set; }
+    public long SaleId { get; set; }
+    public string InvoiceNumber { get; set; } = string.Empty;
+    public DateTime CreatedUtc { get; set; }
+    public string Status { get; set; } = string.Empty;
+    public string Reason { get; set; } = string.Empty;
+    public string? RejectionReason { get; set; }
+    public long? ReturnDocumentId { get; set; }
+    public List<CustomerReturnRequestLineViewModel> Lines { get; set; } = new();
+}
+
 public sealed class CustomerPortalReturnViewModel
 {
     public long ReturnId { get; set; }
