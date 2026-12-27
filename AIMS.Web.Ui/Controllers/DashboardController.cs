@@ -47,12 +47,13 @@ public class DashboardController : Controller
         var warehouses = await _warehouses.GetWarehousesAsync();
         var allowedWarehouseIds = warehouses.Select(x => x.WarehouseId).ToHashSet();
 
+        var currentUserId = Guid.Empty;
         if (!User.IsInRole("Owner"))
         {
-            if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+            if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out currentUserId))
                 return Forbid();
 
-            allowedWarehouseIds.IntersectWith(await _warehouses.GetAssignedWarehouseIdsAsync(userId));
+            allowedWarehouseIds.IntersectWith(await _warehouses.GetAssignedWarehouseIdsAsync(currentUserId));
         }
 
         var products = (await _products.GetProductsAsync())
@@ -100,7 +101,7 @@ public class DashboardController : Controller
         if (User.IsInRole("Sales Staff"))
             sales = sales.Where(x =>
                 saleDocumentLookup.TryGetValue(x.DocumentId, out var saleDocument) &&
-                saleDocument.CreatedByUserId == userId).ToList();
+                saleDocument.CreatedByUserId == currentUserId).ToList();
 
         var saleDocs = docs
             .Where(x =>
