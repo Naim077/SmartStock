@@ -627,6 +627,240 @@ public sealed class CustomerPortalController : Controller
     }
 
     [HttpGet]
+    public async Task<IActionResult> ReturnRequests()
+    {
+        var customer = await GetLinkedCustomerAsync();
+        if (customer == null)
+            return Forbid();
+
+        var requests = await (
+            from request in _db.CustomerReturnRequests.AsNoTracking()
+            join sale in _db.Sales.AsNoTracking() on request.OriginalSaleId equals sale.DocumentId
+            join invoice in _db.Documents.AsNoTracking() on sale.DocumentId equals invoice.DocumentId
+            where request.CustomerId == customer.CustomerId
+            orderby request.CreatedUtc descending
+            select new { Request = request, InvoiceNumber = invoice.DocumentNo })
+            .ToListAsync();
+
+        var ids = requests.Select(x => x.Request.CustomerReturnRequestId).ToArray();
+        var lines = await _db.CustomerReturnRequestLines.AsNoTracking()
+            .Where(x => ids.Contains(x.CustomerReturnRequestId))
+            .OrderBy(x => x.CustomerReturnRequestLineId)
+            .ToListAsync();
+
+        return View(requests.Select(row => new CustomerReturnRequestRowViewModel
+        {
+            RequestId = row.Request.CustomerReturnRequestId,
+            SaleId = row.Request.OriginalSaleId,
+            InvoiceNumber = string.IsNullOrWhiteSpace(row.InvoiceNumber)
+                ? "INV-" + row.Request.OriginalSaleId : row.InvoiceNumber,
+            CreatedUtc = row.Request.CreatedUtc,
+            Status = row.Request.Status,
+            Reason = row.Request.Reason,
+            RejectionReason = row.Request.RejectionReason,
+            ReturnDocumentId = row.Request.ReturnDocumentId,
+            Lines = lines.Where(x => x.CustomerReturnRequestId == row.Request.CustomerReturnRequestId)
+                .Select(x => new CustomerReturnRequestLineViewModel
+                {
+                    SaleLineId = x.OriginalSaleLineId,
+                    ProductName = x.ProductNameSnapshot,
+                    Unit = x.UnitSnapshot,
+                    RequestedQuantity = x.Quantity
+                }).ToList()
+        }).ToList());
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> NewReturnRequest(long saleId)
+    {
+        var customer = await GetLinkedCustomerAsync();
+        if (customer == null || !customer.IsActive)
+            return Forbid();
+
+        var invoice = await (
+            from sale in _db.Sales.AsNoTracking()
+            join document in _db.Documents.AsNoTracking() on sale.DocumentId equals document.DocumentId
+            where sale.DocumentId == saleId && sale.CustomerId == customer.CustomerId &&
+                  document.DocumentKind == "Sale" && document.Status == "Posted"
+            select new { Sale = sale, Document = document })
+            .SingleOrDefaultAsync();
+        if (invoice == null)
+            return NotFound();
+
+        var options = await LoadReturnableLinesAsync(saleId);
+        return View(new CustomerReturnRequestEntryViewModel
+        {
+            SaleId = saleId,
+            RequestKey = Guid.NewGuid(),
+            AvailableLines = options
+        });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> CreateReturnRequest(CustomerReturnRequestEntryViewModel model)
+    {
+        var customer = await GetLinkedCustomerAsync();
+        if (customer == null || !customer.IsActive)
+            return Forbid();
+
+        if (model.RequestKey == Guid.Empty)
+            ModelState.AddModelError(nameof(model.RequestKey), "Refresh the form and submit again.");
+        if (string.IsNullOrWhiteSpace(model.Reason) || model.Reason.Trim().Length < 3 || model.Reason.Trim().Length > 1000)
+            ModelState.AddModelError(nameof(model.Reason), "Enter a return reason between 3 and 1,000 characters.");
+
+        model.Lines ??= new List<CustomerReturnRequestLineInputViewModel>();
+        var inputs = model.Lines.Where(x => x.SaleLineId > 0 || x.Quantity > 0).ToList();
+        if (inputs.Count == 0 || inputs.Count > 100)
+            ModelState.AddModelError(nameof(model.Lines), "Choose 1 to 100 invoice lines to return.");
+        if (inputs.GroupBy(x => x.SaleLineId).Any(g => g.Count() > 1))
+            ModelState.AddModelError(nameof(model.Lines), "Choose each invoice line only once.");
+
+        if (!ModelState.IsValid)
+        {
+            model.AvailableLines = await LoadReturnableLinesAsync(model.SaleId);
+            return View("NewReturnRequest", model);
+        }
+
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        try
+        {
+            var sale = await _db.Sales.FromSqlInterpolated(
+                $"SELECT * FROM [ss].[Sale] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {model.SaleId} AND [CustomerId] = {customer.CustomerId}")
+                .SingleOrDefaultAsync();
+            var saleDocument = sale == null ? null : await _db.Documents.FromSqlInterpolated(
+                $"SELECT * FROM [ss].[Document] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {model.SaleId}")
+                .SingleOrDefaultAsync();
+            if (sale == null || saleDocument == null || saleDocument.Status != "Posted")
+            {
+                await tx.RollbackAsync();
+                return NotFound();
+            }
+
+            var existing = await _db.CustomerReturnRequests.SingleOrDefaultAsync(x =>
+                x.CustomerId == customer.CustomerId && x.RequestKey == model.RequestKey);
+            if (existing != null)
+            {
+                await tx.CommitAsync();
+                TempData["SuccessMessage"] = $"Return request #{existing.CustomerReturnRequestId} was already submitted.";
+                return RedirectToAction(nameof(ReturnRequests));
+            }
+
+            var returnable = await GetReturnableQuantitiesAsync(model.SaleId);
+            var saleLines = await _db.SaleLines
+                .Where(x => x.DocumentId == model.SaleId)
+                .ToDictionaryAsync(x => x.LineId);
+            var productIds = saleLines.Values.Select(x => x.ProductId).Distinct().ToArray();
+            var products = await _db.Products
+                .Where(x => productIds.Contains(x.ProductId))
+                .ToDictionaryAsync(x => x.ProductId);
+
+            foreach (var input in inputs)
+            {
+                if (!saleLines.TryGetValue(input.SaleLineId, out var saleLine) ||
+                    !returnable.TryGetValue(input.SaleLineId, out var remaining) ||
+                    input.Quantity <= 0 || input.Quantity > remaining ||
+                    !products.TryGetValue(saleLine.ProductId, out var product) ||
+                    !ValidReturnQuantity(input.Quantity, product))
+                {
+                    ModelState.AddModelError(nameof(model.Lines),
+                        "A requested quantity exceeds the remaining returnable quantity or does not match the item's quantity rules.");
+                }
+            }
+            if (!ModelState.IsValid)
+            {
+                await tx.RollbackAsync();
+                model.AvailableLines = await LoadReturnableLinesAsync(model.SaleId);
+                return View("NewReturnRequest", model);
+            }
+
+            var now = DateTime.UtcNow;
+            var request = new CustomerReturnRequest
+            {
+                CustomerId = customer.CustomerId,
+                OriginalSaleId = sale.DocumentId,
+                RequestKey = model.RequestKey,
+                Status = "Submitted",
+                Reason = model.Reason.Trim(),
+                CreatedUtc = now,
+                UpdatedUtc = now
+            };
+            _db.CustomerReturnRequests.Add(request);
+            await _db.SaveChangesAsync();
+
+            foreach (var input in inputs)
+            {
+                var saleLine = saleLines[input.SaleLineId];
+                _db.CustomerReturnRequestLines.Add(new CustomerReturnRequestLine
+                {
+                    CustomerReturnRequestId = request.CustomerReturnRequestId,
+                    OriginalSaleLineId = saleLine.LineId,
+                    ProductId = saleLine.ProductId,
+                    ProductNameSnapshot = saleLine.ProductNameSnapshot,
+                    UnitSnapshot = saleLine.UnitSnapshot,
+                    Quantity = input.Quantity
+                });
+            }
+            await _db.SaveChangesAsync();
+            await tx.CommitAsync();
+            TempData["SuccessMessage"] = "Return request submitted. Stock and invoice balances are unchanged until staff approval and posting.";
+            return RedirectToAction(nameof(ReturnRequests));
+        }
+        catch (DbUpdateException)
+        {
+            await tx.RollbackAsync();
+            var duplicate = await _db.CustomerReturnRequests.AsNoTracking().SingleOrDefaultAsync(x =>
+                x.CustomerId == customer.CustomerId && x.RequestKey == model.RequestKey);
+            if (duplicate != null)
+            {
+                TempData["SuccessMessage"] = $"Return request #{duplicate.CustomerReturnRequestId} was already submitted.";
+                return RedirectToAction(nameof(ReturnRequests));
+            }
+            ModelState.AddModelError(string.Empty, "The return request could not be saved. Please try again.");
+        }
+        catch
+        {
+            await tx.RollbackAsync();
+            ModelState.AddModelError(string.Empty, "The return request could not be saved. Please try again.");
+        }
+
+        model.AvailableLines = await LoadReturnableLinesAsync(model.SaleId);
+        return View("NewReturnRequest", model);
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> CancelReturnRequest(long id)
+    {
+        var customer = await GetLinkedCustomerAsync();
+        if (customer == null || !customer.IsActive)
+            return Forbid();
+
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        var request = await _db.CustomerReturnRequests.FromSqlInterpolated(
+            $"SELECT * FROM [ss].[CustomerReturnRequest] WITH (UPDLOCK, HOLDLOCK) WHERE [CustomerReturnRequestId] = {id} AND [CustomerId] = {customer.CustomerId}")
+            .SingleOrDefaultAsync();
+        if (request == null)
+        {
+            await tx.RollbackAsync();
+            return NotFound();
+        }
+        if (request.Status != "Submitted")
+        {
+            await tx.RollbackAsync();
+            TempData["ErrorMessage"] = "Only a Submitted return request can be cancelled.";
+            return RedirectToAction(nameof(ReturnRequests));
+        }
+
+        request.Status = "Cancelled";
+        request.UpdatedUtc = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        await tx.CommitAsync();
+        TempData["SuccessMessage"] = "Return request cancelled.";
+        return RedirectToAction(nameof(ReturnRequests));
+    }
+
+    [HttpGet]
     public async Task<IActionResult> Returns()
     {
         var customer = await GetLinkedCustomerAsync();
@@ -773,6 +1007,67 @@ public sealed class CustomerPortalController : Controller
         TempData["SuccessMessage"] = "Your password was changed successfully.";
         return RedirectToAction(nameof(Profile));
     }
+
+    private async Task<List<CustomerReturnRequestLineViewModel>> LoadReturnableLinesAsync(long saleId)
+    {
+        var saleLines = await _db.SaleLines.AsNoTracking()
+            .Where(x => x.DocumentId == saleId)
+            .OrderBy(x => x.LineId)
+            .ToListAsync();
+        var remaining = await GetReturnableQuantitiesAsync(saleId);
+        return saleLines.Select(line => new CustomerReturnRequestLineViewModel
+        {
+            SaleLineId = line.LineId,
+            ProductName = line.ProductNameSnapshot,
+            Unit = line.UnitSnapshot,
+            SoldQuantity = line.Quantity,
+            ReturnableQuantity = remaining.GetValueOrDefault(line.LineId)
+        }).Where(x => x.ReturnableQuantity > 0).ToList();
+    }
+
+    private async Task<Dictionary<long, decimal>> GetReturnableQuantitiesAsync(long saleId)
+    {
+        var sold = await _db.SaleBatchAllocations.AsNoTracking()
+            .Where(x => x.SaleId == saleId)
+            .GroupBy(x => x.SaleLineId)
+            .Select(g => new { SaleLineId = g.Key, Quantity = g.Sum(x => x.Quantity) })
+            .ToDictionaryAsync(x => x.SaleLineId, x => x.Quantity);
+
+        var used = await (
+            from returnLine in _db.SalesReturnLines.AsNoTracking()
+            join allocation in _db.SaleBatchAllocations.AsNoTracking()
+                on returnLine.OriginalAllocationId equals allocation.AllocationId
+            join salesReturn in _db.SalesReturns.AsNoTracking()
+                on returnLine.DocumentId equals salesReturn.DocumentId
+            join returnDocument in _db.Documents.AsNoTracking()
+                on salesReturn.DocumentId equals returnDocument.DocumentId
+            where salesReturn.OriginalSaleId == saleId &&
+                  (returnDocument.Status == "Draft" || returnDocument.Status == "Posted")
+            group returnLine by allocation.SaleLineId into g
+            select new { SaleLineId = g.Key, Quantity = g.Sum(x => x.Quantity) })
+            .ToDictionaryAsync(x => x.SaleLineId, x => x.Quantity);
+
+        var pendingRequests = await (
+            from requestLine in _db.CustomerReturnRequestLines.AsNoTracking()
+            join request in _db.CustomerReturnRequests.AsNoTracking()
+                on requestLine.CustomerReturnRequestId equals request.CustomerReturnRequestId
+            where request.OriginalSaleId == saleId && request.Status == "Submitted"
+            group requestLine by requestLine.OriginalSaleLineId into g
+            select new { SaleLineId = g.Key, Quantity = g.Sum(x => x.Quantity) })
+            .ToDictionaryAsync(x => x.SaleLineId, x => x.Quantity);
+
+        return sold.ToDictionary(
+            x => x.Key,
+            x => Math.Max(0m, x.Value - used.GetValueOrDefault(x.Key) - pendingRequests.GetValueOrDefault(x.Key)));
+    }
+
+    private static bool ValidReturnQuantity(decimal quantity, Product product) =>
+        quantity > 0 &&
+        product.QuantityScale >= 0 && product.QuantityScale <= 4 &&
+        decimal.Round(quantity, product.QuantityScale) == quantity &&
+        product.QuantityIncrement > 0 &&
+        decimal.Round(quantity / product.QuantityIncrement, 6) ==
+            decimal.Round(quantity / product.QuantityIncrement, 0);
 
     private async Task<decimal> GetInvoiceDueAsync(Sale sale, Document saleDocument)
     {
