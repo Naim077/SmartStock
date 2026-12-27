@@ -82,6 +82,209 @@ public sealed class CustomerPortalController : Controller
     }
 
     [HttpGet]
+    public async Task<IActionResult> OrderRequests()
+    {
+        var customer = await GetLinkedCustomerAsync();
+        if (customer == null)
+            return Forbid();
+
+        var requests = await _db.CustomerOrderRequests.AsNoTracking()
+            .Where(x => x.CustomerId == customer.CustomerId)
+            .OrderByDescending(x => x.CreatedUtc)
+            .ToListAsync();
+
+        var ids = requests.Select(x => x.CustomerOrderRequestId).ToArray();
+        var lines = await _db.CustomerOrderRequestLines.AsNoTracking()
+            .Where(x => ids.Contains(x.CustomerOrderRequestId))
+            .OrderBy(x => x.LineNumber)
+            .ToListAsync();
+
+        return View(requests.Select(request =>
+        {
+            var requestLines = lines.Where(x => x.CustomerOrderRequestId == request.CustomerOrderRequestId)
+                .Select(x => new CustomerOrderRequestLineViewModel
+                {
+                    ProductId = x.ProductId,
+                    ProductName = x.ProductNameSnapshot,
+                    Unit = x.UnitSnapshot,
+                    Quantity = x.Quantity,
+                    UnitPriceAtSubmission = x.UnitPriceAtSubmission
+                }).ToList();
+
+            return new CustomerOrderRequestRowViewModel
+            {
+                RequestId = request.CustomerOrderRequestId,
+                CreatedUtc = request.CreatedUtc,
+                Status = request.Status,
+                RejectionReason = request.RejectionReason,
+                ConvertedSaleId = request.ConvertedSaleId,
+                CurrencyCode = request.CurrencyCode,
+                RequestedTotal = requestLines.Sum(x => decimal.Round(
+                    x.Quantity * x.UnitPriceAtSubmission, 2, MidpointRounding.AwayFromZero)),
+                Lines = requestLines
+            };
+        }).ToList());
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> NewOrderRequest()
+    {
+        var customer = await GetLinkedCustomerAsync();
+        if (customer == null || !customer.IsActive)
+            return Forbid();
+
+        await LoadOrderRequestProductsAsync();
+        return View(new CustomerOrderRequestEntryViewModel { RequestKey = Guid.NewGuid() });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> CreateOrderRequest(CustomerOrderRequestEntryViewModel model)
+    {
+        var customer = await GetLinkedCustomerAsync();
+        if (customer == null || !customer.IsActive)
+            return Forbid();
+
+        model.Lines ??= new List<CustomerOrderRequestLineInputViewModel>();
+        model.Lines = model.Lines.Where(x => x.ProductId > 0 || x.Quantity > 0).ToList();
+
+        if (model.RequestKey == Guid.Empty)
+            ModelState.AddModelError(nameof(model.RequestKey), "Refresh the form and submit again.");
+        if (model.Lines.Count == 0 || model.Lines.Count > 100)
+            ModelState.AddModelError(nameof(model.Lines), "An order request must contain 1 to 100 product lines.");
+        if (model.Lines.GroupBy(x => x.ProductId).Any(g => g.Count() > 1))
+            ModelState.AddModelError(nameof(model.Lines), "Select each product only once and combine its quantity.");
+
+        var productIds = model.Lines.Select(x => x.ProductId).Distinct().ToArray();
+        var products = await _db.Products.AsNoTracking()
+            .Where(x => productIds.Contains(x.ProductId) && x.IsActive)
+            .ToDictionaryAsync(x => x.ProductId);
+
+        foreach (var line in model.Lines)
+        {
+            if (!products.TryGetValue(line.ProductId, out var product))
+            {
+                ModelState.AddModelError(nameof(model.Lines), "One or more selected products are no longer available.");
+                continue;
+            }
+            if (line.Quantity <= 0 || line.Quantity > 999999999m ||
+                !ValidationRules.HasValidScale(line.Quantity, product.QuantityScale) ||
+                !ValidationRules.HasValidIncrement(line.Quantity, product.QuantityIncrement))
+                ModelState.AddModelError(nameof(model.Lines),
+                    $"Enter a valid quantity for {product.Name} using the allowed unit precision and increment.");
+            if (product.SellingUnitPrice < 0)
+                ModelState.AddModelError(nameof(model.Lines), $"The selling price for {product.Name} is invalid.");
+        }
+
+        if (!ModelState.IsValid)
+        {
+            await LoadOrderRequestProductsAsync();
+            return View("NewOrderRequest", model);
+        }
+
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        try
+        {
+            var existing = await _db.CustomerOrderRequests.SingleOrDefaultAsync(x =>
+                x.CustomerId == customer.CustomerId && x.RequestKey == model.RequestKey);
+            if (existing != null)
+            {
+                await tx.CommitAsync();
+                TempData["SuccessMessage"] = $"Order request #{existing.CustomerOrderRequestId} was already submitted.";
+                return RedirectToAction(nameof(OrderRequests));
+            }
+
+            var currency = await _db.BusinessSettingses.AsNoTracking()
+                .Select(x => x.CurrencyCode).FirstOrDefaultAsync();
+            var now = DateTime.UtcNow;
+            var request = new CustomerOrderRequest
+            {
+                CustomerId = customer.CustomerId,
+                RequestKey = model.RequestKey,
+                Status = "Submitted",
+                CurrencyCode = string.IsNullOrWhiteSpace(currency) ? "BDT" : currency,
+                CreatedUtc = now,
+                UpdatedUtc = now
+            };
+            _db.CustomerOrderRequests.Add(request);
+            await _db.SaveChangesAsync();
+
+            short lineNumber = 1;
+            foreach (var line in model.Lines)
+            {
+                var product = products[line.ProductId];
+                _db.CustomerOrderRequestLines.Add(new CustomerOrderRequestLine
+                {
+                    CustomerOrderRequestId = request.CustomerOrderRequestId,
+                    LineNumber = lineNumber++,
+                    ProductId = product.ProductId,
+                    ProductNameSnapshot = product.Name,
+                    UnitSnapshot = product.BaseUnit,
+                    Quantity = line.Quantity,
+                    UnitPriceAtSubmission = decimal.Round(product.SellingUnitPrice, 2, MidpointRounding.AwayFromZero)
+                });
+            }
+
+            await _db.SaveChangesAsync();
+            await tx.CommitAsync();
+            TempData["SuccessMessage"] = "Your order request was submitted. No stock has been reserved and no sale has been posted.";
+            return RedirectToAction(nameof(OrderRequests));
+        }
+        catch (DbUpdateException)
+        {
+            await tx.RollbackAsync();
+            var duplicate = await _db.CustomerOrderRequests.AsNoTracking().SingleOrDefaultAsync(x =>
+                x.CustomerId == customer.CustomerId && x.RequestKey == model.RequestKey);
+            if (duplicate != null)
+            {
+                TempData["SuccessMessage"] = $"Order request #{duplicate.CustomerOrderRequestId} was already submitted.";
+                return RedirectToAction(nameof(OrderRequests));
+            }
+            ModelState.AddModelError(string.Empty, "The order request could not be saved. Please submit again.");
+        }
+        catch
+        {
+            await tx.RollbackAsync();
+            ModelState.AddModelError(string.Empty, "The order request could not be saved. Please try again.");
+        }
+
+        await LoadOrderRequestProductsAsync();
+        return View("NewOrderRequest", model);
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> CancelOrderRequest(long id)
+    {
+        var customer = await GetLinkedCustomerAsync();
+        if (customer == null || !customer.IsActive)
+            return Forbid();
+
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        var request = await _db.CustomerOrderRequests.FromSqlInterpolated(
+            $"SELECT * FROM [ss].[CustomerOrderRequest] WITH (UPDLOCK, HOLDLOCK) WHERE [CustomerOrderRequestId] = {id} AND [CustomerId] = {customer.CustomerId}")
+            .SingleOrDefaultAsync();
+        if (request == null)
+        {
+            await tx.RollbackAsync();
+            return NotFound();
+        }
+        if (request.Status != "Submitted")
+        {
+            await tx.RollbackAsync();
+            TempData["ErrorMessage"] = "Only a Submitted order request can be cancelled.";
+            return RedirectToAction(nameof(OrderRequests));
+        }
+
+        request.Status = "Cancelled";
+        request.UpdatedUtc = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        await tx.CommitAsync();
+        TempData["SuccessMessage"] = "Order request cancelled.";
+        return RedirectToAction(nameof(OrderRequests));
+    }
+
+    [HttpGet]
     public async Task<IActionResult> Invoices()
     {
         var customer = await GetLinkedCustomerAsync();
@@ -588,6 +791,20 @@ public sealed class CustomerPortalController : Controller
             .Where(x => x.DebitEntryId == invoiceEntry.AccountEntryId)
             .SumAsync(x => (decimal?)x.Amount) ?? 0m;
         return Math.Max(0m, decimal.Round(invoiceEntry.Amount - allocated, 2, MidpointRounding.AwayFromZero));
+    }
+
+    private async Task LoadOrderRequestProductsAsync()
+    {
+        ViewBag.Products = await _db.Products.AsNoTracking()
+            .Where(x => x.IsActive)
+            .OrderBy(x => x.Name)
+            .Select(x => new CustomerPortalProductViewModel
+            {
+                ProductId = x.ProductId,
+                Name = x.Name,
+                Unit = x.BaseUnit,
+                SellingPrice = x.SellingUnitPrice
+            }).ToListAsync();
     }
 
     private async Task<Customer?> GetLinkedCustomerAsync()
