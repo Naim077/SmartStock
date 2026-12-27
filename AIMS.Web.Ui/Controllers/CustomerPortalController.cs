@@ -1063,11 +1063,8 @@ public sealed class CustomerPortalController : Controller
 
     private static bool ValidReturnQuantity(decimal quantity, Product product) =>
         quantity > 0 &&
-        product.QuantityScale >= 0 && product.QuantityScale <= 4 &&
-        decimal.Round(quantity, product.QuantityScale) == quantity &&
-        product.QuantityIncrement > 0 &&
-        decimal.Round(quantity / product.QuantityIncrement, 6) ==
-            decimal.Round(quantity / product.QuantityIncrement, 0);
+        ValidationRules.HasValidScale(quantity, product.QuantityScale) &&
+        ValidationRules.HasValidIncrement(quantity, product.QuantityIncrement);
 
     private async Task<decimal> GetInvoiceDueAsync(Sale sale, Document saleDocument)
     {
