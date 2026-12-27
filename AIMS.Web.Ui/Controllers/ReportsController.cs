@@ -951,14 +951,31 @@ public class ReportsController : Controller
             select new { ProductBatchId = g.Key, LastMovementUtc = g.Max(x => x.PostedUtc) }
         ).ToDictionaryAsync(x => x.ProductBatchId, x => x.LastMovementUtc);
 
-        var batchRows = await (
-            from balance in batchBalances
-            join batch in _db.ProductBatches.AsNoTracking() on balance.ProductBatchId equals batch.ProductBatchId
-            join product in _db.Products.AsNoTracking() on balance.ProductId equals product.ProductId
-            join warehouse in _db.Warehouses.AsNoTracking() on batch.WarehouseId equals warehouse.WarehouseId
-            where accessible.Contains(batch.WarehouseId)
-            select new { Balance = balance, Batch = batch, Product = product, Warehouse = warehouse.Name }
-        ).ToListAsync();
+        var batches = await _db.ProductBatches.AsNoTracking()
+            .Where(x => batchIds.Contains(x.ProductBatchId) && accessible.Contains(x.WarehouseId))
+            .ToDictionaryAsync(x => x.ProductBatchId);
+        var productIds = batchBalances.Select(x => x.ProductId).Distinct().ToArray();
+        var products = await _db.Products.AsNoTracking()
+            .Where(x => productIds.Contains(x.ProductId))
+            .ToDictionaryAsync(x => x.ProductId);
+        var warehouseIds = batches.Values.Select(x => x.WarehouseId).Distinct().ToArray();
+        var warehouses = await _db.Warehouses.AsNoTracking()
+            .Where(x => warehouseIds.Contains(x.WarehouseId))
+            .ToDictionaryAsync(x => x.WarehouseId, x => x.Name);
+
+        var batchRows = batchBalances
+            .Where(x => batches.ContainsKey(x.ProductBatchId) && products.ContainsKey(x.ProductId))
+            .Select(balance =>
+            {
+                var batch = batches[balance.ProductBatchId];
+                return new
+                {
+                    Balance = balance,
+                    Batch = batch,
+                    Product = products[balance.ProductId],
+                    Warehouse = warehouses.GetValueOrDefault(batch.WarehouseId, "Unknown")
+                };
+            }).ToList();
 
         var resultRows = batchRows.Select(x =>
         {
