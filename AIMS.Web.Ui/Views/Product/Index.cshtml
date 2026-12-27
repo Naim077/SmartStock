@@ -4,6 +4,8 @@
     ViewData["Title"] = "Products";
     Layout = "_PrivateLayout";
     var canEdit = User.IsInRole("Owner") || User.IsInRole("Manager");
+    var canViewFinancials = User.IsInRole("Owner") || User.IsInRole("Manager");
+    var canViewSellingPrice = !User.IsInRole("Storekeeper");
     var startItem = Model.TotalFilteredProducts == 0 ? 0 : ((Model.Page - 1) * Model.PageSize) + 1;
     var endItem = Math.Min(Model.TotalFilteredProducts, Model.Page * Model.PageSize);
 
@@ -79,10 +81,13 @@
             <div class="stat-label">Low stock</div>
             <div class="stat-value">@Model.LowStockProducts</div>
         </article>
-        <article class="stat-card">
-            <div class="stat-label">Inventory value</div>
-            <div class="stat-value">@Model.CurrencyCode @Model.InventoryValue.ToString("N2")</div>
-        </article>
+        @if (canViewFinancials)
+        {
+            <article class="stat-card">
+                <div class="stat-label">Inventory value</div>
+                <div class="stat-value">@Model.CurrencyCode @Model.InventoryValue.ToString("N2")</div>
+            </article>
+        }
     </section>
 
     <section class="card">
@@ -156,21 +161,26 @@
                                 ? "product-chip-warning"
                                 : "product-chip-danger";
 
-                        var qvPayload = JsonSerializer.Serialize(new[]
+                        var qvItems = new List<object>
                         {
                             new { label = "SKU", value = p.Sku },
                             new { label = "Barcode", value = p.Barcode ?? "—" },
                             new { label = "Category", value = row.CategoryName },
                             new { label = "Base unit", value = p.BaseUnit },
                             new { label = "On hand", value = $"{row.OnHandQuantity:N2} {p.BaseUnit}" },
-                            new { label = "Selling price", value = $"{Model.CurrencyCode} {p.SellingUnitPrice:N2}" },
-                            new { label = "Default purchase cost", value = $"{Model.CurrencyCode} {p.DefaultPurchaseUnitCost:N2}" },
-                            new { label = "Inventory value", value = $"{Model.CurrencyCode} {row.InventoryValue:N2}" },
                             new { label = "Reorder point", value = p.ManualReorderPoint.ToString("N2") },
                             new { label = "Pack / MOQ", value = $"{p.PackQuantity:N2} / {p.MinimumOrderQuantity:N2}" },
                             new { label = "Expiry tracked", value = p.ExpiryTracked ? "Yes" : "No" },
                             new { label = "Status", value = p.IsActive ? "Active" : "Archived" }
-                        });
+                        };
+                        if (canViewSellingPrice)
+                            qvItems.Add(new { label = "Selling price", value = $"{Model.CurrencyCode} {p.SellingUnitPrice:N2}" });
+                        if (canViewFinancials)
+                        {
+                            qvItems.Add(new { label = "Default purchase cost", value = $"{Model.CurrencyCode} {p.DefaultPurchaseUnitCost:N2}" });
+                            qvItems.Add(new { label = "Inventory value", value = $"{Model.CurrencyCode} {row.InventoryValue:N2}" });
+                        }
+                        var qvPayload = JsonSerializer.Serialize(qvItems);
 
                         <article class="product-card">
                             <button type="button"
@@ -226,14 +236,23 @@
                                     @p.Sku &middot; @row.CategoryName@if (!string.IsNullOrWhiteSpace(p.Barcode)) { <text> &middot; @p.Barcode</text> }
                                 </div>
 
-                                <div class="product-card-price-row">
-                                    <span class="product-card-sell">@Model.CurrencyCode @p.SellingUnitPrice.ToString("N2")</span>
-                                    <span class="product-card-cost">Cost: @p.DefaultPurchaseUnitCost.ToString("N2")</span>
-                                </div>
+                                @if (canViewSellingPrice)
+                                {
+                                    <div class="product-card-price-row">
+                                        <span class="product-card-sell">@Model.CurrencyCode @p.SellingUnitPrice.ToString("N2")</span>
+                                        @if (canViewFinancials)
+                                        {
+                                            <span class="product-card-cost">Cost: @p.DefaultPurchaseUnitCost.ToString("N2")</span>
+                                        }
+                                    </div>
+                                }
 
                                 <div class="product-card-chips">
                                     <span class="product-chip @stockChipClass">@row.StockStatus</span>
-                                    <span class="product-chip product-chip-soft">Val: @Model.CurrencyCode @row.InventoryValue.ToString("N0")</span>
+                                    @if (canViewFinancials)
+                                    {
+                                        <span class="product-chip product-chip-soft">Val: @Model.CurrencyCode @row.InventoryValue.ToString("N0")</span>
+                                    }
                                 </div>
 
                                 <div class="product-card-actions">
