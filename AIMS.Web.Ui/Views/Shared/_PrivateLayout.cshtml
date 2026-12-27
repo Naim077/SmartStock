@@ -308,6 +308,10 @@
                             <svg class="icon" aria-hidden="true"><use href="#i-credit-card"></use></svg>
                             <span>My refunds</span>
                         </a>
+                        <a class="@NavClass("CustomerPortal")" asp-controller="CustomerPortal" asp-action="ReturnRequests" aria-current="@NavCurrent("CustomerPortal")">
+                            <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
+                            <span>My return requests</span>
+                        </a>
                         <a class="@NavClass("CustomerPortal")" asp-controller="CustomerPortal" asp-action="Returns" aria-current="@NavCurrent("CustomerPortal")">
                             <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
                             <span>My returns</span>
@@ -360,6 +364,13 @@
                         <a class="@NavClass("CustomerOrderRequests")" asp-controller="CustomerOrderRequests" asp-action="Index" aria-current="@NavCurrent("CustomerOrderRequests")">
                             <svg class="icon" aria-hidden="true"><use href="#i-cart"></use></svg>
                             <span>Customer requests</span>
+                        </a>
+                    }
+                    @if (User.IsInRole("Owner") || User.IsInRole("Manager"))
+                    {
+                        <a class="@NavClass("CustomerReturnRequests")" asp-controller="CustomerReturnRequests" asp-action="Index" aria-current="@NavCurrent("CustomerReturnRequests")">
+                            <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
+                            <span>Customer returns</span>
                         </a>
                     }
                     @if (User.IsInRole("Owner") || User.IsInRole("Manager"))
