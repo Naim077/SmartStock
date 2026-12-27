@@ -35,14 +35,22 @@ public class UsersController : Controller
         var identities = _userManager.Users.ToDictionary(x => x.Id);
         var roles = new Dictionary<Guid, string>();
         var emails = new Dictionary<Guid, string>();
+        var employeeProfiles = new List<UserProfile>();
 
         foreach (var profile in profiles)
         {
-            if (identities.TryGetValue(profile.UserId, out var identity))
-            {
-                emails[profile.UserId] = identity.Email ?? string.Empty;
-                roles[profile.UserId] = string.Join(", ", await _userManager.GetRolesAsync(identity));
-            }
+            if (!identities.TryGetValue(profile.UserId, out var identity))
+                continue;
+
+            var assignedRoles = await _userManager.GetRolesAsync(identity);
+            // Customer accounts are visible and managed from the Customers module,
+            // where their one-to-one customer record is maintained.
+            if (assignedRoles.Contains("Customer", StringComparer.OrdinalIgnoreCase))
+                continue;
+
+            employeeProfiles.Add(profile);
+            emails[profile.UserId] = identity.Email ?? string.Empty;
+            roles[profile.UserId] = string.Join(", ", assignedRoles);
         }
 
         ViewBag.Emails = emails;
@@ -52,7 +60,7 @@ public class UsersController : Controller
         var warehouseNames = warehouses.ToDictionary(x => x.WarehouseId, x => x.Name);
         var warehouseAssignments = new Dictionary<Guid, string>();
 
-        foreach (var profile in profiles)
+        foreach (var profile in employeeProfiles)
         {
             var assignmentIds = await _warehouseFacade.GetAssignedWarehouseIdsAsync(profile.UserId);
             warehouseAssignments[profile.UserId] = string.Join(
@@ -61,7 +69,7 @@ public class UsersController : Controller
         }
 
         ViewBag.WarehouseAssignments = warehouseAssignments;
-        return View(profiles.OrderBy(x => x.DisplayName).ToList());
+        return View(employeeProfiles.OrderBy(x => x.DisplayName).ToList());
     }
 
     [HttpGet]
@@ -165,6 +173,8 @@ public class UsersController : Controller
         var identity = await _userManager.FindByIdAsync(id.ToString());
         if (profile == null || identity == null)
             return NotFound();
+        if (await _userManager.IsInRoleAsync(identity, "Customer"))
+            return Forbid();
 
         await LoadRolesAsync();
         var currentRoles = await _userManager.GetRolesAsync(identity);
@@ -193,6 +203,8 @@ public class UsersController : Controller
         var identity = await _userManager.FindByIdAsync(id.ToString());
         if (profile == null || identity == null)
             return NotFound();
+        if (await _userManager.IsInRoleAsync(identity, "Customer"))
+            return Forbid();
 
         var currentRoles = await _userManager.GetRolesAsync(identity);
         var requestedRoleIsOwner = string.Equals(model.Role, "Owner", StringComparison.OrdinalIgnoreCase);
@@ -293,6 +305,7 @@ public class UsersController : Controller
         await _userManager.SetLockoutEndDateAsync(
             identity,
             model.IsActive ? null : DateTimeOffset.MaxValue);
+        await _userManager.UpdateSecurityStampAsync(identity);
 
         if (!await _warehouseFacade.ReplaceAssignmentsForUserAsync(id, model.WarehouseIds))
         {
@@ -314,6 +327,8 @@ public class UsersController : Controller
         var identity = await _userManager.FindByIdAsync(id.ToString());
         if (profile == null || identity == null)
             return NotFound();
+        if (await _userManager.IsInRoleAsync(identity, "Customer"))
+            return Forbid();
 
         if (User.FindFirstValue(ClaimTypes.NameIdentifier) == id.ToString())
         {
@@ -335,6 +350,7 @@ public class UsersController : Controller
         await _profileFacade.UpdateUserProfileAsync(profile);
         await _userManager.SetLockoutEnabledAsync(identity, true);
         await _userManager.SetLockoutEndDateAsync(identity, DateTimeOffset.MaxValue);
+        await _userManager.UpdateSecurityStampAsync(identity);
 
         TempData["SuccessMessage"] = "User deactivated. Historical records have been preserved.";
         return RedirectToAction(nameof(Index));
@@ -348,11 +364,14 @@ public class UsersController : Controller
         var identity = await _userManager.FindByIdAsync(id.ToString());
         if (profile == null || identity == null)
             return NotFound();
+        if (await _userManager.IsInRoleAsync(identity, "Customer"))
+            return Forbid();
 
         profile.IsActive = true;
         profile.DeactivatedUtc = null;
         await _profileFacade.UpdateUserProfileAsync(profile);
         await _userManager.SetLockoutEndDateAsync(identity, null);
+        await _userManager.UpdateSecurityStampAsync(identity);
 
         TempData["SuccessMessage"] = "User activated successfully.";
         return RedirectToAction(nameof(Index));
