@@ -1,0 +1,30 @@
+@model AIMS.Web.Ui.Models.CustomerOrderRequestConvertViewModel
+@{
+    ViewData["Title"] = "Prepare draft sale";
+    Layout = "_PrivateLayout";
+    var warehouses = (List<AIMS.Entities.Warehouse>)ViewBag.Warehouses;
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading"><div><span class="eyebrow">CUSTOMER REQUEST #@Model.RequestId</span><h1>Prepare draft sale</h1><p class="page-description">Customer: @Model.CustomerName. This step creates a draft; it does not move stock or post a receivable.</p></div></section>
+    @if (TempData["ErrorMessage"] != null) { <div class="notice notice-warning">@TempData["ErrorMessage"]</div> }
+    <form asp-action="Convert" method="post" class="card">
+        @Html.AntiForgeryToken()
+        <input type="hidden" asp-for="RequestId" />
+        <div class="card-body">
+            <div class="form-field"><label asp-for="WarehouseId">Fulfilment warehouse</label>
+                <select asp-for="WarehouseId" required>
+                    <option value="">Select warehouse</option>
+                    @foreach(var wh in warehouses) { <option value="@wh.WarehouseId">@wh.Name</option> }
+                </select>
+            </div>
+            <div class="table-wrap"><table class="data-table"><thead><tr><th>Product</th><th>Quantity</th><th>Price at request</th><th>Current price</th></tr></thead><tbody>
+            @foreach(var line in Model.Lines)
+            {
+                <tr><td>@line.ProductName</td><td>@line.Quantity.ToString("N2") @line.Unit</td><td>@Model.CurrencyCode @line.PriceAtSubmission.ToString("N2")</td><td>@Model.CurrencyCode @line.CurrentPrice.ToString("N2")</td></tr>
+            }
+            </tbody></table></div>
+            <p class="page-description">Current prices are used in the draft sale. Verify the draft and available stock before fulfilling it.</p>
+        </div>
+        <div class="card-footer"><a asp-action="Index" class="button button-secondary">Back</a><button type="submit" class="button button-primary">Create draft sale</button></div>
+    </form>
+</main>
