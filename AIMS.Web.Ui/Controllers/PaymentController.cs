@@ -477,12 +477,71 @@ public class PaymentController : Controller
         else if (payment.SupplierId.HasValue)
             counterparty = (await _supplierFacade.GetSupplierByIdAsync(payment.SupplierId.Value))?.Name ?? $"Supplier #{payment.SupplierId}";
 
+        var allocations = new List<PaymentAllocationRowViewModel>();
+        var paymentPostingId = await _db.Postings.AsNoTracking()
+            .Where(x => x.DocumentId == id && x.VersionNo == doc.CurrentVersionNo)
+            .Select(x => (long?)x.PostingId)
+            .SingleOrDefaultAsync();
+        if (paymentPostingId.HasValue)
+        {
+            var isCustomerReceipt = payment.PaymentKind == "CustomerReceipt";
+            var settlementEntry = await _db.AccountEntries.AsNoTracking().SingleOrDefaultAsync(x =>
+                x.PostingId == paymentPostingId.Value &&
+                x.EntryKind == payment.PaymentKind &&
+                x.Side == (isCustomerReceipt ? "Credit" : "Debit"));
+            if (settlementEntry != null && isCustomerReceipt)
+            {
+                allocations = await (
+                    from allocation in _db.AccountAllocations.AsNoTracking()
+                    join sourceEntry in _db.AccountEntries.AsNoTracking()
+                        on allocation.DebitEntryId equals sourceEntry.AccountEntryId
+                    join sourcePosting in _db.Postings.AsNoTracking()
+                        on sourceEntry.PostingId equals sourcePosting.PostingId
+                    join sourceDocument in _db.Documents.AsNoTracking()
+                        on sourcePosting.DocumentId equals sourceDocument.DocumentId
+                    where allocation.CreditEntryId == settlementEntry.AccountEntryId
+                    orderby sourcePosting.PostedUtc
+                    select new PaymentAllocationRowViewModel
+                    {
+                        SourceDocumentId = sourceDocument.DocumentId,
+                        SourceDocumentNo = sourceDocument.DocumentNo ?? $"DOC-{sourceDocument.DocumentId}",
+                        SourceDocumentKind = sourceDocument.DocumentKind,
+                        Amount = allocation.Amount,
+                        PostedUtc = sourcePosting.PostedUtc,
+                        AllocationKind = allocation.AllocationKind
+                    }).ToListAsync();
+            }
+            else if (settlementEntry != null && payment.PaymentKind == "SupplierPayment")
+            {
+                allocations = await (
+                    from allocation in _db.AccountAllocations.AsNoTracking()
+                    join sourceEntry in _db.AccountEntries.AsNoTracking()
+                        on allocation.CreditEntryId equals sourceEntry.AccountEntryId
+                    join sourcePosting in _db.Postings.AsNoTracking()
+                        on sourceEntry.PostingId equals sourcePosting.PostingId
+                    join sourceDocument in _db.Documents.AsNoTracking()
+                        on sourcePosting.DocumentId equals sourceDocument.DocumentId
+                    where allocation.DebitEntryId == settlementEntry.AccountEntryId
+                    orderby sourcePosting.PostedUtc
+                    select new PaymentAllocationRowViewModel
+                    {
+                        SourceDocumentId = sourceDocument.DocumentId,
+                        SourceDocumentNo = sourceDocument.DocumentNo ?? $"DOC-{sourceDocument.DocumentId}",
+                        SourceDocumentKind = sourceDocument.DocumentKind,
+                        Amount = allocation.Amount,
+                        PostedUtc = sourcePosting.PostedUtc,
+                        AllocationKind = allocation.AllocationKind
+                    }).ToListAsync();
+            }
+        }
+
         return View(new PaymentDetailsViewModel
         {
             Payment = payment,
             Document = doc,
             CounterpartyName = counterparty,
-            Events = events
+            Events = events,
+            Allocations = allocations
         });
     }
 
