@@ -1,0 +1,111 @@
+@model AIMS.Web.Ui.Models.CustomerOrderRequestEntryViewModel
+@using AIMS.Web.Ui.Models
+@{
+    ViewData["Title"] = "Request an order";
+    Layout = "_PrivateLayout";
+    var products = (List<CustomerPortalProductViewModel>)ViewBag.Products;
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div><span class="eyebrow">CUSTOMER PORTAL</span><h1>Request an order</h1><p class="page-description">Choose active products and quantities. This sends a request for staff review; it does not reserve stock or place a confirmed sale.</p></div>
+        <div class="page-actions"><a asp-action="OrderRequests" class="button button-secondary">My requests</a></div>
+    </section>
+    <div asp-validation-summary="ModelOnly" class="validation-summary" role="alert"></div>
+    <form asp-action="CreateOrderRequest" method="post" class="card" id="order-request-form">
+        @Html.AntiForgeryToken()
+        <input asp-for="RequestKey" type="hidden" />
+        <div class="card-header"><h2 class="card-title">Requested products</h2><span class="text-muted">Up to 100 lines</span></div>
+        <div class="card-body">
+            <div id="order-lines" class="form-grid">
+                @for (var i = 0; i < Model.Lines.Count; i++)
+                {
+                    <div class="form-row order-request-line">
+                        <div class="form-field">
+                            <label>Product</label>
+                            <select name="Lines[@i].ProductId" required>
+                                <option value="">Select a product</option>
+                                @foreach (var p in products)
+                                {
+                                    <option value="@p.ProductId" selected="@(Model.Lines[i].ProductId == p.ProductId)">@p.Name — ৳ @p.SellingPrice.ToString("N2") / @p.Unit</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="form-field">
+                            <label>Quantity</label>
+                            <input name="Lines[@i].Quantity" type="number" min="0.0001" step="0.0001" value="@Model.Lines[i].Quantity" required />
+                        </div>
+                        <button type="button" class="button button-secondary remove-line">Remove</button>
+                    </div>
+                }
+            </div>
+            <template id="order-line-template">
+                <div class="form-row order-request-line">
+                    <div class="form-field">
+                        <label>Product</label>
+                        <select name="Lines[__index__].ProductId" required>
+                            <option value="">Select a product</option>
+                            @foreach (var p in products)
+                            {
+                                <option value="@p.ProductId">@p.Name — ৳ @p.SellingPrice.ToString("N2") / @p.Unit</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="form-field">
+                        <label>Quantity</label>
+                        <input name="Lines[__index__].Quantity" type="number" min="0.0001" step="0.0001" value="1" required />
+                    </div>
+                    <button type="button" class="button button-secondary remove-line">Remove</button>
+                </div>
+            </template>
+            <p class="page-actions">
+                <button type="button" id="add-order-line" class="button button-secondary">Add another product</button>
+            </p>
+        </div>
+        <div class="card-footer">
+            <p class="text-muted">Prices shown now are indicative. Staff will review current prices, availability, and delivery options before preparing a draft sale.</p>
+            <button type="submit" class="button button-primary">Submit order request</button>
+        </div>
+    </form>
+</main>
+@section Scripts {
+<script>
+(() => {
+    const list = document.getElementById('order-lines');
+    const template = document.getElementById('order-line-template');
+    const add = document.getElementById('add-order-line');
+    if (!list || !template || !add) return;
+    let index = list.querySelectorAll('.order-request-line').length;
+    const maximum = 100;
+    const updateButton = () => { add.disabled = list.querySelectorAll('.order-request-line').length >= maximum; };
+    const reindex = () => {
+        list.querySelectorAll('.order-request-line').forEach((row, i) => {
+            row.querySelectorAll('[name]').forEach(input => {
+                input.name = input.name.replace(/Lines\[\d+\]/, 'Lines[' + i + ']');
+            });
+        });
+        index = list.querySelectorAll('.order-request-line').length;
+        updateButton();
+    };
+    add.addEventListener('click', () => {
+        if (list.querySelectorAll('.order-request-line').length >= maximum) return;
+        const html = template.innerHTML.replaceAll('__index__', String(index));
+        list.insertAdjacentHTML('beforeend', html);
+        index++;
+        updateButton();
+    });
+    list.addEventListener('click', e => {
+        const button = e.target.closest('.remove-line');
+        if (!button) return;
+        const rows = list.querySelectorAll('.order-request-line');
+        if (rows.length === 1) {
+            rows[0].querySelector('select').value = '';
+            rows[0].querySelector('input').value = '1';
+        } else {
+            button.closest('.order-request-line').remove();
+        }
+        reindex();
+    });
+    updateButton();
+})();
+</script>
+}
