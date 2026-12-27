@@ -162,6 +162,18 @@ public class AccountController : Controller
         if (!ModelState.IsValid)
             return View(model);
 
+        var account = await _userManager.FindByEmailAsync(model.Email.Trim());
+        if (account != null)
+        {
+            var profile = await _context.UserProfiles.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.UserId == account.Id);
+            if (profile == null || !profile.IsActive)
+            {
+                ModelState.AddModelError(string.Empty, "Invalid email or password.");
+                return View(model);
+            }
+        }
+
         var result = await _signInManager.PasswordSignInAsync(
             model.Email.Trim(),
             model.Password,
@@ -170,6 +182,10 @@ public class AccountController : Controller
 
         if (result.Succeeded)
         {
+            var signedInUser = await _userManager.FindByEmailAsync(model.Email.Trim());
+            if (signedInUser != null && await _userManager.IsInRoleAsync(signedInUser, "Customer"))
+                return RedirectToAction("Products", "CustomerPortal");
+
             if (!string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl))
                 return LocalRedirect(returnUrl);
 
@@ -191,11 +207,112 @@ public class AccountController : Controller
 
     [HttpGet]
     [AllowAnonymous]
+    public IActionResult AcceptInvitation(Guid userId, string token)
+    {
+        if (userId == Guid.Empty || string.IsNullOrWhiteSpace(token))
+            return BadRequest();
+
+        return View(new AcceptInvitationViewModel
+        {
+            UserId = userId,
+            Token = token
+        });
+    }
+
+    [HttpPost]
+    [AllowAnonymous]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> AcceptInvitation(AcceptInvitationViewModel model)
+    {
+        if (!ModelState.IsValid)
+            return View(model);
+
+        var user = await _userManager.FindByIdAsync(model.UserId.ToString());
+        var linkedCustomer = user == null
+            ? null
+            : await _context.Customers.AsNoTracking().SingleOrDefaultAsync(x => x.UserId == user.Id);
+
+        if (user == null ||
+            linkedCustomer == null ||
+            !await _userManager.IsInRoleAsync(user, "Customer"))
+        {
+            ModelState.AddModelError(string.Empty, "This invitation is invalid or has expired. Ask the business to issue a new invitation.");
+            return View(model);
+        }
+
+        var result = await _userManager.ResetPasswordAsync(user, model.Token, model.Password);
+        if (!result.Succeeded)
+        {
+            foreach (var error in result.Errors)
+                ModelState.AddModelError(string.Empty, error.Description);
+            return View(model);
+        }
+
+        user.EmailConfirmed = true;
+        await _userManager.UpdateAsync(user);
+        await _userManager.SetLockoutEndDateAsync(user, null);
+
+        var profile = await _context.UserProfiles.SingleOrDefaultAsync(x => x.UserId == user.Id);
+        if (profile != null)
+        {
+            profile.IsActive = true;
+            profile.MustChangePassword = false;
+            profile.DeactivatedUtc = null;
+            await _context.SaveChangesAsync();
+        }
+
+        await _signInManager.SignOutAsync();
+        TempData["InfoMessage"] = "Your customer portal password is ready. Sign in with your customer email and new password.";
+        return RedirectToAction(nameof(Login));
+    }
+
+    [Authorize]
+    [HttpGet]
+    public IActionResult ChangePassword()
+    {
+        return View(new CustomerChangePasswordViewModel());
+    }
+
+    [Authorize]
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ChangePassword(CustomerChangePasswordViewModel model)
+    {
+        if (!ModelState.IsValid)
+            return View(model);
+
+        var user = await _userManager.GetUserAsync(User);
+        if (user == null)
+            return Challenge();
+
+        var result = await _userManager.ChangePasswordAsync(user, model.CurrentPassword, model.NewPassword);
+        if (!result.Succeeded)
+        {
+            foreach (var error in result.Errors)
+                ModelState.AddModelError(string.Empty, error.Description);
+            return View(model);
+        }
+
+        var profile = await _context.UserProfiles.SingleOrDefaultAsync(x => x.UserId == user.Id);
+        if (profile != null)
+        {
+            profile.MustChangePassword = false;
+            await _context.SaveChangesAsync();
+        }
+
+        await _signInManager.RefreshSignInAsync(user);
+        TempData["SuccessMessage"] = "Your password was changed successfully.";
+        return RedirectToAction("Index", "Dashboard");
+    }
+
+    [HttpGet]
+    [AllowAnonymous]
     public IActionResult AccessDenied()
     {
         return View();
     }
 
+    [Authorize]
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Logout()
