@@ -58,6 +58,10 @@
                         @if (doc.Status.Equals("Draft", StringComparison.OrdinalIgnoreCase))
                         {
                             <a asp-controller="Stock" asp-action="EditAdjustment" asp-route-id="@change.DocumentId" class="button button-secondary">Edit</a>
+                            <form asp-controller="Stock" asp-action="SubmitAdjustment" asp-route-id="@change.DocumentId" method="post" style="display:inline">
+                                @Html.AntiForgeryToken()
+                                <button type="submit" class="button button-primary" data-confirm="Submit this adjustment for Owner/Manager approval? Stock will remain unchanged until approved.">Submit for approval</button>
+                            </form>
                             <form asp-controller="Stock" asp-action="DeleteAdjustment" asp-route-id="@change.DocumentId" method="post" style="display:inline">
                                 @Html.AntiForgeryToken()
                                 <button type="submit" class="button button-secondary" data-confirm="Delete this draft adjustment? This cannot be undone." data-confirm-title="Delete draft adjustment" data-confirm-action="Delete" data-confirm-danger="true">Delete</button>
