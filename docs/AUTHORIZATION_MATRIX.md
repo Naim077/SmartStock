@@ -55,7 +55,7 @@ The following SRS workflows are **not yet implemented** and must not be treated 
 - Customer order requests, cancellation while Submitted, staff conversion/rejection with a reason, and deduplication (FR-PORT-04/05).
 - Customer-initiated return requests with staff approval/rejection state (FR-PORT-06). Current customer Returns page displays existing sale-return records only.
 - Customer online due payments and verified SSLCommerz payment allocation into the customer ledger (FR-PAY-01..08). Current Customer Payments page is read-only history; the existing gateway callback records settlement status but does not implement the complete customer due allocation/reconciliation workflow specified by the SRS.
-- A full 12-hour absolute session lifetime in addition to the configured 30-minute cookie idle expiry. Security-stamp revalidation is currently 45 seconds.
+- Authentication cookies expire after 30 minutes of inactivity and now carry a protected session-start timestamp that enforces a 12-hour absolute lifetime even when sliding renewal occurs. Security-stamp revalidation is 45 seconds; deactivation, role changes and password changes rotate the security stamp.
 - SRS audit requirements for privileged denials, all security events, exports and atomic audit persistence.
 - Stock-count capture/approval and several financial reports/dashboard metrics listed in FR-STK-04 and FR-RPT-01..03.
 - Automated tests for positive and negative role/warehouse/ownership cases; the repository currently has no dedicated test project.
