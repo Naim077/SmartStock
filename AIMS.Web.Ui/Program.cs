@@ -47,6 +47,8 @@ builder.Services.AddScoped<IAiAssistantService, AiServicesApiClient>();
 builder.Services.Configure<SslCommerzOptions>(
     builder.Configuration.GetSection(SslCommerzOptions.SectionName));
 builder.Services.AddHttpClient<ISslCommerzService, SslCommerzService>();
+builder.Services.AddScoped<SslCommerzReconciliationService>();
+builder.Services.AddHostedService<SslCommerzReconciliationWorker>();
 
 // ASP.NET Core Identity
 builder.Services
