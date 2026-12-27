@@ -30,6 +30,14 @@
             @TempData["SuccessMessage"]
         </div>
     }
+    @if (TempData["InfoMessage"] != null)
+    {
+        <div class="customer-alert" role="status">@TempData["InfoMessage"]</div>
+    }
+    @if (TempData["ErrorMessage"] != null)
+    {
+        <div class="customer-alert" role="alert">@TempData["ErrorMessage"]</div>
+    }
 
     <section class="customer-stats">
         <article class="customer-stat">
@@ -162,6 +170,16 @@
                                         <a asp-controller="Customer" asp-action="Edit" asp-route-id="@customer.CustomerId" title="Edit customer" aria-label="Edit @customer.Name">
                                             <svg class="icon" aria-hidden="true"><use href="#i-edit"></use></svg>
                                         </a>
+                                        @if (!customer.IsWalkIn && customer.IsActive && !string.IsNullOrWhiteSpace(customer.Email) && !customer.UserId.HasValue)
+                                        {
+                                            <a asp-controller="Customer" asp-action="Invite" asp-route-id="@customer.CustomerId" title="Invite to customer portal" aria-label="Invite @customer.Name to customer portal">
+                                                <svg class="icon" aria-hidden="true"><use href="#i-mail"></use></svg>
+                                            </a>
+                                        }
+                                        else if (customer.UserId.HasValue)
+                                        {
+                                            <span class="customer-status active" title="Customer portal account linked">Portal linked</span>
+                                        }
                                         <form asp-controller="Customer" asp-action="ToggleStatus" asp-route-id="@customer.CustomerId" method="post">
                                             @Html.AntiForgeryToken()
                                             <button type="submit"
