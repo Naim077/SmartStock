@@ -529,6 +529,48 @@ public class ReportsController : Controller
                     : 0m
             }).ToListAsync();
 
+        // Net gross margin using posted sales returns up to the report end date.
+        // A return reduces net sales by its credit and reduces COGS by the
+        // inventory value actually restored to stock (Available or Damaged).
+        var saleIds = rows.Select(x => x.SaleId).ToArray();
+        if (saleIds.Length > 0)
+        {
+            var returnTotals = await (
+                from line in _db.SalesReturnLines.AsNoTracking()
+                join header in _db.SalesReturns.AsNoTracking()
+                    on line.DocumentId equals header.DocumentId
+                join document in _db.Documents.AsNoTracking()
+                    on header.DocumentId equals document.DocumentId
+                join posting in _db.Postings.AsNoTracking()
+                    on new { document.DocumentId, VersionNo = document.CurrentVersionNo }
+                    equals new { posting.DocumentId, posting.VersionNo }
+                where saleIds.Contains(header.OriginalSaleId) &&
+                      document.DocumentKind == "SalesReturn" &&
+                      document.Status == "Posted" &&
+                      posting.BusinessDate < endDate.AddDays(1)
+                group line by header.OriginalSaleId into grouped
+                select new
+                {
+                    SaleId = grouped.Key,
+                    CreditAmount = grouped.Sum(x => x.CreditAmount),
+                    RecoveredInventoryValue = grouped.Sum(x => x.RestockValue)
+                }).ToDictionaryAsync(x => x.SaleId);
+
+            foreach (var row in rows)
+            {
+                if (!returnTotals.TryGetValue(row.SaleId, out var returned))
+                    continue;
+
+                row.NetSales = Math.Max(0m, row.NetSales - returned.CreditAmount);
+                row.CostOfGoodsSold = Math.Max(0m,
+                    row.CostOfGoodsSold - returned.RecoveredInventoryValue);
+                row.GrossMargin = row.NetSales - row.CostOfGoodsSold;
+                row.MarginPercent = row.NetSales > 0m
+                    ? decimal.Round(row.GrossMargin / row.NetSales * 100m, 2)
+                    : 0m;
+            }
+        }
+
         return new SalesReportViewModel
         {
             FromDate = startDate,
