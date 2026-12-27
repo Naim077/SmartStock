@@ -469,9 +469,12 @@ public class PaymentController : Controller
             (!amountMatches ? "Paid amount does not match expected amount." :
              !currencyMatches ? "Paid currency does not match the saved BDT payment attempt." :
              !tranMatches ? "Transaction ID does not match the saved attempt." : "Transaction validation failed.");
-        await AppendSettlementEventAsync(doc, payment, "ValidationFailed", valId, failureReason);
-        doc.Status = "Failed";
-        await _db.SaveChangesAsync();
+        if (doc.Status == "Pending" || doc.Status == "Initiated")
+        {
+            await AppendSettlementEventAsync(doc, payment, "ValidationFailed", valId, failureReason);
+            doc.Status = "Failed";
+            await _db.SaveChangesAsync();
+        }
 
         _logger.LogWarning("SSLCommerz validation failed for {TranId}: {Reason}", tranId, failureReason);
         return View("Result", new PaymentResultViewModel
@@ -500,9 +503,11 @@ public class PaymentController : Controller
             : await _db.Payments.SingleOrDefaultAsync(x => x.ExternalReference == tranId);
         var doc = payment == null ? null : await _db.Documents.SingleOrDefaultAsync(x => x.DocumentId == payment.DocumentId);
 
-        if (payment != null && doc != null)
+        if (payment != null && doc != null &&
+            (doc.Status == "Pending" || doc.Status == "Initiated"))
         {
-            await AppendSettlementEventAsync(doc, payment, "Failed", tranId, string.IsNullOrWhiteSpace(error) ? "Payment failed at gateway." : error);
+            await AppendSettlementEventAsync(doc, payment, "Failed", tranId,
+                string.IsNullOrWhiteSpace(error) ? "Payment failed at gateway." : error);
             doc.Status = "Failed";
             await _db.SaveChangesAsync();
         }
@@ -534,7 +539,8 @@ public class PaymentController : Controller
             : await _db.Payments.SingleOrDefaultAsync(x => x.ExternalReference == tranId);
         var doc = payment == null ? null : await _db.Documents.SingleOrDefaultAsync(x => x.DocumentId == payment.DocumentId);
 
-        if (payment != null && doc != null)
+        if (payment != null && doc != null &&
+            (doc.Status == "Pending" || doc.Status == "Initiated"))
         {
             await AppendSettlementEventAsync(doc, payment, "Cancelled", tranId, "Payment cancelled by user.");
             doc.Status = "Cancelled";
