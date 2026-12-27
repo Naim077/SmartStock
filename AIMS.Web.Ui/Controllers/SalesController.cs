@@ -62,6 +62,16 @@ public class SalesController : Controller
         var lines = await _saleLineFacade.GetSaleLinesAsync();
 
         sales = sales.Where(x => documents.ContainsKey(x.DocumentId)).ToList();
+        if (User.IsInRole("Sales Staff"))
+        {
+            var actorId = CurrentUserId();
+            if (actorId == Guid.Empty)
+                return Forbid();
+
+            sales = sales
+                .Where(x => documents[x.DocumentId].CreatedByUserId == actorId)
+                .ToList();
+        }
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -81,6 +91,8 @@ public class SalesController : Controller
         }
 
         var saleIds = sales.Select(x => x.DocumentId).ToHashSet();
+        documents = documents.Where(x => saleIds.Contains(x.Key))
+            .ToDictionary(x => x.Key, x => x.Value);
         ViewBag.Documents = documents;
         var saleLines = lines.Where(x => saleIds.Contains(x.DocumentId)).ToList();
         ViewBag.LineCounts = saleLines
@@ -206,6 +218,8 @@ public class SalesController : Controller
         var sale = await _saleFacade.GetSaleByIdAsync(id);
         if (document == null || sale == null || !IsSaleDocument(document) || !IsDraft(document))
             return NotFound();
+        if (User.IsInRole("Sales Staff") && document.CreatedByUserId != CurrentUserId())
+            return Forbid();
 
         if (!(await GetAccessibleWarehousesAsync()).Any(x => x.WarehouseId == sale.WarehouseId))
             return Forbid();
@@ -309,6 +323,8 @@ public class SalesController : Controller
             TempData["ErrorMessage"] = "Only draft sales can be deleted. Posted sales must be reversed through the return/reversal workflow.";
             return RedirectToAction(nameof(Index));
         }
+        if (User.IsInRole("Sales Staff") && document.CreatedByUserId != CurrentUserId())
+            return Forbid();
 
         if (!(await GetAccessibleWarehousesAsync()).Any(x => x.WarehouseId == sale.WarehouseId))
             return Forbid();
@@ -510,6 +526,9 @@ public class SalesController : Controller
             .OrderBy(x => x.Name)
             .ToList();
     }
+
+    private Guid CurrentUserId() =>
+        Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) ? userId : Guid.Empty;
 
     private async Task ReplaceSaleLines(long documentId, SaleEntryViewModel model, IReadOnlyDictionary<long, Product> products)
     {
