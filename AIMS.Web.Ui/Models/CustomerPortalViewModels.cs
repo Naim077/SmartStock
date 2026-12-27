@@ -62,6 +62,8 @@ public sealed class CustomerPortalInvoiceViewModel
     public DateTime InvoiceUtc { get; set; }
     public string CurrencyCode { get; set; } = "BDT";
     public decimal TotalAmount { get; set; }
+    public decimal DueAmount { get; set; }
+    public bool IsReadOnly { get; set; }
     public List<CustomerPortalInvoiceLineViewModel> Lines { get; set; } = new();
 }
 
