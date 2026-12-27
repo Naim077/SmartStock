@@ -11,6 +11,14 @@
             <p class="page-description">Initiate and track SSLCommerz online payments for customer invoices and supplier orders.</p>
         </div>
         <div class="page-actions">
+            @if (User.IsInRole("Owner") || User.IsInRole("Manager"))
+            {
+                <form asp-action="ReconcilePending" method="post">
+                    @Html.AntiForgeryToken()
+                    <button type="submit" class="button button-secondary">Reconcile pending</button>
+                </form>
+                <a asp-action="Refunds" class="button button-secondary">Refund obligations</a>
+            }
             <a asp-controller="Payment" asp-action="Create" class="button button-primary">New SSLCommerz payment</a>
         </div>
     </section>
