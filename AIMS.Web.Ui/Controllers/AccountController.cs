@@ -204,15 +204,8 @@ public class AccountController : Controller
             return RedirectToAction("Index", "Dashboard");
         }
 
-        if (result.IsLockedOut)
-        {
-            ModelState.AddModelError(
-                string.Empty,
-                "Your account is temporarily locked. Please try again later.");
-
-            return View(model);
-        }
-
+        // Use the same public message for invalid credentials and lockout so
+        // callers cannot use sign-in responses to enumerate account state.
         ModelState.AddModelError(string.Empty, "Invalid email or password.");
         return View(model);
     }
