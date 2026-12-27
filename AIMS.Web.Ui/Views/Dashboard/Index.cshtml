@@ -6,6 +6,7 @@
     var canManagePurchases = User.IsInRole("Owner") || User.IsInRole("Manager");
     var canRecordSales = canManagePurchases || User.IsInRole("Sales Staff");
     var canViewReports = canManagePurchases;
+    var canViewFinancials = canManagePurchases;
     var canViewStock = canManagePurchases || User.IsInRole("Storekeeper");
 }
 <main class="main-content dashboard-page" id="main-content">
@@ -38,30 +39,39 @@
     </section>
 
     <section class="stats-grid dashboard-stats" aria-label="Business metrics">
-        <article class="stat-card dashboard-stat-card">
-            <div class="stat-label">Inventory value</div>
-            <div class="stat-value"><span class="currency">@Model.CurrencyCode</span>@Model.InventoryValue.ToString("N2")</div>
-            <p class="stat-meta">Across accessible locations</p>
-            <span class="stat-icon" aria-hidden="true"><svg class="icon"><use href="#i-stock"></use></svg></span>
-        </article>
+        @if (canViewFinancials)
+        {
+            <article class="stat-card dashboard-stat-card">
+                <div class="stat-label">Inventory value</div>
+                <div class="stat-value"><span class="currency">@Model.CurrencyCode</span>@Model.InventoryValue.ToString("N2")</div>
+                <p class="stat-meta">Across accessible locations</p>
+                <span class="stat-icon" aria-hidden="true"><svg class="icon"><use href="#i-stock"></use></svg></span>
+            </article>
+        }
         <article class="stat-card dashboard-stat-card">
             <div class="stat-label">Active products</div>
             <div class="stat-value">@Model.ActiveProducts.ToString("N0")</div>
             <p class="stat-meta">@Model.UnitsOnHand.ToString("N2") units on hand</p>
             <span class="stat-icon" aria-hidden="true"><svg class="icon"><use href="#i-box"></use></svg></span>
         </article>
-        <article class="stat-card dashboard-stat-card">
-            <div class="stat-label">Today's sales</div>
-            <div class="stat-value"><span class="currency">@Model.CurrencyCode</span>@Model.TodaySales.ToString("N2")</div>
-            <p class="stat-meta">@Model.TodayInvoices.ToString("N0") posted invoice(s)</p>
-            <span class="stat-icon" aria-hidden="true"><svg class="icon"><use href="#i-cart"></use></svg></span>
-        </article>
-        <article class="stat-card dashboard-stat-card">
-            <div class="stat-label">Open purchase orders</div>
-            <div class="stat-value">@Model.OpenPurchaseOrders.ToString("N0")</div>
-            <p class="stat-meta">@Model.DraftPurchaseOrders.ToString("N0") draft(s)</p>
-            <span class="stat-icon" aria-hidden="true"><svg class="icon"><use href="#i-truck"></use></svg></span>
-        </article>
+        @if (canViewFinancials)
+        {
+            <article class="stat-card dashboard-stat-card">
+                <div class="stat-label">Today's sales</div>
+                <div class="stat-value"><span class="currency">@Model.CurrencyCode</span>@Model.TodaySales.ToString("N2")</div>
+                <p class="stat-meta">@Model.TodayInvoices.ToString("N0") posted invoice(s)</p>
+                <span class="stat-icon" aria-hidden="true"><svg class="icon"><use href="#i-cart"></use></svg></span>
+            </article>
+        }
+        @if (canViewFinancials)
+        {
+            <article class="stat-card dashboard-stat-card">
+                <div class="stat-label">Open purchase orders</div>
+                <div class="stat-value">@Model.OpenPurchaseOrders.ToString("N0")</div>
+                <p class="stat-meta">@Model.DraftPurchaseOrders.ToString("N0") draft(s)</p>
+                <span class="stat-icon" aria-hidden="true"><svg class="icon"><use href="#i-truck"></use></svg></span>
+            </article>
+        }
         <article class="stat-card dashboard-stat-card">
             <div class="stat-label">Low stock</div>
             <div class="stat-value">@Model.LowStockProducts.ToString("N0")</div>
@@ -76,7 +86,7 @@
         </article>
     </section>
 
-    <div class="content-grid dashboard-content-grid">
+    <div class="content-grid dashboard-content-grid @(canViewFinancials ? "" : "dashboard-content-single")">
         <section class="card dashboard-panel" aria-labelledby="stock-attention-heading">
             <header class="card-header">
                 <div>
@@ -143,60 +153,64 @@
             }
         </section>
 
-        <section class="card dashboard-panel" aria-labelledby="recent-documents-heading">
-            <header class="card-header">
-                <div>
-                    <h2 class="card-title" id="recent-documents-heading">Recent documents</h2>
-                    <p class="card-subtitle">Latest sales and purchase records available to your account</p>
-                </div>
-                @if (User.IsInRole("Owner"))
+        @if (canViewFinancials)
+        {
+            <section class="card dashboard-panel" aria-labelledby="recent-documents-heading">
+                <header class="card-header">
+                    <div>
+                        <h2 class="card-title" id="recent-documents-heading">Recent documents</h2>
+                        <p class="card-subtitle">Latest sales and purchase records available to your account</p>
+                    </div>
+                    @if (User.IsInRole("Owner"))
+                    {
+                        <a asp-controller="AuditLog" asp-action="Index" class="button button-secondary button-sm">Audit log</a>
+                    }
+                </header>
+    
+                @if (Model.RecentActivity.Count == 0)
                 {
-                    <a asp-controller="AuditLog" asp-action="Index" class="button button-secondary button-sm">Audit log</a>
+                    <div class="dashboard-empty">
+                        <svg class="icon" aria-hidden="true"><use href="#i-receipt"></use></svg>
+                        <strong>No documents yet</strong>
+                        <p>When sales or purchase orders are created, the latest records will appear here.</p>
+                    </div>
                 }
-            </header>
-
-            @if (Model.RecentActivity.Count == 0)
-            {
-                <div class="dashboard-empty">
-                    <svg class="icon" aria-hidden="true"><use href="#i-receipt"></use></svg>
-                    <strong>No documents yet</strong>
-                    <p>When sales or purchase orders are created, the latest records will appear here.</p>
-                </div>
-            }
-            else
-            {
-                <div class="table-wrap" role="region" aria-label="Recent documents" tabindex="0">
-                    <table class="data-table">
-                        <thead>
-                            <tr>
-                                <th scope="col">Reference</th>
-                                <th scope="col">Type</th>
-                                <th scope="col">Status</th>
-                                <th scope="col">Created</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach (var item in Model.RecentActivity)
-                            {
-                                var statusClass = item.Status.ToLowerInvariant() switch
-                                {
-                                    "draft" => "status-neutral",
-                                    "approved" or "received" or "posted" => "status-success",
-                                    "cancelled" or "void" or "rejected" => "status-danger",
-                                    _ => "status-info"
-                                };
+                else
+                {
+                    <div class="table-wrap" role="region" aria-label="Recent documents" tabindex="0">
+                        <table class="data-table">
+                            <thead>
                                 <tr>
-                                    <td><strong class="cell-title">@item.Reference</strong></td>
-                                    <td>@item.Type</td>
-                                    <td><span class="status @statusClass">@item.Status</span></td>
-                                    <td class="nowrap">@item.CreatedLocal.ToString("dd MMM yyyy, HH:mm")</td>
+                                    <th scope="col">Reference</th>
+                                    <th scope="col">Type</th>
+                                    <th scope="col">Status</th>
+                                    <th scope="col">Created</th>
                                 </tr>
-                            }
-                        </tbody>
-                    </table>
-                </div>
-            }
-        </section>
+                            </thead>
+                            <tbody>
+                                @foreach (var item in Model.RecentActivity)
+                                {
+                                    var statusClass = item.Status.ToLowerInvariant() switch
+                                    {
+                                        "draft" => "status-neutral",
+                                        "approved" or "received" or "posted" => "status-success",
+                                        "cancelled" or "void" or "rejected" => "status-danger",
+                                        _ => "status-info"
+                                    };
+                                    <tr>
+                                        <td><strong class="cell-title">@item.Reference</strong></td>
+                                        <td>@item.Type</td>
+                                        <td><span class="status @statusClass">@item.Status</span></td>
+                                        <td class="nowrap">@item.CreatedLocal.ToString("dd MMM yyyy, HH:mm")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </section>
+        }
+
     </div>
 
     <nav class="dashboard-quick-actions" aria-label="Quick access">
