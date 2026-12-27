@@ -86,7 +86,9 @@ public class UsersController : Controller
             ModelState.AddModelError(nameof(model.Email), "This email is already registered.");
         }
 
-        if (!string.IsNullOrWhiteSpace(model.Role) && !await _roleManager.RoleExistsAsync(model.Role))
+        if (string.Equals(model.Role, "Customer", StringComparison.OrdinalIgnoreCase))
+            ModelState.AddModelError(nameof(model.Role), "Customer accounts must be created from the Customers module so the login is linked to a customer record.");
+        else if (!string.IsNullOrWhiteSpace(model.Role) && !await _roleManager.RoleExistsAsync(model.Role))
             ModelState.AddModelError(nameof(model.Role), "Select a role that exists in the system.");
 
         await ValidateWarehouseSelectionAsync(model);
@@ -205,7 +207,9 @@ public class UsersController : Controller
                 "At least one other active Owner must exist before this account can be deactivated or demoted.");
         }
 
-        if (!string.IsNullOrWhiteSpace(model.Role) && !await _roleManager.RoleExistsAsync(model.Role))
+        if (string.Equals(model.Role, "Customer", StringComparison.OrdinalIgnoreCase))
+            ModelState.AddModelError(nameof(model.Role), "Customer accounts must be created from the Customers module so the login is linked to a customer record.");
+        else if (!string.IsNullOrWhiteSpace(model.Role) && !await _roleManager.RoleExistsAsync(model.Role))
             ModelState.AddModelError(nameof(model.Role), "Select a role that exists in the system.");
 
         await ValidateWarehouseSelectionAsync(model);
@@ -393,8 +397,10 @@ public class UsersController : Controller
 
     private async Task LoadRolesAsync()
     {
+        // Customer accounts are managed from CustomerController.Invite, which creates
+        // the required one-to-one Customer.UserId link. They are not employee accounts.
         ViewBag.RoleList = _roleManager.Roles
-            .Where(x => x.Name != null)
+            .Where(x => x.Name != null && x.Name != "Customer")
             .Select(x => x.Name!)
             .OrderBy(x => x)
             .ToList();
