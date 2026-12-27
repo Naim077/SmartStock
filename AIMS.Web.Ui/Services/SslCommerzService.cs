@@ -200,6 +200,81 @@ public sealed class SslCommerzService : ISslCommerzService
         }
     }
 
+    public async Task<SslCommerzQueryResult> QueryTransactionAsync(
+        string transactionId,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_options.IsConfigured)
+            return new SslCommerzQueryResult { ErrorMessage = "SSLCommerz credentials are not configured." };
+
+        if (string.IsNullOrWhiteSpace(transactionId) || transactionId.Length > 30)
+            return new SslCommerzQueryResult { ErrorMessage = "A valid transaction ID is required." };
+
+        var url =
+            $"{_options.TransactionQueryEndpoint}?tran_id={Uri.EscapeDataString(transactionId.Trim())}" +
+            $"&store_id={Uri.EscapeDataString(_options.StoreId.Trim())}" +
+            $"&store_passwd={Uri.EscapeDataString(_options.StorePassword.Trim())}&v=1&format=json";
+
+        try
+        {
+            using var response = await _httpClient.GetAsync(url, cancellationToken);
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            if (!response.IsSuccessStatusCode)
+                return new SslCommerzQueryResult
+                {
+                    ErrorMessage = $"Transaction query returned HTTP {(int)response.StatusCode}."
+                };
+
+            using var json = JsonDocument.Parse(body);
+            var root = json.RootElement;
+            var apiConnect = ReadString(root, "APIConnect");
+            var item = root;
+
+            if (root.TryGetProperty("element", out var elements) &&
+                elements.ValueKind == JsonValueKind.Array)
+            {
+                item = default;
+                foreach (var candidate in elements.EnumerateArray())
+                {
+                    if (string.Equals(ReadString(candidate, "tran_id"), transactionId,
+                        StringComparison.OrdinalIgnoreCase))
+                    {
+                        item = candidate;
+                        break;
+                    }
+                }
+                if (item.ValueKind == JsonValueKind.Undefined)
+                    return new SslCommerzQueryResult
+                    {
+                        IsConnected = string.Equals(apiConnect, "DONE", StringComparison.OrdinalIgnoreCase),
+                        ErrorMessage = "SSLCommerz has not found a matching transaction yet."
+                    };
+            }
+
+            var amountRaw = ReadString(item, "amount");
+            decimal.TryParse(amountRaw, NumberStyles.Any, CultureInfo.InvariantCulture, out var amount);
+            var status = ReadString(item, "status");
+            return new SslCommerzQueryResult
+            {
+                IsConnected = string.Equals(apiConnect, "DONE", StringComparison.OrdinalIgnoreCase) ||
+                              !string.IsNullOrWhiteSpace(status),
+                Status = status,
+                TransactionId = ReadString(item, "tran_id"),
+                ValId = ReadString(item, "val_id"),
+                Amount = amount,
+                Currency = ReadString(item, "currency") ?? ReadString(item, "currency_type"),
+                RiskLevel = ReadString(item, "risk_level"),
+                BankTransactionId = ReadString(item, "bank_tran_id"),
+                ErrorMessage = string.IsNullOrWhiteSpace(status) ? "Transaction status was not returned." : null
+            };
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "SSLCommerz transaction query failed for {TranId}.", transactionId);
+            return new SslCommerzQueryResult { ErrorMessage = "Could not query transaction status with SSLCommerz." };
+        }
+    }
+
     private static string? ReadString(JsonElement element, string propertyName)
     {
         if (!element.TryGetProperty(propertyName, out var value))
