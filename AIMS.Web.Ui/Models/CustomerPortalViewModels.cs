@@ -18,7 +18,7 @@ public sealed class AcceptInvitationViewModel
     [Required]
     public string Token { get; set; } = string.Empty;
 
-    [Required, DataType(DataType.Password), MinLength(8)]
+    [Required, DataType(DataType.Password), MinLength(12)]
     public string Password { get; set; } = string.Empty;
 
     [Required, DataType(DataType.Password), Compare(nameof(Password))]
