@@ -10,7 +10,6 @@ using Microsoft.Extensions.Logging;
 
 namespace AIMS.Web.Ui.Controllers;
 
-[AllowAnonymous]
 public class AccountController : Controller
 {
     private readonly UserManager<IdentityUser<Guid>> _userManager;
@@ -30,6 +29,7 @@ public class AccountController : Controller
         _logger = logger;
     }
 
+    [AllowAnonymous]
     [HttpGet]
     public async Task<IActionResult> Register()
     {
@@ -44,6 +44,7 @@ public class AccountController : Controller
         return View();
     }
 
+    [AllowAnonymous]
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Register(RegisterViewModel model)
@@ -302,6 +303,8 @@ public class AccountController : Controller
 
         await _signInManager.RefreshSignInAsync(user);
         TempData["SuccessMessage"] = "Your password was changed successfully.";
+        if (await _userManager.IsInRoleAsync(user, "Customer"))
+            return RedirectToAction("Profile", "CustomerPortal");
         return RedirectToAction("Index", "Dashboard");
     }
 
