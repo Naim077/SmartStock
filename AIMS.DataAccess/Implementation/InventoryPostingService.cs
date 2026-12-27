@@ -52,8 +52,13 @@ public sealed class InventoryPostingService : IInventoryPostingService
                 return InventoryPostingResult.Success(existing.PostingId, true);
             }
 
-            if (!document.Status.Equals("Draft", StringComparison.OrdinalIgnoreCase))
-                return await FailAsync(tx, "Only draft documents can be posted.");
+            var expectedStatus = kind.Equals("StockChange", StringComparison.OrdinalIgnoreCase)
+                ? "Submitted"
+                : "Draft";
+            if (!document.Status.Equals(expectedStatus, StringComparison.OrdinalIgnoreCase))
+                return await FailAsync(tx, kind.Equals("StockChange", StringComparison.OrdinalIgnoreCase)
+                    ? "Only submitted stock adjustments can be approved and posted."
+                    : "Only draft documents can be posted.");
 
             var key = RequestKey(actorId, operation, documentId, document.CurrentVersionNo);
             var request = await _db.IdempotencyRequests.SingleOrDefaultAsync(x =>
@@ -642,6 +647,8 @@ public sealed class InventoryPostingService : IInventoryPostingService
         if (productRecords.Count != productIds.Length) return "An adjustment product no longer exists.";
         var buckets = new Dictionary<(long, string), StockBalance>();
         var products = new Dictionary<(long, long), ProductStockBalance>();
+        var baselineBucketVersions = new Dictionary<(long, string), long>();
+        var baselineProductVersions = new Dictionary<(long, long), long>();
         foreach (var line in lines)
         {
             if (line.QuantityDelta == 0 || string.IsNullOrWhiteSpace(line.Bucket) ||
@@ -649,6 +656,24 @@ public sealed class InventoryPostingService : IInventoryPostingService
                 return "Every adjustment line must have a valid batch, product, bucket and non-zero quantity.";
             var bb = await GetBucketAsync(buckets, batch.ProductBatchId, line.Bucket, line.ProductId);
             var pb = await GetProductAsync(products, warehouseId, line.ProductId);
+
+            if (!line.ExpectedQuantity.HasValue || !line.CountedQuantity.HasValue ||
+                !line.CapturedBucketMovementVersion.HasValue || !line.CapturedProductMovementVersion.HasValue)
+                return "The adjustment is missing its original stock-count snapshot. Recreate and resubmit the adjustment.";
+
+            var bucketKey = (batch.ProductBatchId, line.Bucket.Trim());
+            var productKey = (warehouseId, line.ProductId);
+            if (!baselineBucketVersions.ContainsKey(bucketKey))
+                baselineBucketVersions[bucketKey] = bb.MovementVersion;
+            if (!baselineProductVersions.ContainsKey(productKey))
+                baselineProductVersions[productKey] = pb.MovementVersion;
+
+            if (line.CapturedBucketMovementVersion.Value != baselineBucketVersions[bucketKey] ||
+                line.CapturedProductMovementVersion.Value != baselineProductVersions[productKey] ||
+                line.ExpectedQuantity.Value != bb.Quantity ||
+                line.CountedQuantity.Value != line.ExpectedQuantity.Value + line.QuantityDelta)
+                return "Stock changed after this adjustment was prepared. Recount or recreate it before approval.";
+
             var wac = pb.Quantity > 0 ? Money(pb.InventoryValue / pb.Quantity) : productRecords[line.ProductId].DefaultPurchaseUnitCost;
             var unitCost = line.ApprovedUnitCost ?? wac;
             if (unitCost < 0 || (line.QuantityDelta > 0 && unitCost <= 0))
@@ -659,11 +684,8 @@ public sealed class InventoryPostingService : IInventoryPostingService
             var newValue = Money(pb.InventoryValue + valueDelta);
             if (newBucket < 0 || newQty < 0 || newValue < 0)
                 return "Adjustment would make a stock bucket, warehouse quantity or inventory value negative.";
-            line.ExpectedQuantity = bb.Quantity;
             line.ApprovedUnitCost = unitCost;
             line.ExplicitValueDelta = valueDelta;
-            line.CapturedProductMovementVersion = pb.MovementVersion;
-            line.CapturedBucketMovementVersion = bb.MovementVersion;
             bb.Quantity = newBucket;
             bb.MovementVersion++;
             bb.LastPostingId = posting.PostingId;
