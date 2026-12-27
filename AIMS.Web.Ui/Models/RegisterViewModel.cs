@@ -16,7 +16,7 @@ namespace AIMS.Web.Ui.Models
 
         [Required]
         [DataType(DataType.Password)]
-        [MinLength(8)]
+        [MinLength(12)]
         public string Password { get; set; } = string.Empty;
 
         [Required]
