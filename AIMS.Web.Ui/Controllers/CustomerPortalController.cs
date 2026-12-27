@@ -366,6 +366,35 @@ public sealed class CustomerPortalController : Controller
     }
 
     [HttpGet]
+    public async Task<IActionResult> Refunds()
+    {
+        var customer = await GetLinkedCustomerAsync();
+        if (customer == null)
+            return Forbid();
+
+        var rows = await (
+            from refund in _db.RefundObligations.AsNoTracking()
+            join source in _db.Documents.AsNoTracking()
+                on refund.SourceDocumentId equals source.DocumentId
+            where refund.CustomerId == customer.CustomerId
+            orderby refund.CreatedUtc descending
+            select new CustomerPortalRefundViewModel
+            {
+                SourceDocumentId = refund.SourceDocumentId,
+                Reference = string.IsNullOrWhiteSpace(source.DocumentNo)
+                    ? "DOC-" + refund.SourceDocumentId
+                    : source.DocumentNo,
+                CreatedUtc = refund.CreatedUtc,
+                Amount = refund.Amount,
+                CurrencyCode = refund.CurrencyCode,
+                Reason = refund.Reason,
+                Status = refund.Status
+            }).ToListAsync();
+
+        return View(rows);
+    }
+
+    [HttpGet]
     public async Task<IActionResult> Returns()
     {
         var customer = await GetLinkedCustomerAsync();
