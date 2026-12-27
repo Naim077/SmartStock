@@ -51,6 +51,11 @@ builder.Services.AddHttpClient<ISslCommerzService, SslCommerzService>();
 builder.Services.AddScoped<SslCommerzReconciliationService>();
 builder.Services.AddHostedService<SslCommerzReconciliationWorker>();
 
+// Daily stock reconciliation compares movement history with balance projections.
+// It raises Owner-visible alerts but never adjusts stock automatically.
+builder.Services.AddScoped<StockReconciliationService>();
+builder.Services.AddHostedService<StockReconciliationWorker>();
+
 // ASP.NET Core Identity
 builder.Services
     .AddIdentity<IdentityUser<Guid>, IdentityRole<Guid>>(options =>
