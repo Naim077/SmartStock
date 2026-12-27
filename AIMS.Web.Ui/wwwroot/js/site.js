@@ -97,8 +97,23 @@
 
         function setSidebarOpen(open) {
             $sidebar.toggleClass('is-open', open);
-            $backdrop.prop('hidden', !open);
             $toggle.attr('aria-expanded', String(open));
+            $toggle.attr('aria-label', open ? 'Close navigation' : 'Open navigation');
+            $('body').toggleClass('sidebar-open', open);
+
+            if (open) {
+                $backdrop.prop('hidden', false);
+                window.requestAnimationFrame(function () {
+                    $backdrop.addClass('is-visible');
+                });
+            } else {
+                $backdrop.removeClass('is-visible');
+                window.setTimeout(function () {
+                    if (!$backdrop.hasClass('is-visible')) {
+                        $backdrop.prop('hidden', true);
+                    }
+                }, 260);
+            }
         }
 
         $toggle.on('click', function () {
@@ -107,6 +122,19 @@
 
         $backdrop.on('click', function () {
             setSidebarOpen(false);
+            $toggle.trigger('focus');
+        });
+
+        $sidebar.find('.sidebar-nav a').on('click', function () {
+            if (window.matchMedia('(max-width: 900px)').matches) {
+                setSidebarOpen(false);
+            }
+        });
+
+        $(window).on('resize', function () {
+            if (window.innerWidth > 900 && $sidebar.hasClass('is-open')) {
+                setSidebarOpen(false);
+            }
         });
 
         // Keyboard shortcuts: '/' focuses global product search; Escape closes overlays.
