@@ -331,6 +331,17 @@ public sealed class InventoryPostingService : IInventoryPostingService
             line.CogsValue = lineValue;
         }
 
+        // Record the receivable on the same posting as the stock issue. This
+        // keeps stock and customer due in one database transaction.
+        _db.AccountEntries.Add(new AccountEntry
+        {
+            PostingId = posting.PostingId,
+            CustomerId = sale.CustomerId,
+            EntryKind = "CustomerInvoice",
+            Side = "Debit",
+            Amount = Money(sale.TotalAmount)
+        });
+
         await _db.SaveChangesAsync();
         return null;
     }
@@ -406,6 +417,83 @@ public sealed class InventoryPostingService : IInventoryPostingService
                 Reason = $"Return from sale {sale.DocumentId}"
             });
         }
+        var returnCredit = lines.Sum(x => x.CreditAmount);
+        if (lines.Any(x => x.CreditAmount < 0) || returnCredit < 0)
+            return "Return credit amounts cannot be negative.";
+
+        if (returnCredit > 0)
+        {
+            var invoicePosting = await _db.Postings.SingleOrDefaultAsync(x => x.DocumentId == sale.DocumentId);
+            if (invoicePosting == null)
+                return "The original invoice has no financial posting.";
+
+            var invoiceEntry = await _db.AccountEntries.SingleOrDefaultAsync(x =>
+                x.PostingId == invoicePosting.PostingId &&
+                x.CustomerId == sale.CustomerId &&
+                x.EntryKind == "CustomerInvoice" && x.Side == "Debit");
+            if (invoiceEntry == null)
+            {
+                invoiceEntry = new AccountEntry
+                {
+                    PostingId = invoicePosting.PostingId,
+                    CustomerId = sale.CustomerId,
+                    EntryKind = "CustomerInvoice",
+                    Side = "Debit",
+                    Amount = Money(sale.TotalAmount)
+                };
+                _db.AccountEntries.Add(invoiceEntry);
+                await _db.SaveChangesAsync();
+            }
+
+            var alreadyAllocated = await _db.AccountAllocations
+                .Where(x => x.DebitEntryId == invoiceEntry.AccountEntryId)
+                .SumAsync(x => (decimal?)x.Amount) ?? 0m;
+            var remainingDue = Math.Max(0m, Money(invoiceEntry.Amount - alreadyAllocated));
+            var appliedCredit = Math.Min(remainingDue, Money(returnCredit));
+            var refundAmount = Money(returnCredit - appliedCredit);
+
+            if (appliedCredit > 0)
+            {
+                var creditEntry = new AccountEntry
+                {
+                    PostingId = posting.PostingId,
+                    CustomerId = sale.CustomerId,
+                    EntryKind = "CustomerReturnCredit",
+                    Side = "Credit",
+                    Amount = appliedCredit
+                };
+                _db.AccountEntries.Add(creditEntry);
+                await _db.SaveChangesAsync();
+
+                _db.AccountAllocations.Add(new AccountAllocation
+                {
+                    CreditEntryId = creditEntry.AccountEntryId,
+                    DebitEntryId = invoiceEntry.AccountEntryId,
+                    Amount = appliedCredit,
+                    AllocationKind = "SalesReturnCredit",
+                    RequestId = posting.RequestId,
+                    ActorUserId = posting.ActorUserId,
+                    AllocatedUtc = posting.PostedUtc,
+                    Reason = $"Return credit from document {document.DocumentId}"
+                });
+            }
+
+            if (refundAmount > 0)
+            {
+                _db.RefundObligations.Add(new RefundObligation
+                {
+                    SourceDocumentId = document.DocumentId,
+                    CustomerId = sale.CustomerId,
+                    Amount = refundAmount,
+                    CurrencyCode = document.CurrencyCode,
+                    Reason = $"Return credit exceeds remaining invoice due for sale {sale.DocumentId}.",
+                    Status = "Open",
+                    CreatedByUserId = posting.ActorUserId,
+                    CreatedUtc = posting.PostedUtc
+                });
+            }
+        }
+
         ret.PostingId = posting.PostingId;
         await _db.SaveChangesAsync();
         return null;
