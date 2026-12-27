@@ -7,6 +7,9 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.RateLimiting;
+using System.Security.Claims;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -18,6 +21,61 @@ builder.Services.AddControllersWithViews();
 builder.Services.AddAuthorization(options =>
 {
     options.FallbackPolicy = options.DefaultPolicy;
+});
+
+// Apply per-IP and per-account throttles to login, customer portal and payment endpoints.
+// The remote IP must come from a trusted reverse-proxy configuration in hosted deployments.
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        context.HttpContext.Response.Headers.RetryAfter = "60";
+        context.HttpContext.Response.ContentType = "application/problem+json";
+        await context.HttpContext.Response.WriteAsync(
+            """{"title":"Too many requests","status":429,"detail":"Please wait before trying this operation again."}""",
+            cancellationToken);
+    };
+
+    static string PartitionKey(HttpContext context)
+    {
+        var ip = context.Connection.RemoteIpAddress?.MapToIPv6().ToString() ?? "unknown";
+        var userId = context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "anonymous";
+        return $"{ip}:{userId}";
+    }
+
+    options.AddPolicy("Authentication", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            PartitionKey(context),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+
+    options.AddPolicy("CustomerPortal", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            PartitionKey(context),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 90,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+
+    options.AddPolicy("GatewayPayments", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            PartitionKey(context),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 120,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
 });
 
 // AIMS DataAccess + Facade + ApplicationDbContext
@@ -161,11 +219,34 @@ if (!app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
+// Security headers are applied to MVC, API, and static-file responses.
+app.Use(async (context, next) =>
+{
+    context.Response.OnStarting(() =>
+    {
+        var headers = context.Response.Headers;
+        headers["Content-Security-Policy"] =
+            "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; " +
+            "form-action 'self' https://sandbox.sslcommerz.com https://securepay.sslcommerz.com; " +
+            "img-src 'self' data: blob: https:; font-src 'self' data: https:; " +
+            "style-src 'self' 'unsafe-inline' https:; script-src 'self' 'unsafe-inline' https:; " +
+            "connect-src 'self' https:; frame-src 'none'";
+        headers["X-Content-Type-Options"] = "nosniff";
+        headers["X-Frame-Options"] = "DENY";
+        headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+        headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+        return Task.CompletedTask;
+    });
+
+    await next();
+});
+
 app.UseStaticFiles();
 
 app.UseRouting();
 
 app.UseAuthentication(); // IMPORTANT: Before Authorization
+app.UseRateLimiter();
 
 // Owner-issued temporary passwords are single-use setup credentials. Until changed,
 // an authenticated employee can reach only the change-password and logout endpoints.
