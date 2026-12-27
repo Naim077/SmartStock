@@ -514,6 +514,9 @@ public class StockController : Controller
             return;
         }
 
+        var isPhysicalCount = string.Equals(
+            model.ChangeKind?.Trim(), "CountAdjustment", StringComparison.OrdinalIgnoreCase);
+
         var lineWarehouseIds = model.Lines
             .Select(line => batches.FirstOrDefault(batch => batch.ProductBatchId == line.ProductBatchId))
             .Where(batch => batch != null)
@@ -531,41 +534,27 @@ public class StockController : Controller
         if (duplicateKeys)
             ModelState.AddModelError(nameof(model.Lines), "Each batch and stock bucket can only appear once per adjustment.");
 
-        var negativeBatchIds = model.Lines
-            .Where(x => x.QuantityDelta < 0 && x.ProductBatchId > 0)
+        var batchIds = model.Lines
+            .Where(x => x.ProductBatchId > 0)
             .Select(x => x.ProductBatchId)
             .Distinct()
             .ToArray();
 
-        var existingBalances = negativeBatchIds.Length == 0
-            ? new Dictionary<(long, string), decimal>()
-            : (await _db.StockBalances.AsNoTracking()
-                .Where(x => negativeBatchIds.Contains(x.ProductBatchId))
-                .ToListAsync())
-                .ToDictionary(x => (x.ProductBatchId, x.Bucket.ToUpperInvariant()), x => x.Quantity);
+        var balanceRows = batchIds.Length == 0
+            ? new List<StockBalance>()
+            : await _db.StockBalances.AsNoTracking()
+                .Where(x => batchIds.Contains(x.ProductBatchId))
+                .ToListAsync();
+
+        var existingBalances = balanceRows
+            .GroupBy(x => (x.ProductBatchId, Bucket: x.Bucket.Trim().ToUpperInvariant()))
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity));
 
         foreach (var line in model.Lines)
         {
-            if (line.QuantityDelta == 0)
-                ModelState.AddModelError(nameof(model.Lines), "Each adjustment quantity must be non-zero.");
-            else if (Math.Abs(line.QuantityDelta) > ValidationRules.MaxDecimalValue)
-                ModelState.AddModelError(nameof(model.Lines), $"Adjustment quantity cannot exceed ±{ValidationRules.MaxDecimalValue:N0}.");
-
-            if (!products.TryGetValue(line.ProductId, out var product))
+            var productFound = products.TryGetValue(line.ProductId, out var product);
+            if (!productFound)
                 ModelState.AddModelError(nameof(model.Lines), $"Product {line.ProductId} is unavailable.");
-            else if (string.Equals(model.ChangeKind, "CountAdjustment", StringComparison.OrdinalIgnoreCase) &&
-                     !ValidationRules.HasValidScale(line.CountedQuantity, product.QuantityScale))
-                ModelState.AddModelError(
-                    nameof(model.Lines),
-                    product.QuantityScale == 0
-                        ? $"Physical count for {product.Name} must be a whole number ({product.BaseUnit})."
-                        : $"Physical count for {product.Name} allows at most {product.QuantityScale} decimal place(s).");
-            else if (!ValidationRules.HasValidScale(line.QuantityDelta, product.QuantityScale))
-                ModelState.AddModelError(
-                    nameof(model.Lines),
-                    product.QuantityScale == 0
-                        ? $"Adjustment quantity for {product.Name} must be a whole number ({product.BaseUnit})."
-                        : $"Adjustment quantity for {product.Name} allows at most {product.QuantityScale} decimal place(s).");
 
             var batch = batches.FirstOrDefault(x => x.ProductBatchId == line.ProductBatchId);
             if (batch == null || batch.ProductId != line.ProductId)
@@ -574,17 +563,66 @@ public class StockController : Controller
             if (string.IsNullOrWhiteSpace(line.Bucket))
             {
                 ModelState.AddModelError(nameof(model.Lines), "Enter the stock bucket for every adjustment line.");
+                continue;
             }
-            else if (line.QuantityDelta < 0 && batch != null && product != null)
+
+            var bucketKey = (line.ProductBatchId, line.Bucket.Trim().ToUpperInvariant());
+            var currentQuantity = existingBalances.GetValueOrDefault(bucketKey, 0m);
+            decimal effectiveDelta;
+
+            if (isPhysicalCount)
             {
-                var bucketKey = (batch.ProductBatchId, line.Bucket.Trim().ToUpperInvariant());
-                var currentQty = existingBalances.GetValueOrDefault(bucketKey, 0m);
-                if (currentQty + line.QuantityDelta < 0)
+                if (!line.CountedQuantity.HasValue)
+                {
+                    ModelState.AddModelError(nameof(model.Lines), "Enter the physically counted quantity for every count line.");
+                    continue;
+                }
+
+                if (line.CountedQuantity.Value < 0m ||
+                    line.CountedQuantity.Value > ValidationRules.MaxDecimalValue)
+                {
+                    ModelState.AddModelError(nameof(model.Lines), "Physical count must be between 0 and the supported maximum quantity.");
+                    continue;
+                }
+
+                if (productFound && !ValidationRules.HasValidScale(line.CountedQuantity.Value, product!.QuantityScale))
                 {
                     ModelState.AddModelError(
                         nameof(model.Lines),
-                        $"Adjustment for {product.Name} [{line.Bucket.Trim()}] would make stock negative. Current balance: {currentQty:N2}, requested delta: {line.QuantityDelta:N2}.");
+                        product!.QuantityScale == 0
+                            ? $"Physical count for {product.Name} must be a whole number ({product.BaseUnit})."
+                            : $"Physical count for {product.Name} allows at most {product.QuantityScale} decimal place(s).");
                 }
+
+                effectiveDelta = line.CountedQuantity.Value - currentQuantity;
+                line.QuantityDelta = effectiveDelta;
+                if (effectiveDelta == 0m)
+                    ModelState.AddModelError(nameof(model.Lines), "The physical count matches current stock. Remove unchanged lines from this adjustment.");
+            }
+            else
+            {
+                effectiveDelta = line.QuantityDelta;
+                if (effectiveDelta == 0m)
+                    ModelState.AddModelError(nameof(model.Lines), "Each adjustment quantity must be non-zero.");
+            }
+
+            if (Math.Abs(effectiveDelta) > ValidationRules.MaxDecimalValue)
+                ModelState.AddModelError(nameof(model.Lines), $"Adjustment quantity cannot exceed ±{ValidationRules.MaxDecimalValue:N0}.");
+
+            if (productFound && !ValidationRules.HasValidScale(effectiveDelta, product!.QuantityScale))
+            {
+                ModelState.AddModelError(
+                    nameof(model.Lines),
+                    product!.QuantityScale == 0
+                        ? $"Adjustment quantity for {product.Name} must be a whole number ({product.BaseUnit})."
+                        : $"Adjustment quantity for {product.Name} allows at most {product.QuantityScale} decimal place(s).");
+            }
+
+            if (currentQuantity + effectiveDelta < 0m)
+            {
+                ModelState.AddModelError(
+                    nameof(model.Lines),
+                    $"Adjustment for {product?.Name ?? $"product {line.ProductId}"} [{line.Bucket.Trim()}] would make stock negative. Current balance: {currentQuantity:N2}, requested delta: {effectiveDelta:N2}.");
             }
         }
     }
