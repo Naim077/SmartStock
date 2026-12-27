@@ -75,6 +75,17 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, Identi
             .HasForeignKey<UserProfile>(x => x.UserId)
             .OnDelete(DeleteBehavior.NoAction);
 
+        // A customer login is optional and one-to-one; Walk-in records remain unlinked.
+        modelBuilder.Entity<Customer>()
+            .HasOne<IdentityUser<Guid>>()
+            .WithMany()
+            .HasForeignKey(x => x.UserId)
+            .OnDelete(DeleteBehavior.NoAction);
+        modelBuilder.Entity<Customer>()
+            .HasIndex(x => x.UserId)
+            .IsUnique()
+            .HasFilter("[UserId] IS NOT NULL");
+
 
         // FK_AccountAllocation_Credit
         modelBuilder.Entity<AccountAllocation>()
