@@ -26,7 +26,7 @@ public sealed class StockReconciliationWorker : BackgroundService
             {
                 await using var scope = _scopeFactory.CreateAsyncScope();
                 var service = scope.ServiceProvider.GetRequiredService<StockReconciliationService>();
-                var result = await service.RunDailyAsync(stoppingToken);
+                var result = await service.RunDailyAsync(cancellationToken: stoppingToken);
                 if (!result.AlreadyCompletedToday)
                 {
                     _logger.LogInformation(
