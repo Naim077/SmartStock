@@ -107,8 +107,9 @@ builder.Services.ConfigureApplicationCookie(options =>
 
     options.Events.OnValidatePrincipal = async context =>
     {
+        long startedSeconds = 0;
         var hasStart = context.Properties.Items.TryGetValue(sessionStartedKey, out var startedValue) &&
-                       long.TryParse(startedValue, out var startedSeconds);
+                       long.TryParse(startedValue, out startedSeconds);
 
         if (!hasStart ||
             DateTimeOffset.UtcNow - DateTimeOffset.FromUnixTimeSeconds(startedSeconds) >= TimeSpan.FromHours(12))
