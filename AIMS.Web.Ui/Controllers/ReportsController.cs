@@ -243,6 +243,342 @@ public class ReportsController : Controller
         return CsvDownload(csv, $"Stock-Ledger-{startDate:yyyyMMdd}-{endDate:yyyyMMdd}.csv");
     }
 
+    [HttpGet]
+    public async Task<IActionResult> Sales(DateTime? fromDate, DateTime? toDate, long? warehouseId)
+    {
+        var model = await BuildSalesReportAsync(fromDate, toDate, warehouseId);
+        if (model == null)
+            return BadRequest("From date must be on or before to date, and the selected warehouse must be assigned.");
+        ViewBag.Warehouses = await GetAccessibleWarehousesAsync();
+        return View(model);
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> PurchaseReceipts(DateTime? fromDate, DateTime? toDate, long? warehouseId)
+    {
+        var model = await BuildPurchaseReceiptReportAsync(fromDate, toDate, warehouseId);
+        if (model == null)
+            return BadRequest("From date must be on or before to date, and the selected warehouse must be assigned.");
+        ViewBag.Warehouses = await GetAccessibleWarehousesAsync();
+        return View(model);
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> ExpiringStock()
+    {
+        return View(await BuildExpiringStockReportAsync());
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> DeadStock()
+    {
+        return View(await BuildDeadStockReportAsync());
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> ExportSalesCsv(DateTime? fromDate, DateTime? toDate, long? warehouseId)
+    {
+        var model = await BuildSalesReportAsync(fromDate, toDate, warehouseId);
+        if (model == null)
+            return BadRequest("Invalid date range or warehouse.");
+        var csv = new StringBuilder("Invoice,Date,Customer,Warehouse,Currency,NetSales,COGS,GrossMargin,MarginPercent\n");
+        foreach (var x in model.Rows)
+            csv.AppendLine(string.Join(",", Csv(x.InvoiceNumber), Csv(x.BusinessDate.ToString("yyyy-MM-dd")),
+                Csv(x.CustomerName), Csv(x.WarehouseName), Csv(x.CurrencyCode),
+                Csv(x.NetSales.ToString("0.00", CultureInfo.InvariantCulture)),
+                Csv(x.CostOfGoodsSold.ToString("0.00", CultureInfo.InvariantCulture)),
+                Csv(x.GrossMargin.ToString("0.00", CultureInfo.InvariantCulture)),
+                Csv(x.MarginPercent.ToString("0.00", CultureInfo.InvariantCulture))));
+        return CsvDownload(csv, $"Sales-Gross-Margin-{model.FromDate:yyyyMMdd}-{model.ToDate:yyyyMMdd}.csv");
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> ExportPurchaseReceiptsCsv(DateTime? fromDate, DateTime? toDate, long? warehouseId)
+    {
+        var model = await BuildPurchaseReceiptReportAsync(fromDate, toDate, warehouseId);
+        if (model == null)
+            return BadRequest("Invalid date range or warehouse.");
+        var csv = new StringBuilder("Receipt,Date,Supplier,Warehouse,Currency,ReceivedQuantity,InventoryValue,PayableAmount\n");
+        foreach (var x in model.Rows)
+            csv.AppendLine(string.Join(",", Csv(x.ReceiptNumber), Csv(x.BusinessDate.ToString("yyyy-MM-dd")),
+                Csv(x.SupplierName), Csv(x.WarehouseName), Csv(x.CurrencyCode),
+                Csv(x.ReceivedQuantity.ToString("0.00", CultureInfo.InvariantCulture)),
+                Csv(x.InventoryValue.ToString("0.00", CultureInfo.InvariantCulture)),
+                Csv(x.PayableAmount.ToString("0.00", CultureInfo.InvariantCulture))));
+        return CsvDownload(csv, $"Purchase-Receipts-{model.FromDate:yyyyMMdd}-{model.ToDate:yyyyMMdd}.csv");
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> ExportExpiringStockCsv()
+    {
+        var model = await BuildExpiringStockReportAsync();
+        var csv = new StringBuilder("SKU,Product,Batch,Warehouse,ExpiryDate,DaysUntilExpiry,AvailableQuantity\n");
+        foreach (var x in model.Rows)
+            csv.AppendLine(string.Join(",", Csv(x.Sku), Csv(x.ProductName), Csv(x.BatchNumber),
+                Csv(x.WarehouseName), Csv(x.ExpiryDate.ToString("yyyy-MM-dd")),
+                Csv(x.DaysUntilExpiry.ToString(CultureInfo.InvariantCulture)),
+                Csv(x.AvailableQuantity.ToString("0.00", CultureInfo.InvariantCulture))));
+        return CsvDownload(csv, $"Expiring-Stock-{model.AsOfDate:yyyyMMdd}.csv");
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> ExportDeadStockCsv()
+    {
+        var model = await BuildDeadStockReportAsync();
+        var csv = new StringBuilder("SKU,Product,Batch,Warehouse,AvailableQuantity,LastMovementUtc,DaysWithoutMovement\n");
+        foreach (var x in model.Rows)
+            csv.AppendLine(string.Join(",", Csv(x.Sku), Csv(x.ProductName), Csv(x.BatchNumber),
+                Csv(x.WarehouseName), Csv(x.AvailableQuantity.ToString("0.00", CultureInfo.InvariantCulture)),
+                Csv(x.LastMovementUtc?.ToString("O")),
+                Csv(x.DaysWithoutMovement.ToString(CultureInfo.InvariantCulture))));
+        return CsvDownload(csv, $"Dead-Stock-{model.AsOfDate:yyyyMMdd}.csv");
+    }
+
+    private async Task<SalesReportViewModel?> BuildSalesReportAsync(DateTime? fromDate, DateTime? toDate, long? warehouseId)
+    {
+        var startDate = (fromDate ?? DateTime.UtcNow.Date.AddDays(-30)).Date;
+        var endDate = (toDate ?? DateTime.UtcNow.Date).Date;
+        if (startDate > endDate)
+            return null;
+
+        var accessible = await GetAccessibleWarehouseIdsAsync();
+        if (warehouseId.HasValue && !accessible.Contains(warehouseId.Value))
+            return null;
+
+        var query =
+            from sale in _db.Sales.AsNoTracking()
+            join document in _db.Documents.AsNoTracking() on sale.DocumentId equals document.DocumentId
+            join posting in _db.Postings.AsNoTracking()
+                on new { sale.DocumentId, VersionNo = document.CurrentVersionNo }
+                equals new { posting.DocumentId, posting.VersionNo }
+            join warehouse in _db.Warehouses.AsNoTracking() on sale.WarehouseId equals warehouse.WarehouseId
+            where document.Status == "Posted" && posting.BusinessDate >= startDate &&
+                  posting.BusinessDate < endDate.AddDays(1) && accessible.Contains(sale.WarehouseId)
+            select new
+            {
+                Sale = sale,
+                Document = document,
+                Posting = posting,
+                WarehouseName = warehouse.Name,
+                Cogs = _db.SaleLines.Where(x => x.DocumentId == sale.DocumentId)
+                    .Sum(x => (decimal?)x.CogsValue) ?? 0m
+            };
+
+        if (warehouseId.HasValue)
+            query = query.Where(x => x.Sale.WarehouseId == warehouseId.Value);
+
+        var rows = await query.OrderByDescending(x => x.Posting.BusinessDate)
+            .ThenByDescending(x => x.Sale.DocumentId).Take(5000)
+            .Select(x => new SalesReportRowViewModel
+            {
+                SaleId = x.Sale.DocumentId,
+                InvoiceNumber = x.Document.DocumentNo ?? ("INV-" + x.Sale.DocumentId),
+                BusinessDate = x.Posting.BusinessDate,
+                CustomerName = x.Sale.CustomerNameSnapshot,
+                WarehouseName = x.WarehouseName,
+                CurrencyCode = x.Document.CurrencyCode,
+                NetSales = x.Sale.TotalAmount,
+                CostOfGoodsSold = x.Cogs,
+                GrossMargin = x.Sale.TotalAmount - x.Cogs,
+                MarginPercent = x.Sale.TotalAmount > 0m
+                    ? decimal.Round((x.Sale.TotalAmount - x.Cogs) / x.Sale.TotalAmount * 100m, 2)
+                    : 0m
+            }).ToListAsync();
+
+        return new SalesReportViewModel
+        {
+            FromDate = startDate,
+            ToDate = endDate,
+            WarehouseId = warehouseId,
+            Rows = rows,
+            TotalNetSales = rows.Sum(x => x.NetSales),
+            TotalCogs = rows.Sum(x => x.CostOfGoodsSold),
+            TotalGrossMargin = rows.Sum(x => x.GrossMargin)
+        };
+    }
+
+    private async Task<PurchaseReceiptReportViewModel?> BuildPurchaseReceiptReportAsync(DateTime? fromDate, DateTime? toDate, long? warehouseId)
+    {
+        var startDate = (fromDate ?? DateTime.UtcNow.Date.AddDays(-30)).Date;
+        var endDate = (toDate ?? DateTime.UtcNow.Date).Date;
+        if (startDate > endDate)
+            return null;
+
+        var accessible = await GetAccessibleWarehouseIdsAsync();
+        if (warehouseId.HasValue && !accessible.Contains(warehouseId.Value))
+            return null;
+
+        var query =
+            from receipt in _db.GoodsReceipts.AsNoTracking()
+            join document in _db.Documents.AsNoTracking() on receipt.DocumentId equals document.DocumentId
+            join posting in _db.Postings.AsNoTracking()
+                on new { receipt.DocumentId, VersionNo = document.CurrentVersionNo }
+                equals new { posting.DocumentId, posting.VersionNo }
+            join order in _db.PurchaseOrders.AsNoTracking() on receipt.PurchaseOrderId equals order.DocumentId
+            join warehouse in _db.Warehouses.AsNoTracking() on order.WarehouseId equals warehouse.WarehouseId
+            where document.Status == "Posted" && posting.BusinessDate >= startDate &&
+                  posting.BusinessDate < endDate.AddDays(1) && accessible.Contains(order.WarehouseId)
+            select new
+            {
+                Receipt = receipt,
+                Document = document,
+                Posting = posting,
+                Order = order,
+                WarehouseName = warehouse.Name,
+                ReceivedQuantity = _db.GoodsReceiptLines.Where(x => x.DocumentId == receipt.DocumentId)
+                    .Sum(x => (decimal?)x.Quantity) ?? 0m,
+                InventoryValue = _db.GoodsReceiptLines.Where(x => x.DocumentId == receipt.DocumentId)
+                    .Sum(x => (decimal?)x.InventoryValue) ?? 0m,
+                PayableAmount = _db.GoodsReceiptLines.Where(x => x.DocumentId == receipt.DocumentId)
+                    .Sum(x => (decimal?)x.PayableAmount) ?? 0m
+            };
+
+        if (warehouseId.HasValue)
+            query = query.Where(x => x.Order.WarehouseId == warehouseId.Value);
+
+        var rows = await query.OrderByDescending(x => x.Posting.BusinessDate)
+            .ThenByDescending(x => x.Receipt.DocumentId).Take(5000)
+            .Select(x => new PurchaseReceiptReportRowViewModel
+            {
+                ReceiptId = x.Receipt.DocumentId,
+                ReceiptNumber = x.Document.DocumentNo ?? ("GRN-" + x.Receipt.DocumentId),
+                BusinessDate = x.Posting.BusinessDate,
+                SupplierName = x.Order.SupplierNameSnapshot,
+                WarehouseName = x.WarehouseName,
+                CurrencyCode = x.Document.CurrencyCode,
+                ReceivedQuantity = x.ReceivedQuantity,
+                InventoryValue = x.InventoryValue,
+                PayableAmount = x.PayableAmount
+            }).ToListAsync();
+
+        return new PurchaseReceiptReportViewModel
+        {
+            FromDate = startDate,
+            ToDate = endDate,
+            WarehouseId = warehouseId,
+            Rows = rows,
+            TotalInventoryValue = rows.Sum(x => x.InventoryValue),
+            TotalPayable = rows.Sum(x => x.PayableAmount)
+        };
+    }
+
+    private async Task<ExpiringStockReportViewModel> BuildExpiringStockReportAsync()
+    {
+        var asOf = DateTime.UtcNow.Date;
+        var settings = await _db.BusinessSettingses.AsNoTracking().FirstOrDefaultAsync();
+        var warningDays = Math.Max(0, settings?.ExpiryWarningDays ?? 30);
+        var through = asOf.AddDays(warningDays);
+        var accessible = await GetAccessibleWarehouseIdsAsync();
+
+        var rows = await (
+            from batch in _db.ProductBatches.AsNoTracking()
+            join product in _db.Products.AsNoTracking() on batch.ProductId equals product.ProductId
+            join warehouse in _db.Warehouses.AsNoTracking() on batch.WarehouseId equals warehouse.WarehouseId
+            where product.IsActive && product.ExpiryTracked && batch.ExpiryDate != null &&
+                  batch.ExpiryDate.Value.Date <= through && accessible.Contains(batch.WarehouseId)
+            select new
+            {
+                Batch = batch,
+                Product = product,
+                WarehouseName = warehouse.Name,
+                Available = _db.StockBalances.Where(x => x.ProductBatchId == batch.ProductBatchId && x.Bucket == "Available")
+                    .Sum(x => (decimal?)x.Quantity) ?? 0m
+            }).ToListAsync();
+
+        return new ExpiringStockReportViewModel
+        {
+            AsOfDate = asOf,
+            ThroughDate = through,
+            Rows = rows.Where(x => x.Available > 0m)
+                .Select(x => new ExpiringStockReportRowViewModel
+                {
+                    ProductId = x.Product.ProductId,
+                    Sku = x.Product.Sku,
+                    ProductName = x.Product.Name,
+                    ProductBatchId = x.Batch.ProductBatchId,
+                    BatchNumber = x.Batch.BatchNumber ?? (x.Batch.IsUnbatched ? "Unbatched" : "—"),
+                    WarehouseName = x.WarehouseName,
+                    ExpiryDate = x.Batch.ExpiryDate!.Value.Date,
+                    DaysUntilExpiry = (int)(x.Batch.ExpiryDate!.Value.Date - asOf).TotalDays,
+                    AvailableQuantity = x.Available
+                })
+                .OrderBy(x => x.ExpiryDate)
+                .ThenBy(x => x.ProductName)
+                .ToList()
+        };
+    }
+
+    private async Task<DeadStockReportViewModel> BuildDeadStockReportAsync()
+    {
+        var asOf = DateTime.UtcNow.Date;
+        var settings = await _db.BusinessSettingses.AsNoTracking().FirstOrDefaultAsync();
+        var thresholdDays = Math.Clamp(settings?.DeadStockDays ?? 90, 1, 3650);
+        var cutoff = asOf.AddDays(-thresholdDays);
+        var accessible = await GetAccessibleWarehouseIdsAsync();
+
+        var batchBalances = await _db.StockBalances.AsNoTracking()
+            .Where(x => x.Bucket == "Available")
+            .GroupBy(x => new { x.ProductBatchId, x.ProductId })
+            .Select(g => new { g.Key.ProductBatchId, g.Key.ProductId, Quantity = g.Sum(x => x.Quantity) })
+            .Where(x => x.Quantity > 0m)
+            .ToListAsync();
+
+        var batchIds = batchBalances.Select(x => x.ProductBatchId).ToArray();
+        if (batchIds.Length == 0)
+            return new DeadStockReportViewModel { AsOfDate = asOf, ThresholdDays = thresholdDays };
+
+        var latestMovements = await (
+            from movement in _db.StockMovements.AsNoTracking()
+            join posting in _db.Postings.AsNoTracking() on movement.PostingId equals posting.PostingId
+            where batchIds.Contains(movement.ProductBatchId)
+            group posting by movement.ProductBatchId into g
+            select new { ProductBatchId = g.Key, LastMovementUtc = g.Max(x => x.PostedUtc) }
+        ).ToDictionaryAsync(x => x.ProductBatchId, x => x.LastMovementUtc);
+
+        var batchRows = await (
+            from balance in batchBalances
+            join batch in _db.ProductBatches.AsNoTracking() on balance.ProductBatchId equals batch.ProductBatchId
+            join product in _db.Products.AsNoTracking() on balance.ProductId equals product.ProductId
+            join warehouse in _db.Warehouses.AsNoTracking() on batch.WarehouseId equals warehouse.WarehouseId
+            where accessible.Contains(batch.WarehouseId)
+            select new { Balance = balance, Batch = batch, Product = product, Warehouse = warehouse.Name }
+        ).ToListAsync();
+
+        var resultRows = batchRows.Select(x =>
+        {
+            var last = latestMovements.GetValueOrDefault(x.Batch.ProductBatchId) ?? x.Batch.FirstReceivedUtc;
+            return new DeadStockReportRowViewModel
+            {
+                ProductId = x.Product.ProductId,
+                Sku = x.Product.Sku,
+                ProductName = x.Product.Name,
+                ProductBatchId = x.Batch.ProductBatchId,
+                BatchNumber = x.Batch.BatchNumber ?? (x.Batch.IsUnbatched ? "Unbatched" : "—"),
+                WarehouseName = x.Warehouse,
+                AvailableQuantity = x.Balance.Quantity,
+                LastMovementUtc = last,
+                DaysWithoutMovement = last.HasValue ? Math.Max(0, (int)(asOf - last.Value.Date).TotalDays) : thresholdDays + 1
+            };
+        })
+        .Where(x => !x.LastMovementUtc.HasValue || x.LastMovementUtc.Value.Date <= cutoff)
+        .OrderByDescending(x => x.DaysWithoutMovement)
+        .ThenBy(x => x.ProductName)
+        .ToList();
+
+        return new DeadStockReportViewModel { AsOfDate = asOf, ThresholdDays = thresholdDays, Rows = resultRows };
+    }
+
+    private async Task<HashSet<long>> GetAccessibleWarehouseIdsAsync()
+    {
+        var ids = (await _warehouseFacade.GetWarehousesAsync()).Select(x => x.WarehouseId).ToHashSet();
+        if (User.IsInRole("Owner"))
+            return ids;
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+            return new HashSet<long>();
+        ids.IntersectWith(await _warehouseFacade.GetAssignedWarehouseIdsAsync(userId));
+        return ids;
+    }
+
     private async Task<CustomerDueReportViewModel> BuildCustomerDuesAsync(DateTime asOfDate)
     {
         var accessible = await GetAccessibleWarehouseIdsAsync();
