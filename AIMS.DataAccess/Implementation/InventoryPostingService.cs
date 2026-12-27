@@ -719,6 +719,39 @@ public sealed class InventoryPostingService : IInventoryPostingService
         var products = new Dictionary<(long, long), ProductStockBalance>();
         var baselineBucketVersions = new Dictionary<(long, string), long>();
         var baselineProductVersions = new Dictionary<(long, long), long>();
+        var isOpeningStock = change.ChangeKind.Equals("OpeningStock", StringComparison.OrdinalIgnoreCase);
+
+        if (isOpeningStock)
+        {
+            if (lines.Any(x => !x.Bucket.Equals(Available, StringComparison.OrdinalIgnoreCase) ||
+                               x.QuantityDelta <= 0m || x.ExpectedQuantity != 0m ||
+                               x.CapturedProductMovementVersion != 0 || x.CapturedBucketMovementVersion != 0))
+                return "Opening stock must add positive Available quantities to a zero-stock baseline.";
+
+            foreach (var productId in productIds)
+            {
+                var productBalance = await GetProductAsync(products, warehouseId, productId);
+                var hasNonZeroBucketOrVersion = await (
+                    from balance in _db.StockBalances.AsNoTracking()
+                    join batch in _db.ProductBatches.AsNoTracking()
+                        on balance.ProductBatchId equals batch.ProductBatchId
+                    where batch.WarehouseId == warehouseId && batch.ProductId == productId &&
+                          (balance.Quantity != 0m || balance.MovementVersion != 0)
+                    select balance.ProductBatchId
+                ).AnyAsync();
+                var hasMovementHistory = await (
+                    from movement in _db.StockMovements.AsNoTracking()
+                    join batch in _db.ProductBatches.AsNoTracking()
+                        on movement.ProductBatchId equals batch.ProductBatchId
+                    where batch.WarehouseId == warehouseId && movement.ProductId == productId
+                    select movement.StockMovementId
+                ).AnyAsync();
+
+                if (productBalance.Quantity != 0m || productBalance.InventoryValue != 0m ||
+                    productBalance.MovementVersion != 0 || hasNonZeroBucketOrVersion || hasMovementHistory)
+                    return $"Opening stock for {productRecords[productId].Name} is blocked because this warehouse/product already has stock or movement history.";
+            }
+        }
         foreach (var line in lines)
         {
             if (line.QuantityDelta == 0 || string.IsNullOrWhiteSpace(line.Bucket) ||
@@ -745,6 +778,8 @@ public sealed class InventoryPostingService : IInventoryPostingService
                 return "Stock changed after this adjustment was prepared. Recount or recreate it before approval.";
 
             var wac = pb.Quantity > 0 ? Money(pb.InventoryValue / pb.Quantity) : productRecords[line.ProductId].DefaultPurchaseUnitCost;
+            if (isOpeningStock && wac <= 0m)
+                return $"Set a positive default purchase cost for {productRecords[line.ProductId].Name} before opening stock.";
             var unitCost = line.ApprovedUnitCost ?? wac;
             if (unitCost < 0 || (line.QuantityDelta > 0 && unitCost <= 0))
                 return "A valid approved unit cost is required when adding stock.";
