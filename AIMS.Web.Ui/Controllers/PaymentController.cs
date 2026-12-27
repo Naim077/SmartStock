@@ -981,8 +981,8 @@ public class PaymentController : Controller
 
     private async Task LoadFormOptionsAsync()
     {
+        // Archived customers may still settle their existing posted invoices.
         ViewBag.Customers = (await _customerFacade.GetCustomersAsync())
-            .Where(x => x.IsActive)
             .OrderBy(x => x.Name)
             .ToList();
         ViewBag.Suppliers = (await _supplierFacade.GetSuppliersAsync())
