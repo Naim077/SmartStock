@@ -68,7 +68,18 @@ builder.Services
     .AddEntityFrameworkStores<ApplicationDbContext>()
     .AddDefaultTokenProviders();
 
-// Revalidate security stamps frequently so role, password and deactivation changes revoke sessions promptly.\nbuilder.Services.Configure<SecurityStampValidatorOptions>(options =>\n{\n    options.ValidationInterval = TimeSpan.FromSeconds(45);\n});\n\nbuilder.Services.Configure<DataProtectionTokenProviderOptions>(options =>\n{\n    options.TokenLifespan = TimeSpan.FromMinutes(30);\n});\n\n// Authentication cookie settings
+// Revalidate security stamps frequently so role, password and deactivation changes revoke sessions promptly.
+builder.Services.Configure<SecurityStampValidatorOptions>(options =>
+{
+    options.ValidationInterval = TimeSpan.FromSeconds(45);
+});
+
+builder.Services.Configure<DataProtectionTokenProviderOptions>(options =>
+{
+    options.TokenLifespan = TimeSpan.FromMinutes(30);
+});
+
+// Authentication cookie settings
 builder.Services.ConfigureApplicationCookie(options =>
 {
     options.LoginPath = "/Account/Login";
@@ -79,7 +90,7 @@ builder.Services.ConfigureApplicationCookie(options =>
 
 var app = builder.Build();
 
-// Seed the four application roles used by the administration UI.
+// Seed employee roles and the separate customer portal role.
 using (var scope = app.Services.CreateScope())
 {
     var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
