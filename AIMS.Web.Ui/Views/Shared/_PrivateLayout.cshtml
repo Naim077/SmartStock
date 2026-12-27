@@ -292,6 +292,10 @@
                             <svg class="icon" aria-hidden="true"><use href="#i-box"></use></svg>
                             <span>Products</span>
                         </a>
+                        <a class="@NavClass("CustomerPortal")" asp-controller="CustomerPortal" asp-action="OrderRequests" aria-current="@NavCurrent("CustomerPortal")">
+                            <svg class="icon" aria-hidden="true"><use href="#i-cart"></use></svg>
+                            <span>My order requests</span>
+                        </a>
                         <a class="@NavClass("CustomerPortal")" asp-controller="CustomerPortal" asp-action="Invoices" aria-current="@NavCurrent("CustomerPortal")">
                             <svg class="icon" aria-hidden="true"><use href="#i-receipt"></use></svg>
                             <span>My invoices</span>
@@ -351,6 +355,13 @@
                         <svg class="icon" aria-hidden="true"><use href="#i-sliders"></use></svg>
                         <span>Workflows</span>
                     </a>
+                    @if (User.IsInRole("Owner") || User.IsInRole("Manager") || User.IsInRole("Sales Staff"))
+                    {
+                        <a class="@NavClass("CustomerOrderRequests")" asp-controller="CustomerOrderRequests" asp-action="Index" aria-current="@NavCurrent("CustomerOrderRequests")">
+                            <svg class="icon" aria-hidden="true"><use href="#i-cart"></use></svg>
+                            <span>Customer requests</span>
+                        </a>
+                    }
                     @if (User.IsInRole("Owner") || User.IsInRole("Manager"))
                     {
                         <a class="@NavClass("Purchase")" asp-controller="Purchase" asp-action="Index" aria-current="@NavCurrent("Purchase")">
