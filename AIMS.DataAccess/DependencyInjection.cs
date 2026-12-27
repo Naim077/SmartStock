@@ -26,6 +26,7 @@ namespace AIMS.DataAccess
             services.AddScoped<IAlertRepository, AlertRepository>();
             services.AddScoped<IApprovalRepository, ApprovalRepository>();
             services.AddScoped<IAuditLogRepository, AuditLogRepository>();
+            services.AddScoped<AuditTrailWriter>();
             services.AddScoped<IBusinessSettingsRepository, BusinessSettingsRepository>();
             services.AddScoped<ICategoryRepository, CategoryRepository>();
             services.AddScoped<ICustomerRepository, CustomerRepository>();
