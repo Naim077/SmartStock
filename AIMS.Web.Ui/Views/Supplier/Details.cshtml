@@ -1,0 +1,86 @@
+@model AIMS.Web.Ui.Models.SupplierLedgerViewModel
+@{
+    ViewData["Title"] = "Supplier ledger";
+    Layout = "_PrivateLayout";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div>
+            <span class="eyebrow">SUPPLIER ACCOUNT</span>
+            <h1>@Model.Supplier.Name</h1>
+            <p class="page-description">Posted goods receipts, applied supplier settlements and remaining payable balance.</p>
+        </div>
+        <div class="page-actions">
+            <a asp-controller="Payment" asp-action="RecordSupplierPayment" asp-route-supplierId="@Model.Supplier.SupplierId" class="button button-primary">Record payment</a>
+            <a asp-controller="Supplier" asp-action="Index" class="button button-secondary">Back to suppliers</a>
+        </div>
+    </section>
+
+    @if (!Model.Supplier.IsActive)
+    {
+        <div class="notice notice-info">This supplier is archived. New purchase orders are blocked, but existing payable balances can still be settled.</div>
+    }
+
+    <section class="stats-grid">
+        <article class="stat-card"><div class="stat-label">Posted receipts</div><div class="stat-value">BDT @Model.TotalReceipts.ToString("N2")</div></article>
+        <article class="stat-card"><div class="stat-label">Allocated payments</div><div class="stat-value">BDT @Model.TotalPaid.ToString("N2")</div></article>
+        <article class="stat-card"><div class="stat-label">Outstanding payable</div><div class="stat-value">BDT @Model.Outstanding.ToString("N2")</div></article>
+    </section>
+
+    <section class="card">
+        <div class="card-header">
+            <h2 class="card-title">Posted goods receipts</h2>
+            <span class="text-muted">@Model.Receipts.Count receipt(s)</span>
+        </div>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead><tr><th>Receipt</th><th>Posting date</th><th class="text-right">Payable</th><th class="text-right">Allocated</th><th class="text-right">Outstanding</th></tr></thead>
+                <tbody>
+                @if (!Model.Receipts.Any())
+                {
+                    <tr><td colspan="5">No posted supplier payable entries exist yet.</td></tr>
+                }
+                @foreach (var receipt in Model.Receipts)
+                {
+                    <tr>
+                        <td>@receipt.DocumentNo</td>
+                        <td>@receipt.PostedUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
+                        <td class="text-right tnum">@receipt.CurrencyCode @receipt.ReceiptAmount.ToString("N2")</td>
+                        <td class="text-right tnum">@receipt.CurrencyCode @receipt.AllocatedAmount.ToString("N2")</td>
+                        <td class="text-right tnum">@receipt.CurrencyCode @receipt.OutstandingAmount.ToString("N2")</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="card">
+        <div class="card-header">
+            <h2 class="card-title">Supplier settlements</h2>
+            <span class="text-muted">@Model.Payments.Count payment(s)</span>
+        </div>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead><tr><th>Payment reference</th><th>Posting date</th><th>Method</th><th>Bank / cheque reference</th><th class="text-right">Payment</th><th class="text-right">Allocated</th></tr></thead>
+                <tbody>
+                @if (!Model.Payments.Any())
+                {
+                    <tr><td colspan="6">No supplier settlements have been recorded.</td></tr>
+                }
+                @foreach (var payment in Model.Payments)
+                {
+                    <tr>
+                        <td><a asp-controller="Payment" asp-action="Details" asp-route-id="@payment.DocumentId">@payment.DocumentNo</a></td>
+                        <td>@payment.PostedUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
+                        <td>@payment.Method</td>
+                        <td>@(payment.Reference ?? "—")</td>
+                        <td class="text-right tnum">@payment.CurrencyCode @payment.Amount.ToString("N2")</td>
+                        <td class="text-right tnum">@payment.CurrencyCode @payment.AllocatedAmount.ToString("N2")</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </section>
+</main>
