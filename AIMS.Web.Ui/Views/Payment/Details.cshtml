@@ -22,6 +22,29 @@
         <article class="stat-card"><div class="stat-label">Created</div><div class="stat-value" style="font-size:16px">@Model.Document.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")</div></article>
     </section>
 
+    @if (User.IsInRole("Owner") && Model.Document.Status == "HeldForReview")
+    {
+        <section class="card">
+            <div class="card-header"><h2 class="card-title">High-risk payment review</h2></div>
+            <div class="card-body">
+                <p>This payment has been validated but has not reduced the customer's invoice due.</p>
+                <form asp-action="ApproveRisk" method="post" class="page-actions">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="id" value="@Model.Payment.DocumentId" />
+                    <input name="reason" class="form-control" maxlength="500" placeholder="Optional approval note" />
+                    <button type="submit" class="button button-primary">Approve and allocate payment</button>
+                </form>
+                <form asp-action="RejectRisk" method="post" class="page-actions" style="margin-top:12px">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="id" value="@Model.Payment.DocumentId" />
+                    <input name="reason" class="form-control" maxlength="500" required placeholder="Reason for rejection" />
+                    <button type="submit" class="button button-secondary">Reject and create refund obligation</button>
+                </form>
+            </div>
+        </section>
+    }
+    @if (TempData["SuccessMessage"] != null) { <div class="notice notice-success">@TempData["SuccessMessage"]</div> }
+    @if (TempData["ErrorMessage"] != null) { <div class="notice notice-warning">@TempData["ErrorMessage"]</div> }
     <section class="card">
         <div class="card-header"><h2 class="card-title">Settlement events</h2></div>
         <div class="table-wrap">
