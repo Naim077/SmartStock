@@ -16,6 +16,7 @@ public sealed class SslCommerzOptions
 
     public string InitiateEndpoint => $"{BaseUrl}/gwprocess/v4/api.php";
     public string ValidationEndpoint => $"{BaseUrl}/validator/api/validationserverAPI.php";
+    public string TransactionQueryEndpoint => $"{BaseUrl}/validator/api/merchantTransIDvalidationAPI.php";
 
     public bool IsConfigured =>
         !string.IsNullOrWhiteSpace(StoreId) &&
