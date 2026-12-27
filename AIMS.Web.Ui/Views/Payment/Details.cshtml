@@ -46,6 +46,31 @@
     @if (TempData["SuccessMessage"] != null) { <div class="notice notice-success">@TempData["SuccessMessage"]</div> }
     @if (TempData["ErrorMessage"] != null) { <div class="notice notice-warning">@TempData["ErrorMessage"]</div> }
     <section class="card">
+        <div class="card-header"><h2 class="card-title">Ledger allocations</h2></div>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead><tr><th>Source document</th><th>Type</th><th>Posting date</th><th>Allocation</th><th>Amount</th></tr></thead>
+                <tbody>
+                    @if (!Model.Allocations.Any())
+                    {
+                        <tr><td colspan="5">No ledger allocations are linked to this payment.</td></tr>
+                    }
+                    @foreach (var allocation in Model.Allocations)
+                    {
+                        <tr>
+                            <td>@allocation.SourceDocumentNo</td>
+                            <td>@allocation.SourceDocumentKind</td>
+                            <td>@allocation.PostedUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
+                            <td>@allocation.AllocationKind</td>
+                            <td>@Model.Document.CurrencyCode @allocation.Amount.ToString("N2")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="card">
         <div class="card-header"><h2 class="card-title">Settlement events</h2></div>
         <div class="table-wrap">
             <table class="data-table">
