@@ -1,0 +1,56 @@
+@model AIMS.Web.Ui.Models.CustomerReturnRequestEntryViewModel
+@{
+    ViewData["Title"] = "Request a return";
+    Layout = "_PrivateLayout";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div><span class="eyebrow">CUSTOMER PORTAL</span><h1>Request a return</h1><p class="page-description">Choose quantities from your original invoice. Staff must approve your request before a draft return is prepared.</p></div>
+        <div class="page-actions"><a asp-action="ReturnRequests" class="button button-secondary">My return requests</a></div>
+    </section>
+    <div asp-validation-summary="ModelOnly" class="validation-summary" role="alert"></div>
+    <form asp-action="CreateReturnRequest" method="post" class="card">
+        @Html.AntiForgeryToken()
+        <input asp-for="SaleId" type="hidden" />
+        <input asp-for="RequestKey" type="hidden" />
+        <div class="card-body">
+            <div class="form-field">
+                <label asp-for="Reason">Reason for return</label>
+                <textarea asp-for="Reason" rows="3" maxlength="1000" required placeholder="Describe why you need to return these items."></textarea>
+                <span asp-validation-for="Reason" class="field-validation"></span>
+            </div>
+            <h2 class="card-title">Invoice items</h2>
+            @if (!Model.AvailableLines.Any())
+            {
+                <div class="empty-state"><strong>No returnable quantities</strong><p>All invoice quantities have already been returned, reserved by another request, or are otherwise unavailable.</p></div>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead><tr><th>Product</th><th>Sold</th><th>Still returnable</th><th>Request quantity</th></tr></thead>
+                        <tbody>
+                        @for (var i = 0; i < Model.AvailableLines.Count; i++)
+                        {
+                            var line = Model.AvailableLines[i];
+                            <tr>
+                                <td>
+                                    @line.ProductName
+                                    <input type="hidden" name="Lines[@i].SaleLineId" value="@line.SaleLineId" />
+                                </td>
+                                <td>@line.SoldQuantity.ToString("N2") @line.Unit</td>
+                                <td>@line.ReturnableQuantity.ToString("N2") @line.Unit</td>
+                                <td><input name="Lines[@i].Quantity" type="number" min="0" max="@line.ReturnableQuantity.ToString(System.Globalization.CultureInfo.InvariantCulture)" step="0.0001" value="0" /></td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+        <div class="card-footer">
+            <p class="page-description">Submitting a request does not immediately change stock or invoice due.</p>
+            <button type="submit" class="button button-primary" disabled="@(!Model.AvailableLines.Any())">Submit return request</button>
+        </div>
+    </form>
+</main>
