@@ -432,6 +432,10 @@
                             <svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg>
                             <span>Users &amp; roles</span>
                         </a>
+                        <a class="@NavClass("StockReconciliation")" asp-controller="StockReconciliation" asp-action="Index" aria-current="@NavCurrent("StockReconciliation")">
+                            <svg class="icon" aria-hidden="true"><use href="#i-activity"></use></svg>
+                            <span>Stock integrity</span>
+                        </a>
                         <a class="@NavClass("AuditLog")" asp-controller="AuditLog" asp-action="Index" aria-current="@NavCurrent("AuditLog")">
                             <svg class="icon" aria-hidden="true"><use href="#i-history"></use></svg>
                             <span>Audit log</span>
