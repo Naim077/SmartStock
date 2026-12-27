@@ -100,7 +100,7 @@ The payment flows are now separated by business purpose:
 
 ## Additional report coverage
 
-- The existing report controller provides Sales / Gross Margin, Purchases / Goods Receipts, Expiry, Dead Stock, Customer Dues, Supplier Payables and Stock Ledger reports with CSV export; the report hub also includes a summary dashboard. A separate product/warehouse Stock Summary report has now been added. The Sales / Gross Margin logic is being corrected to include posted returns.
+- The report controller provides Sales / Gross Margin, Purchases / Goods Receipts, Expiry, Dead Stock, Customer Dues, Supplier Payables and Stock Ledger reports with CSV export; the report hub includes KPI summaries and a detailed product/warehouse Stock Summary. Sales / Gross Margin nets posted return credits and the inventory value restored through those returns up to the report end date.
 - Employee and customer password creation/change now enforce the SRS 12-character minimum. This does not yet provide SMTP delivery or the documented short recovery-code fallback.
 
 ## Remaining SRS gaps
