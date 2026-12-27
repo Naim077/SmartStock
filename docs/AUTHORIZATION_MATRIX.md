@@ -66,11 +66,20 @@ The payment flows are now separated by business purpose:
 - The service is intentionally read-only with respect to stock and inventory balances. It reports discrepancies and never overwrites the balance projection or invents an adjustment.
 - Opening stock without corresponding movement history can appear as a discrepancy until controlled opening-balance/movement posting is implemented. Stock-count capture, approval, version invalidation and approved correction remain outstanding.
 
+## Request throttling and response security
+
+- Account endpoints are limited to 10 requests per minute per remote-IP/account partition.
+- Customer portal endpoints are limited to 90 requests per minute per remote-IP/account partition.
+- Payment and gateway callback endpoints are limited to 120 requests per minute per remote-IP/account partition. Throttled requests receive HTTP 429 and a Retry-After header.
+- The web application sets Content-Security-Policy, frame protection, MIME-sniffing protection, Referrer-Policy, and Permissions-Policy headers. HSTS remains enabled outside Development.
+- Reverse-proxy deployments must configure trusted forwarded headers so rate-limit partitions use the real client address; untrusted X-Forwarded-For values must not be accepted.
+
 ## Audit implementation
 
 - EF Core SaveChanges now creates redacted audit rows for tracked business-entity additions, edits, and deletes in the same SaveChanges/transaction. If the audit insert fails, the corresponding tracked entity changes are not committed.
 - Audit rows are append-only through the ApplicationDbContext SaveChanges API.
 - Failed login attempts are recorded using a one-way hash of the entered email; the raw email and password are not stored in that event.
+- Before/after JSON snapshots recursively redact password, token, secret, API key, connection string, email, phone, address, contact, payment-card, bank-account, and gateway transaction-reference fields.
 - HTTP 403 authorization denials are recorded with path and method, without query strings.
 - Owner audit-log viewing and CSV export are recorded; the CSV neutralizes spreadsheet formulas.
 - This is application-level append-only behavior, not protection against privileged database operators. The audit implementation still needs a test suite and a full review of non-EF/raw-SQL paths, logout/security events, all exports, and integration/job events before FR-AUD-01..03 can be marked fully accepted.
