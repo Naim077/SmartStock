@@ -1,0 +1,35 @@
+@using AIMS.Entities
+@model AIMS.Web.Ui.Models.SalesReportViewModel
+@{
+    ViewData["Title"] = "Sales and gross margin";
+    Layout = "_PrivateLayout";
+    var warehouses = ViewBag.Warehouses as List<Warehouse> ?? new();
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div><span class="eyebrow">FINANCIAL REPORT</span><h1>Sales and gross margin</h1><p class="page-description">Posted sales grouped by invoice. COGS comes from the sale-line cost captured at posting; returns and refund reversals are not netted in this view.</p></div>
+        <div class="page-actions"><a asp-action="ExportSalesCsv" asp-route-fromDate="@Model.FromDate.ToString("yyyy-MM-dd")" asp-route-toDate="@Model.ToDate.ToString("yyyy-MM-dd")" asp-route-warehouseId="@Model.WarehouseId" class="button button-secondary">Export CSV</a></div>
+    </section>
+    <section class="card" style="padding:20px">
+        <form method="get" asp-action="Sales" class="form-grid">
+            <label>From <input type="date" name="fromDate" value="@Model.FromDate.ToString("yyyy-MM-dd")" /></label>
+            <label>To <input type="date" name="toDate" value="@Model.ToDate.ToString("yyyy-MM-dd")" /></label>
+            <label>Warehouse <select name="warehouseId"><option value="">All assigned warehouses</option>@foreach (var w in warehouses) { <option value="@w.WarehouseId" selected="@(Model.WarehouseId == w.WarehouseId)">@w.Name</option> }</select></label>
+            <div class="page-actions" style="grid-column:1/-1"><button class="button button-primary" type="submit">Apply filters</button></div>
+        </form>
+    </section>
+    <section class="stats-grid">
+        <article class="stat-card"><div class="stat-label">Net sales</div><div class="stat-value">BDT @Model.TotalNetSales.ToString("N2")</div></article>
+        <article class="stat-card"><div class="stat-label">Cost of goods sold</div><div class="stat-value">BDT @Model.TotalCogs.ToString("N2")</div></article>
+        <article class="stat-card"><div class="stat-label">Gross margin</div><div class="stat-value">BDT @Model.TotalGrossMargin.ToString("N2")</div></article>
+    </section>
+    <section class="card"><div class="card-header"><h2 class="card-title">Posted invoices</h2><span class="text-muted">@Model.Rows.Count row(s), maximum 5,000</span></div>
+        <div class="table-wrap"><table class="data-table">
+            <thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th>Warehouse</th><th class="text-right">Net sales</th><th class="text-right">COGS</th><th class="text-right">Gross margin</th><th class="text-right">Margin %</th></tr></thead>
+            <tbody>
+            @if (!Model.Rows.Any()) { <tr><td colspan="8">No posted sales were found for this date range.</td></tr> }
+            @foreach (var x in Model.Rows) { <tr><td>@x.InvoiceNumber</td><td>@x.BusinessDate.ToLocalTime().ToString("dd MMM yyyy")</td><td>@x.CustomerName</td><td>@x.WarehouseName</td><td class="text-right tnum">@x.CurrencyCode @x.NetSales.ToString("N2")</td><td class="text-right tnum">@x.CurrencyCode @x.CostOfGoodsSold.ToString("N2")</td><td class="text-right tnum">@x.CurrencyCode @x.GrossMargin.ToString("N2")</td><td class="text-right tnum">@x.MarginPercent.ToString("N2")%</td></tr> }
+            </tbody>
+        </table></div>
+    </section>
+</main>
