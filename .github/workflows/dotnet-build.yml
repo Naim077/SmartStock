@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [ master ]
   push:
-    branches: [ master, "codex/**" ]
+    branches: [ master, "codex/**", "feature/**" ]
 
 jobs:
   build:
