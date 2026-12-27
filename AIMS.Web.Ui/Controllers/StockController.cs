@@ -360,10 +360,18 @@ public class StockController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> SubmitAdjustment(long id)
     {
-        var document = await _db.Documents.SingleOrDefaultAsync(x => x.DocumentId == id);
-        var change = await _db.StockChanges.SingleOrDefaultAsync(x => x.DocumentId == id);
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+        var document = await _db.Documents
+            .FromSqlInterpolated($"SELECT * FROM [ss].[Document] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {id}")
+            .SingleOrDefaultAsync();
+        var change = await _db.StockChanges
+            .FromSqlInterpolated($"SELECT * FROM [ss].[StockChange] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {id}")
+            .SingleOrDefaultAsync();
         if (document == null || change == null || !IsAdjustmentDraft(document))
+        {
+            await transaction.RollbackAsync();
             return NotFound();
+        }
 
         var actorId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var parsedActor)
             ? parsedActor : Guid.Empty;
@@ -397,7 +405,6 @@ public class StockController : Controller
             batches.Any(x => !allowedWarehouseIds.Contains(x.WarehouseId)))
             return Forbid();
 
-        await using var transaction = await _db.Database.BeginTransactionAsync();
         try
         {
             var versionExists = await _db.DocumentVersions.AnyAsync(x =>
