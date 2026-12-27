@@ -301,7 +301,7 @@ public sealed class CustomerPortalController : Controller
     public async Task<IActionResult> ChangePassword(CustomerChangePasswordViewModel model)
     {
         var customer = await GetLinkedCustomerAsync();
-        if (customer == null || !customer.IsActive)
+        if (customer == null)
             return Forbid();
 
         if (!ModelState.IsValid)
