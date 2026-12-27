@@ -1,0 +1,397 @@
+using System.Data;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using AIMS.Entities;
+using Microsoft.EntityFrameworkCore;
+
+namespace AIMS.DataAccess.Implementation;
+
+public sealed class ManualPaymentPostingResult
+{
+    public bool Succeeded { get; init; }
+    public bool AlreadyProcessed { get; init; }
+    public long? PaymentDocumentId { get; init; }
+    public string Message { get; init; } = string.Empty;
+
+    public static ManualPaymentPostingResult Failure(string message) =>
+        new() { Succeeded = false, Message = message };
+
+    public static ManualPaymentPostingResult Success(long documentId, string message, bool alreadyProcessed = false) =>
+        new() { Succeeded = true, PaymentDocumentId = documentId, Message = message, AlreadyProcessed = alreadyProcessed };
+}
+
+/// <summary>
+/// Records counter receipts and supplier settlements against posted source documents.
+/// Each payment, posting, sub-ledger entry, allocation, and idempotency result is atomic.
+/// </summary>
+public sealed class ManualPaymentPostingService
+{
+    private const string CurrencyCode = "BDT";
+    private const string Operation = "payment.manual-record";
+    private readonly ApplicationDbContext _db;
+
+    public ManualPaymentPostingService(ApplicationDbContext db) => _db = db;
+
+    public async Task<decimal> GetCustomerInvoiceDueAsync(long saleId)
+    {
+        var sale = await _db.Sales.AsNoTracking().SingleOrDefaultAsync(x => x.DocumentId == saleId);
+        var document = sale == null ? null : await _db.Documents.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.DocumentId == saleId && x.Status == "Posted");
+        if (sale == null || document == null)
+            return 0m;
+
+        var posting = await _db.Postings.AsNoTracking().SingleOrDefaultAsync(x =>
+            x.DocumentId == saleId && x.VersionNo == document.CurrentVersionNo);
+        if (posting == null)
+            return Money(sale.TotalAmount);
+
+        var debit = await _db.AccountEntries.AsNoTracking().SingleOrDefaultAsync(x =>
+            x.PostingId == posting.PostingId && x.CustomerId == sale.CustomerId &&
+            x.EntryKind == "CustomerInvoice" && x.Side == "Debit");
+        if (debit == null)
+            return Money(sale.TotalAmount);
+
+        var allocated = await _db.AccountAllocations.AsNoTracking()
+            .Where(x => x.DebitEntryId == debit.AccountEntryId)
+            .SumAsync(x => (decimal?)x.Amount) ?? 0m;
+        return Math.Max(0m, Money(debit.Amount - allocated));
+    }
+
+    public async Task<decimal> GetSupplierPayableAsync(long supplierId)
+    {
+        var entries = await GetSupplierPayableEntriesAsync(supplierId, lockRows: false);
+        if (entries.Count == 0)
+            return 0m;
+
+        var ids = entries.Select(x => x.Entry.AccountEntryId).ToArray();
+        var allocations = await _db.AccountAllocations.AsNoTracking()
+            .Where(x => ids.Contains(x.CreditEntryId))
+            .GroupBy(x => x.CreditEntryId)
+            .Select(g => new { EntryId = g.Key, Amount = g.Sum(x => x.Amount) })
+            .ToDictionaryAsync(x => x.EntryId, x => x.Amount);
+
+        return Money(entries.Sum(x => Math.Max(0m,
+            x.Entry.Amount - allocations.GetValueOrDefault(x.Entry.AccountEntryId))));
+    }
+
+    public Task<ManualPaymentPostingResult> PostCustomerReceiptAsync(
+        long saleId, decimal amount, string method, DateTime paymentDate,
+        string? reference, decimal? cashTendered, Guid actorId, Guid requestKey) =>
+        PostAsync("CustomerReceipt", saleId, null, amount, method, paymentDate,
+            reference, cashTendered, actorId, requestKey);
+
+    public Task<ManualPaymentPostingResult> PostSupplierPaymentAsync(
+        long supplierId, decimal amount, string method, DateTime paymentDate,
+        string? reference, Guid actorId, Guid requestKey) =>
+        PostAsync("SupplierPayment", null, supplierId, amount, method, paymentDate,
+            reference, null, actorId, requestKey);
+
+    private async Task<ManualPaymentPostingResult> PostAsync(
+        string paymentKind, long? saleId, long? supplierId, decimal amount,
+        string method, DateTime paymentDate, string? reference, decimal? cashTendered,
+        Guid actorId, Guid requestKey)
+    {
+        if (actorId == Guid.Empty || requestKey == Guid.Empty)
+            return ManualPaymentPostingResult.Failure("The payment request is invalid. Refresh the form and try again.");
+        if (amount <= 0m || amount > 999999999m)
+            return ManualPaymentPostingResult.Failure("Enter a valid payment amount.");
+        if (paymentDate.Date > DateTime.UtcNow.Date.AddDays(1))
+            return ManualPaymentPostingResult.Failure("The payment date cannot be in the future.");
+        if (method is not ("Cash" or "BankTransfer" or "Cheque"))
+            return ManualPaymentPostingResult.Failure("Select Cash, Bank Transfer, or Cheque.");
+        if (method is "BankTransfer" or "Cheque" && string.IsNullOrWhiteSpace(reference))
+            return ManualPaymentPostingResult.Failure("A bank or cheque reference is required for this payment method.");
+        if (method == "Cash" && paymentKind == "CustomerReceipt" &&
+            (!cashTendered.HasValue || cashTendered.Value < amount))
+            return ManualPaymentPostingResult.Failure("Cash tendered must be at least the amount being applied to the invoice.");
+
+        amount = Money(amount);
+        reference = string.IsNullOrWhiteSpace(reference) ? null : reference.Trim();
+        if (reference?.Length > 200)
+            return ManualPaymentPostingResult.Failure("Payment reference cannot exceed 200 characters.");
+
+        var payload = string.Join("|", paymentKind, saleId, supplierId, amount.ToString("0.00"),
+            method, paymentDate.Date.ToString("yyyy-MM-dd"), reference ?? string.Empty,
+            cashTendered?.ToString("0.00") ?? string.Empty);
+        var payloadHash = SHA256.HashData(Encoding.UTF8.GetBytes(payload));
+
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        try
+        {
+            var existingRequest = await _db.IdempotencyRequests
+                .FromSqlInterpolated($"SELECT * FROM [ss].[IdempotencyRequest] WITH (UPDLOCK, HOLDLOCK) WHERE [ActorUserId] = {actorId} AND [Operation] = {Operation} AND [RequestKey] = {requestKey}")
+                .SingleOrDefaultAsync();
+            if (existingRequest != null)
+            {
+                if (!CryptographicOperations.FixedTimeEquals(existingRequest.PayloadHash, payloadHash))
+                    return await FailAsync(tx, "This payment request key was already used with different details.");
+                if (existingRequest.RequestStatus == "Completed")
+                {
+                    using var resultDoc = JsonDocument.Parse(existingRequest.ResultJson ?? "{}");
+                    var id = resultDoc.RootElement.TryGetProperty("PaymentDocumentId", out var idValue) &&
+                             idValue.TryGetInt64(out var parsedId) ? parsedId : 0;
+                    await tx.CommitAsync();
+                    return id > 0
+                        ? ManualPaymentPostingResult.Success(id, "This payment was already recorded.", true)
+                        : ManualPaymentPostingResult.Failure("The previous payment request result could not be recovered.");
+                }
+                return await FailAsync(tx, "This payment request is already being processed.");
+            }
+
+            var request = new IdempotencyRequest
+            {
+                ActorUserId = actorId,
+                Operation = Operation,
+                RequestKey = requestKey,
+                PayloadHash = payloadHash,
+                RequestStatus = "InProgress",
+                CreatedUtc = DateTime.UtcNow
+            };
+            _db.IdempotencyRequests.Add(request);
+            await _db.SaveChangesAsync();
+
+            Sale? sale = null;
+            Document? sourceDocument = null;
+            AccountEntry? invoiceEntry = null;
+            List<(AccountEntry Entry, DateTime PostedUtc)> supplierPayables = new();
+
+            if (paymentKind == "CustomerReceipt")
+            {
+                if (!saleId.HasValue)
+                    return await FailAsync(tx, "Select the posted customer invoice to receive payment against.");
+
+                sale = await _db.Sales.FromSqlInterpolated(
+                    $"SELECT * FROM [ss].[Sale] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {saleId.Value}")
+                    .SingleOrDefaultAsync();
+                sourceDocument = sale == null ? null : await _db.Documents.FromSqlInterpolated(
+                    $"SELECT * FROM [ss].[Document] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {saleId.Value}")
+                    .SingleOrDefaultAsync();
+                if (sale == null || sourceDocument == null || sourceDocument.Status != "Posted")
+                    return await FailAsync(tx, "Only a posted customer invoice can receive a counter payment.");
+
+                var invoicePosting = await _db.Postings.SingleOrDefaultAsync(x =>
+                    x.DocumentId == sale.DocumentId && x.VersionNo == sourceDocument.CurrentVersionNo);
+                if (invoicePosting == null)
+                    return await FailAsync(tx, "The original invoice posting was not found.");
+
+                invoiceEntry = await _db.AccountEntries.FromSqlInterpolated(
+                    $"SELECT * FROM [ss].[AccountEntry] WITH (UPDLOCK, HOLDLOCK) WHERE [PostingId] = {invoicePosting.PostingId} AND [CustomerId] = {sale.CustomerId} AND [EntryKind] = {"CustomerInvoice"} AND [Side] = {"Debit"}")
+                    .SingleOrDefaultAsync();
+
+                if (invoiceEntry == null)
+                {
+                    invoiceEntry = new AccountEntry
+                    {
+                        PostingId = invoicePosting.PostingId,
+                        CustomerId = sale.CustomerId,
+                        EntryKind = "CustomerInvoice",
+                        Side = "Debit",
+                        Amount = Money(sale.TotalAmount)
+                    };
+                    _db.AccountEntries.Add(invoiceEntry);
+                    await _db.SaveChangesAsync();
+                }
+
+                var allocated = await _db.AccountAllocations
+                    .Where(x => x.DebitEntryId == invoiceEntry.AccountEntryId)
+                    .SumAsync(x => (decimal?)x.Amount) ?? 0m;
+                var due = Math.Max(0m, Money(invoiceEntry.Amount - allocated));
+                if (amount > due)
+                    return await FailAsync(tx, $"The payment exceeds the current invoice due of {due:0.00} BDT.");
+            }
+            else if (paymentKind == "SupplierPayment")
+            {
+                if (!supplierId.HasValue ||
+                    !await _db.Suppliers.AnyAsync(x => x.SupplierId == supplierId.Value))
+                    return await FailAsync(tx, "Select an existing supplier.");
+                supplierPayables = await GetSupplierPayableEntriesAsync(supplierId.Value, lockRows: true);
+                var ids = supplierPayables.Select(x => x.Entry.AccountEntryId).ToArray();
+                var allocated = ids.Length == 0
+                    ? new Dictionary<long, decimal>()
+                    : await _db.AccountAllocations
+                        .Where(x => ids.Contains(x.CreditEntryId))
+                        .GroupBy(x => x.CreditEntryId)
+                        .Select(g => new { EntryId = g.Key, Amount = g.Sum(a => a.Amount) })
+                        .ToDictionaryAsync(x => x.EntryId, x => x.Amount);
+                var payable = Money(supplierPayables.Sum(x => Math.Max(0m,
+                    x.Entry.Amount - allocated.GetValueOrDefault(x.Entry.AccountEntryId))));
+                if (amount > payable)
+                    return await FailAsync(tx, $"The payment exceeds the supplier's current payable of {payable:0.00} BDT. Advance payments are not supported.");
+                if (payable <= 0m)
+                    return await FailAsync(tx, "This supplier has no posted payable balance to settle.");
+            }
+            else
+            {
+                return await FailAsync(tx, "Unsupported payment type.");
+            }
+
+            var now = DateTime.UtcNow;
+            var document = new Document
+            {
+                DocumentKind = "Payment",
+                DocumentNo = "MAN-" + Guid.NewGuid().ToString("N")[..16].ToUpperInvariant(),
+                Status = "Paid",
+                CurrentVersionNo = 1,
+                CurrencyCode = CurrencyCode,
+                CreatedByUserId = actorId,
+                CreatedUtc = now
+            };
+            _db.Documents.Add(document);
+            await _db.SaveChangesAsync();
+
+            var payment = new Payment
+            {
+                DocumentId = document.DocumentId,
+                PaymentKind = paymentKind,
+                CustomerId = sale?.CustomerId,
+                AppliedToSaleId = sale?.DocumentId,
+                SupplierId = supplierId,
+                Amount = amount,
+                Method = method,
+                ExternalReference = reference,
+                ExternalEffectiveDate = paymentDate.Date,
+                CashTenderedAmount = method == "Cash" && paymentKind == "CustomerReceipt" ? Money(cashTendered!.Value) : null,
+                CashChangeAmount = method == "Cash" && paymentKind == "CustomerReceipt" ? Money(cashTendered!.Value - amount) : null
+            };
+            _db.Payments.Add(payment);
+            var posting = new Posting
+            {
+                DocumentId = document.DocumentId,
+                VersionNo = 1,
+                RequestId = request.RequestId,
+                ActorUserId = actorId,
+                PostedUtc = now,
+                BusinessDate = now.Date,
+                CorrelationId = Guid.NewGuid()
+            };
+            _db.Postings.Add(posting);
+            await _db.SaveChangesAsync();
+
+            var settlementEntry = new AccountEntry
+            {
+                PostingId = posting.PostingId,
+                CustomerId = sale?.CustomerId,
+                SupplierId = supplierId,
+                EntryKind = paymentKind,
+                Side = paymentKind == "CustomerReceipt" ? "Credit" : "Debit",
+                Amount = amount
+            };
+            _db.AccountEntries.Add(settlementEntry);
+            await _db.SaveChangesAsync();
+
+            if (paymentKind == "CustomerReceipt")
+            {
+                _db.AccountAllocations.Add(new AccountAllocation
+                {
+                    CreditEntryId = settlementEntry.AccountEntryId,
+                    DebitEntryId = invoiceEntry!.AccountEntryId,
+                    Amount = amount,
+                    AllocationKind = "CustomerReceipt",
+                    RequestId = request.RequestId,
+                    ActorUserId = actorId,
+                    AllocatedUtc = now,
+                    Reason = $"Counter receipt {document.DocumentNo}"
+                });
+            }
+            else
+            {
+                var remaining = amount;
+                var entryIds = supplierPayables.Select(x => x.Entry.AccountEntryId).ToArray();
+                var allocated = entryIds.Length == 0
+                    ? new Dictionary<long, decimal>()
+                    : await _db.AccountAllocations
+                        .Where(x => entryIds.Contains(x.CreditEntryId))
+                        .GroupBy(x => x.CreditEntryId)
+                        .Select(g => new { EntryId = g.Key, Amount = g.Sum(a => a.Amount) })
+                        .ToDictionaryAsync(x => x.EntryId, x => x.Amount);
+
+                foreach (var payable in supplierPayables.OrderBy(x => x.PostedUtc).ThenBy(x => x.Entry.AccountEntryId))
+                {
+                    var open = Math.Max(0m, Money(payable.Entry.Amount - allocated.GetValueOrDefault(payable.Entry.AccountEntryId)));
+                    var applied = Math.Min(remaining, open);
+                    if (applied <= 0m)
+                        continue;
+
+                    _db.AccountAllocations.Add(new AccountAllocation
+                    {
+                        CreditEntryId = payable.Entry.AccountEntryId,
+                        DebitEntryId = settlementEntry.AccountEntryId,
+                        Amount = applied,
+                        AllocationKind = "SupplierPayment",
+                        RequestId = request.RequestId,
+                        ActorUserId = actorId,
+                        AllocatedUtc = now,
+                        Reason = $"Supplier settlement {document.DocumentNo}"
+                    });
+                    remaining = Money(remaining - applied);
+                    if (remaining <= 0m)
+                        break;
+                }
+
+                if (remaining > 0m)
+                    return await FailAsync(tx, "The payable balance changed while recording this settlement. No payment was saved.");
+            }
+
+            _db.PaymentSettlementEvents.Add(new PaymentSettlementEvent
+            {
+                PaymentId = document.DocumentId,
+                EventNo = 1,
+                SettlementStatus = "Paid",
+                ExternalReference = reference ?? document.DocumentNo,
+                EvidenceReference = method == "Cash" ? "Manual cash receipt" : $"{method} settlement recorded",
+                RecordedByUserId = actorId,
+                RecordedUtc = now
+            });
+
+            request.RequestStatus = "Completed";
+            request.CompletedUtc = now;
+            request.ResultJson = JsonSerializer.Serialize(new { PaymentDocumentId = document.DocumentId, PaymentKind = paymentKind, Amount = amount });
+            await _db.SaveChangesAsync();
+            await tx.CommitAsync();
+            return ManualPaymentPostingResult.Success(document.DocumentId,
+                paymentKind == "CustomerReceipt"
+                    ? "Customer receipt recorded and allocated to the invoice."
+                    : "Supplier payment recorded and allocated to posted receipts.");
+        }
+        catch
+        {
+            await tx.RollbackAsync();
+            _db.ChangeTracker.Clear();
+            return ManualPaymentPostingResult.Failure("The payment could not be recorded. No ledger changes were committed.");
+        }
+    }
+
+    private async Task<List<(AccountEntry Entry, DateTime PostedUtc)>> GetSupplierPayableEntriesAsync(
+        long supplierId, bool lockRows)
+    {
+        IQueryable<AccountEntry> query = _db.AccountEntries.AsNoTracking();
+        if (lockRows)
+        {
+            query = _db.AccountEntries.FromSqlInterpolated(
+                $"SELECT * FROM [ss].[AccountEntry] WITH (UPDLOCK, HOLDLOCK) WHERE [SupplierId] = {supplierId} AND [Side] = {"Credit"} AND [EntryKind] = {"SupplierReceipt"}");
+        }
+
+        return await (
+            from entry in query
+            join posting in _db.Postings.AsNoTracking() on entry.PostingId equals posting.PostingId
+            join document in _db.Documents.AsNoTracking() on posting.DocumentId equals document.DocumentId
+            where entry.SupplierId == supplierId && entry.Side == "Credit" &&
+                  entry.EntryKind == "SupplierReceipt" && document.Status == "Posted"
+            orderby posting.PostedUtc, entry.AccountEntryId
+            select new { Entry = entry, posting.PostedUtc })
+            .Select(x => new ValueTuple<AccountEntry, DateTime>(x.Entry, x.PostedUtc))
+            .ToListAsync();
+    }
+
+    private async Task<ManualPaymentPostingResult> FailAsync(
+        Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction tx, string message)
+    {
+        await tx.RollbackAsync();
+        _db.ChangeTracker.Clear();
+        return ManualPaymentPostingResult.Failure(message);
+    }
+
+    private static decimal Money(decimal value) =>
+        decimal.Round(value, 2, MidpointRounding.AwayFromZero);
+}
