@@ -155,14 +155,27 @@ public class PaymentController : Controller
     [HttpGet]
     public async Task<IActionResult> Create(long? saleId, long? purchaseOrderId)
     {
-        if (User.IsInRole("Sales Staff") && !saleId.HasValue)
-            return Forbid();
+        if (purchaseOrderId.HasValue)
+        {
+            if (!(User.IsInRole("Owner") || User.IsInRole("Manager")))
+                return Forbid();
 
-        if (purchaseOrderId.HasValue && !(User.IsInRole("Owner") || User.IsInRole("Manager")))
+            var purchaseOrder = await _db.PurchaseOrders.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.DocumentId == purchaseOrderId.Value);
+            if (purchaseOrder == null)
+                return NotFound();
+
+            // Supplier disbursements are recorded and allocated internally; they
+            // are not initiated as SSLCommerz hosted customer checkouts.
+            return RedirectToAction(nameof(RecordSupplierPayment), new { supplierId = purchaseOrder.SupplierId });
+        }
+
+        if (User.IsInRole("Sales Staff") && !saleId.HasValue)
             return Forbid();
 
         var model = new InitiatePaymentViewModel
         {
+            PaymentKind = "CustomerReceipt",
             GatewayConfigured = _sslCommerz.IsConfigured,
             IsSandbox = _sslOptions.IsSandbox
         };
@@ -176,40 +189,20 @@ public class PaymentController : Controller
                     .SingleOrDefaultAsync(x => x.DocumentId == sale.DocumentId);
                 if (saleDocument == null)
                     return NotFound();
+                if (saleDocument.Status != "Posted")
+                    return BadRequest("Online payment is available only for posted invoices.");
                 if (User.IsInRole("Sales Staff") && saleDocument.CreatedByUserId != CurrentUserId())
                     return Forbid();
 
                 var customer = await _customerFacade.GetCustomerByIdAsync(sale.CustomerId);
-                model.PaymentKind = "CustomerReceipt";
                 model.SaleId = sale.DocumentId;
                 model.CustomerId = sale.CustomerId;
-                model.Amount = sale.TotalAmount;
+                model.Amount = Math.Min(sale.TotalAmount, 500000m);
                 model.ProductName = $"SmartStock Sale #{sale.DocumentId}";
                 model.PayerName = customer?.Name ?? sale.CustomerNameSnapshot;
                 model.PayerEmail = customer?.Email ?? string.Empty;
                 model.PayerPhone = customer?.Phone ?? string.Empty;
                 model.PayerAddress = customer?.Address;
-            }
-        }
-        else if (purchaseOrderId.HasValue)
-        {
-            var po = await _db.PurchaseOrders.AsNoTracking().SingleOrDefaultAsync(x => x.DocumentId == purchaseOrderId.Value);
-            if (po != null)
-            {
-                var supplier = await _supplierFacade.GetSupplierByIdAsync(po.SupplierId);
-                var poTotal = await _db.PurchaseOrderLines.AsNoTracking()
-                    .Where(x => x.DocumentId == po.DocumentId)
-                    .SumAsync(x => x.OrderedQuantity * x.UnitCost);
-
-                model.PaymentKind = "SupplierPayment";
-                model.PurchaseOrderId = po.DocumentId;
-                model.SupplierId = po.SupplierId;
-                model.Amount = decimal.Round(poTotal, 2, MidpointRounding.AwayFromZero);
-                model.ProductName = $"SmartStock PO #{po.DocumentId}";
-                model.PayerName = supplier?.Name ?? po.SupplierNameSnapshot;
-                model.PayerEmail = supplier?.Email ?? string.Empty;
-                model.PayerPhone = supplier?.Phone ?? string.Empty;
-                model.PayerAddress = supplier?.Address;
             }
         }
 
@@ -224,7 +217,7 @@ public class PaymentController : Controller
         model.GatewayConfigured = _sslCommerz.IsConfigured;
         model.IsSandbox = _sslOptions.IsSandbox;
 
-        if (model.PaymentKind == "SupplierPayment" && !(User.IsInRole("Owner") || User.IsInRole("Manager")))
+        if (model.PaymentKind != "CustomerReceipt")
             return Forbid();
 
         // Sales Staff may record a receipt only against a sale they created.
@@ -242,7 +235,8 @@ public class PaymentController : Controller
                 .SingleOrDefaultAsync(x => x.DocumentId == model.SaleId.Value);
             var saleDocument = sale == null ? null : await _db.Documents.AsNoTracking()
                 .SingleOrDefaultAsync(x => x.DocumentId == sale.DocumentId);
-            if (sale == null || saleDocument == null || sale.CustomerId != model.CustomerId)
+            if (sale == null || saleDocument == null || saleDocument.Status != "Posted" ||
+                sale.CustomerId != model.CustomerId)
                 return Forbid();
             if (User.IsInRole("Sales Staff") && saleDocument.CreatedByUserId != CurrentUserId())
                 return Forbid();
@@ -260,16 +254,9 @@ public class PaymentController : Controller
         if (model.PaymentKind == "CustomerReceipt" && model.CustomerId.HasValue)
         {
             var customer = await _customerFacade.GetCustomerByIdAsync(model.CustomerId.Value);
-            if (customer == null || !customer.IsActive)
-                ModelState.AddModelError(nameof(model.CustomerId), "Select an active customer.");
+            if (customer == null)
+                ModelState.AddModelError(nameof(model.CustomerId), "Select an existing customer. Archived customers may settle existing dues.");
         }
-        else if (model.PaymentKind == "SupplierPayment" && model.SupplierId.HasValue)
-        {
-            var supplier = await _supplierFacade.GetSupplierByIdAsync(model.SupplierId.Value);
-            if (supplier == null || !supplier.IsActive)
-                ModelState.AddModelError(nameof(model.SupplierId), "Select an active supplier.");
-        }
-
         if (!_sslCommerz.IsConfigured)
         {
             ModelState.AddModelError(
@@ -307,11 +294,11 @@ public class PaymentController : Controller
         var payment = new Payment
         {
             DocumentId = doc.DocumentId,
-            PaymentKind = model.PaymentKind,
-            CustomerId = model.PaymentKind == "CustomerReceipt" ? model.CustomerId : null,
-            SupplierId = model.PaymentKind == "SupplierPayment" ? model.SupplierId : null,
-            PurchaseOrderId = model.PaymentKind == "SupplierPayment" ? model.PurchaseOrderId : null,
-            AppliedToSaleId = model.PaymentKind == "CustomerReceipt" ? model.SaleId : null,
+            PaymentKind = "CustomerReceipt",
+            CustomerId = model.CustomerId,
+            SupplierId = null,
+            PurchaseOrderId = null,
+            AppliedToSaleId = model.SaleId,
             Amount = decimal.Round(model.Amount, 2, MidpointRounding.AwayFromZero),
             Method = "SSLCommerz",
             ExternalReference = tranId
