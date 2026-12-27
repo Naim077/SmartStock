@@ -56,5 +56,6 @@ public sealed class SslCommerzValidationResult
     public string? CardType { get; set; }
     public string? BankTransactionId { get; set; }
     public string? StoreAmount { get; set; }
+    public string? RiskLevel { get; set; }
     public string? ErrorMessage { get; set; }
 }
