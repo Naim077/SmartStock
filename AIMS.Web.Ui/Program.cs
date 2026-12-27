@@ -119,7 +119,7 @@ builder.Services
     .AddIdentity<IdentityUser<Guid>, IdentityRole<Guid>>(options =>
     {
         // Password settings
-        options.Password.RequiredLength = 8;
+        options.Password.RequiredLength = 12;
         options.Password.RequireDigit = true;
         options.Password.RequireUppercase = true;
         options.Password.RequireLowercase = true;
