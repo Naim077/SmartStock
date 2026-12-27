@@ -1,0 +1,34 @@
+@model List<AIMS.Web.Ui.Models.CustomerPortalInvoiceRowViewModel>
+@{
+    ViewData["Title"] = "My invoices";
+    Layout = "_PrivateLayout";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading"><div><span class="eyebrow">CUSTOMER ACCOUNT</span><h1>My invoices</h1><p class="page-description">Only posted invoices linked to your customer account are shown here.</p></div></section>
+    <section class="card">
+        @if (!Model.Any())
+        {
+            <div class="empty-state"><strong>No posted invoices found</strong><p>Your confirmed invoices will appear here.</p></div>
+        }
+        else
+        {
+            <div class="table-wrap" role="region" aria-label="My invoices" tabindex="0">
+                <table class="data-table">
+                    <thead><tr><th scope="col">Invoice</th><th scope="col">Date</th><th scope="col">Status</th><th scope="col" class="text-right">Total</th><th scope="col">Action</th></tr></thead>
+                    <tbody>
+                    @foreach (var invoice in Model)
+                    {
+                        <tr>
+                            <td><strong class="cell-title">@invoice.InvoiceNumber</strong></td>
+                            <td>@invoice.InvoiceUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
+                            <td><span class="status status-success">@invoice.Status</span></td>
+                            <td class="text-right tnum">@invoice.CurrencyCode @invoice.TotalAmount.ToString("N2")</td>
+                            <td><a asp-action="Invoice" asp-route-id="@invoice.SaleId" class="button button-secondary button-sm">View invoice</a></td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+</main>
