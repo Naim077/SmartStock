@@ -547,16 +547,20 @@ public class PaymentController : Controller
                 });
             }
 
-            await AppendSettlementEventAsync(doc, payment, "Paid", validation.ValId, validation.BankTransactionId ?? validation.CardType);
-            doc.Status = "Paid";
+            // Legacy supplier-payment attempts were incorrectly exposed through
+            // hosted checkout. Keep verified callbacks out of the supplier ledger
+            // until an Owner has reviewed and corrected the legacy transaction.
+            await AppendSettlementEventAsync(doc, payment, "HeldForReview", validation.ValId,
+                "Legacy supplier-payment gateway attempt requires manual reconciliation.");
+            doc.Status = "HeldForReview";
             payment.ExternalEffectiveDate = DateTime.UtcNow.Date;
             await _db.SaveChangesAsync();
             return View("Result", new PaymentResultViewModel
             {
-                Succeeded = true,
-                Status = "Paid",
-                Title = "Payment Successful",
-                Message = "Your SSLCommerz payment has been verified and recorded.",
+                Succeeded = false,
+                Status = "HeldForReview",
+                Title = "Payment Held for Review",
+                Message = "This legacy supplier gateway attempt was verified but was not treated as a supplier settlement. Contact the Owner for reconciliation.",
                 TransactionId = tranId,
                 Amount = payment.Amount,
                 Currency = doc.CurrencyCode,
@@ -692,10 +696,12 @@ public class PaymentController : Controller
                         payment.DocumentId, validation.Amount, validation.Currency, tranId,
                         validation.RiskLevel, validation.ValId ?? validation.BankTransactionId ?? "IPN verified");
                 }
-                else if (!doc.Status.Equals("Paid", StringComparison.OrdinalIgnoreCase))
+                else if (!doc.Status.Equals("Paid", StringComparison.OrdinalIgnoreCase) &&
+                         !doc.Status.Equals("HeldForReview", StringComparison.OrdinalIgnoreCase))
                 {
-                    await AppendSettlementEventAsync(doc, payment, "Paid", valId, validation.BankTransactionId ?? "IPN verified");
-                    doc.Status = "Paid";
+                    await AppendSettlementEventAsync(doc, payment, "HeldForReview", valId,
+                        "Legacy supplier-payment gateway attempt requires manual reconciliation.");
+                    doc.Status = "HeldForReview";
                     payment.ExternalEffectiveDate = DateTime.UtcNow.Date;
                     await _db.SaveChangesAsync();
                 }
