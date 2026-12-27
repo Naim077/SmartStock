@@ -1,0 +1,62 @@
+@model List<AIMS.Web.Ui.Models.CustomerReturnRequestReviewViewModel>
+@{
+    ViewData["Title"] = "Customer return requests";
+    Layout = "_PrivateLayout";
+    var selected = (string?)ViewBag.SelectedStatus ?? "Submitted";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading"><div><span class="eyebrow">RETURNS REVIEW</span><h1>Customer return requests</h1><p class="page-description">Approve a valid request to prepare a draft sales return, or reject it with a reason. Stock is changed only after posting.</p></div></section>
+    @if (TempData["SuccessMessage"] != null) { <div class="notice notice-success" role="status">@TempData["SuccessMessage"]</div> }
+    @if (TempData["ErrorMessage"] != null) { <div class="notice notice-warning" role="alert">@TempData["ErrorMessage"]</div> }
+    <section class="card">
+        <form method="get" asp-action="Index" class="toolbar">
+            <select name="status">
+                <option value="Submitted" selected="@(selected == "Submitted")">Submitted</option>
+                <option value="Approved" selected="@(selected == "Approved")">Approved</option>
+                <option value="Posted" selected="@(selected == "Posted")">Posted</option>
+                <option value="Rejected" selected="@(selected == "Rejected")">Rejected</option>
+                <option value="Cancelled" selected="@(selected == "Cancelled")">Cancelled</option>
+                <option value="All" selected="@(selected == "All")">All</option>
+            </select>
+            <button type="submit" class="button button-secondary">Filter</button>
+        </form>
+        @if (!Model.Any()) { <div class="empty-state"><strong>No return requests</strong><p>There are no requests for this filter.</p></div> }
+        @foreach (var request in Model)
+        {
+            <article class="card" style="margin:16px 0">
+                <div class="card-header">
+                    <div><h2 class="card-title">Request #@request.RequestId · @request.CustomerName</h2><p>Invoice @request.InvoiceNumber · @request.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy")</p></div>
+                    <span class="status">@request.Status</span>
+                </div>
+                <p><strong>Reason:</strong> @request.Reason</p>
+                <div class="table-wrap"><table class="data-table"><thead><tr><th>Product</th><th>Quantity requested</th></tr></thead><tbody>
+                @foreach(var line in request.Lines) { <tr><td>@line.ProductName</td><td>@line.Quantity.ToString("N2") @line.Unit</td></tr> }
+                </tbody></table></div>
+                @if (!string.IsNullOrWhiteSpace(request.RejectionReason)) { <p class="notice notice-warning">@request.RejectionReason</p> }
+                <div class="card-footer">
+                    @if (request.Status == "Submitted")
+                    {
+                        <div class="page-actions">
+                            <form asp-action="Approve" method="post">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="id" value="@request.RequestId" />
+                                <button type="submit" class="button button-primary">Approve and prepare draft</button>
+                            </form>
+                            <form asp-action="Reject" method="post" class="page-actions">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="id" value="@request.RequestId" />
+                                <input name="reason" maxlength="1000" required placeholder="Reason for rejection" />
+                                <button type="submit" class="button button-secondary">Reject</button>
+                            </form>
+                        </div>
+                    }
+                    @if (request.ReturnDocumentId.HasValue)
+                    {
+                        <a asp-controller="InventoryWorkflow" asp-action="Returns" class="button button-secondary">Open sales returns</a>
+                        <span>Draft return #@request.ReturnDocumentId</span>
+                    }
+                </div>
+            </article>
+        }
+    </section>
+</main>
