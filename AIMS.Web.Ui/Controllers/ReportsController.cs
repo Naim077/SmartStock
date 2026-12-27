@@ -399,7 +399,7 @@ public class ReportsController : Controller
                 {
                     Reference = x.ProductId.ToString(CultureInfo.InvariantCulture),
                     Name = x.Name,
-                    Details = $"{x.Sku} · {x.Name1}",
+                    Details = $"{x.Sku} · {x.WarehouseName}",
                     Quantity = x.Quantity,
                     Amount = x.InventoryValue,
                     CurrencyCode = model.CurrencyCode,
