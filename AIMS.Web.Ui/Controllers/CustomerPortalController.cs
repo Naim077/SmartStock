@@ -13,6 +13,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AIMS.Web.Ui.Controllers;
 
+[Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("CustomerPortal")]
+
 [Authorize(Roles = "Customer")]
 public sealed class CustomerPortalController : Controller
 {
