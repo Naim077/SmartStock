@@ -66,3 +66,42 @@ public sealed class StockLedgerReportViewModel
     public long? WarehouseId { get; set; }
     public List<StockLedgerReportRowViewModel> Rows { get; set; } = new();
 }
+
+public sealed class OperationalReportViewModel
+{
+    public string ReportKey { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public string DateLabel { get; set; } = "Date";
+    public string ReferenceLabel { get; set; } = "Reference";
+    public string NameLabel { get; set; } = "Name";
+    public string DetailsLabel { get; set; } = "Details";
+    public string QuantityLabel { get; set; } = "Quantity";
+    public string AmountLabel { get; set; } = "Amount";
+    public string CostLabel { get; set; } = "Cost";
+    public string ProfitLabel { get; set; } = "Profit";
+    public string CurrencyCode { get; set; } = "BDT";
+    public DateTime FromDate { get; set; }
+    public DateTime ToDate { get; set; }
+    public DateTime AsOfDate { get; set; }
+    public long? WarehouseId { get; set; }
+    public decimal TotalQuantity { get; set; }
+    public decimal TotalAmount { get; set; }
+    public decimal TotalCost { get; set; }
+    public decimal TotalProfit { get; set; }
+    public List<OperationalReportRowViewModel> Rows { get; set; } = new();
+}
+
+public sealed class OperationalReportRowViewModel
+{
+    public DateTime? Date { get; set; }
+    public string Reference { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string Details { get; set; } = string.Empty;
+    public decimal Quantity { get; set; }
+    public decimal Amount { get; set; }
+    public string CurrencyCode { get; set; } = "BDT";
+    public decimal? CostAmount { get; set; }
+    public decimal? ProfitAmount { get; set; }
+    public string Status { get; set; } = string.Empty;
+    public bool IncludeInReport { get; set; } = true;
+}
