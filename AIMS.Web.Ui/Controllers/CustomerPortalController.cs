@@ -710,7 +710,9 @@ public sealed class CustomerPortalController : Controller
             ModelState.AddModelError(nameof(model.Reason), "Enter a return reason between 3 and 1,000 characters.");
 
         model.Lines ??= new List<CustomerReturnRequestLineInputViewModel>();
-        var inputs = model.Lines.Where(x => x.SaleLineId > 0 || x.Quantity > 0).ToList();
+        if (model.Lines.Any(x => x.Quantity < 0))
+            ModelState.AddModelError(nameof(model.Lines), "Return quantities cannot be negative.");
+        var inputs = model.Lines.Where(x => x.Quantity > 0).ToList();
         if (inputs.Count == 0 || inputs.Count > 100)
             ModelState.AddModelError(nameof(model.Lines), "Choose 1 to 100 invoice lines to return.");
         if (inputs.GroupBy(x => x.SaleLineId).Any(g => g.Count() > 1))
