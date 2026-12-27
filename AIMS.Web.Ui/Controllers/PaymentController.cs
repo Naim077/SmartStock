@@ -145,6 +145,9 @@ public class PaymentController : Controller
     [HttpGet]
     public async Task<IActionResult> Create(long? saleId, long? purchaseOrderId)
     {
+        if (User.IsInRole("Sales Staff") && !saleId.HasValue)
+            return Forbid();
+
         if (purchaseOrderId.HasValue && !(User.IsInRole("Owner") || User.IsInRole("Manager")))
             return Forbid();
 
@@ -212,6 +215,12 @@ public class PaymentController : Controller
         model.IsSandbox = _sslOptions.IsSandbox;
 
         if (model.PaymentKind == "SupplierPayment" && !(User.IsInRole("Owner") || User.IsInRole("Manager")))
+            return Forbid();
+
+        // Sales Staff may record a receipt only against a sale they created.
+        // General customer-ledger receipts remain an Owner/Manager operation.
+        if (User.IsInRole("Sales Staff") &&
+            (model.PaymentKind != "CustomerReceipt" || !model.SaleId.HasValue))
             return Forbid();
 
         if (model.PaymentKind == "CustomerReceipt" && model.SaleId.HasValue)
