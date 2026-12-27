@@ -33,11 +33,8 @@
 
         <div class="form-grid">
             <label>Payment type
-                <select asp-for="PaymentKind" id="paymentKindSelect" class="form-control">
-                    <option value="CustomerReceipt">Customer Receipt</option>
-                    <option value="SupplierPayment">Supplier Payment</option>
-                </select>
-                <span asp-validation-for="PaymentKind" class="text-danger"></span>
+                <input asp-for="PaymentKind" type="hidden" value="CustomerReceipt" />
+                <span>Customer Receipt</span>
             </label>
 
             <label id="customerSelectWrap">Customer (optional)
