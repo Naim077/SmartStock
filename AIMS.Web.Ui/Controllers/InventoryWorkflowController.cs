@@ -926,6 +926,9 @@ public sealed class InventoryWorkflowController : Controller
         var doc = await _db.Documents.FindAsync(id);
         if (change == null || doc == null || doc.DocumentKind != "StockChange" || change.ChangeKind == "Transfer")
             return NotFound();
+        if (string.Equals(change.ChangeKind, "OpeningStock", StringComparison.OrdinalIgnoreCase) &&
+            !User.IsInRole("Owner"))
+            return Forbid();
         if (!doc.Status.Equals("Submitted", StringComparison.OrdinalIgnoreCase))
         {
             TempData["ErrorMessage"] = "Only submitted adjustments can be approved.";
@@ -969,6 +972,8 @@ public sealed class InventoryWorkflowController : Controller
                 .SingleOrDefaultAsync();
             var change = await _db.StockChanges.SingleOrDefaultAsync(x => x.DocumentId == id);
             if (document == null || change == null || document.DocumentKind != "StockChange" ||
+                (string.Equals(change.ChangeKind, "OpeningStock", StringComparison.OrdinalIgnoreCase) &&
+                 !User.IsInRole("Owner")) ||
                 !document.Status.Equals("Submitted", StringComparison.OrdinalIgnoreCase))
             {
                 await transaction.RollbackAsync();
