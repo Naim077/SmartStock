@@ -85,8 +85,8 @@ public class UsersController : Controller
     {
         model.WarehouseIds ??= new List<long>();
 
-        if (string.IsNullOrWhiteSpace(model.Password) || model.Password.Length < 8)
-            ModelState.AddModelError(nameof(model.Password), "A password with at least 8 characters is required.");
+        if (string.IsNullOrWhiteSpace(model.Password) || model.Password.Length < 12)
+            ModelState.AddModelError(nameof(model.Password), "A password with at least 12 characters is required.");
 
         if (!string.IsNullOrWhiteSpace(model.Email) &&
             await _userManager.FindByEmailAsync(model.Email.Trim()) != null)
@@ -227,7 +227,7 @@ public class UsersController : Controller
         await ValidateWarehouseSelectionAsync(model);
 
         if (!string.IsNullOrWhiteSpace(model.Password) && model.Password.Length < 8)
-            ModelState.AddModelError(nameof(model.Password), "A new password must contain at least 8 characters.");
+            ModelState.AddModelError(nameof(model.Password), "A new password must contain at least 12 characters.");
 
         if (!model.IsActive && User.FindFirstValue(ClaimTypes.NameIdentifier) == id.ToString())
             ModelState.AddModelError(nameof(model.IsActive), "You cannot deactivate your own signed-in account.");
