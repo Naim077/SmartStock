@@ -1118,17 +1118,6 @@ public class ReportsController : Controller
         return new SupplierPayableReportViewModel { AsOfDate = asOfDate, Rows = rows, TotalOutstanding = rows.Sum(x => x.OutstandingAmount) };
     }
 
-    private async Task<HashSet<long>> GetAccessibleWarehouseIdsAsync()
-    {
-        var ids = (await _warehouseFacade.GetWarehousesAsync()).Select(x => x.WarehouseId).ToHashSet();
-        if (User.IsInRole("Owner"))
-            return ids;
-        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
-            return new HashSet<long>();
-        ids.IntersectWith(await _warehouseFacade.GetAssignedWarehouseIdsAsync(userId));
-        return ids;
-    }
-
     private static string Csv(string? value)
     {
         var safe = value ?? string.Empty;
