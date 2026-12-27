@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using AIMS.DataAccess;
 using AIMS.Entities;
 using AIMS.Facade.Interface;
+using AIMS.Web.Ui.Models;
 using AIMS.Web.Ui.Validation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
