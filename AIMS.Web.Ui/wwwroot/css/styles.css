@@ -863,3 +863,10 @@ a { text-underline-offset:3px; }
 @media (prefers-reduced-motion:reduce) {
   *,*::before,*::after { scroll-behavior:auto !important; animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; }
 }
+
+/* Dashboard-specific role-aware grid and semantic metric states. */
+.dashboard-content-single { grid-template-columns: minmax(0, 1fr); }
+.dashboard-stat-card .stat-icon.is-warning { color:#92400E; background:#FEF3C7; }
+.dashboard-stat-card .stat-icon.is-danger { color:#991B1B; background:#FEE2E2; }
+:root[data-theme="dark"] .dashboard-stat-card .stat-icon.is-warning { color:#FDE68A; background:#42361B; }
+:root[data-theme="dark"] .dashboard-stat-card .stat-icon.is-danger { color:#FECACA; background:#46232B; }
