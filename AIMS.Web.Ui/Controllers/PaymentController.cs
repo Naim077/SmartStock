@@ -27,6 +27,7 @@ public class PaymentController : Controller
     private readonly SslCommerzOptions _sslOptions;
     private readonly ILogger<PaymentController> _logger;
     private readonly CustomerPaymentPostingService _customerPaymentPostingService;
+    private readonly SslCommerzReconciliationService _reconciliationService;
 
     public PaymentController(
         ApplicationDbContext db,
@@ -37,7 +38,8 @@ public class PaymentController : Controller
         ISslCommerzService sslCommerz,
         IOptions<SslCommerzOptions> sslOptions,
         ILogger<PaymentController> logger,
-        CustomerPaymentPostingService customerPaymentPostingService)
+        CustomerPaymentPostingService customerPaymentPostingService,
+        SslCommerzReconciliationService reconciliationService)
     {
         _db = db;
         _paymentFacade = paymentFacade;
@@ -48,6 +50,7 @@ public class PaymentController : Controller
         _sslOptions = sslOptions.Value;
         _logger = logger;
         _customerPaymentPostingService = customerPaymentPostingService;
+        _reconciliationService = reconciliationService;
     }
 
     [HttpGet]
@@ -640,6 +643,16 @@ public class PaymentController : Controller
             RecordedByUserId = doc.CreatedByUserId,
             RecordedUtc = DateTime.UtcNow
         });
+    }
+
+    [Authorize(Roles = "Owner,Manager")]
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ReconcilePending()
+    {
+        var count = await _reconciliationService.ReconcilePendingAsync(HttpContext.RequestAborted);
+        TempData["SuccessMessage"] = $"Reconciliation checked pending SSLCommerz attempts. {count} record(s) were updated.";
+        return RedirectToAction(nameof(Index));
     }
 
     [Authorize(Roles = "Owner")]
