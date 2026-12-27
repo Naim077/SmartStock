@@ -111,7 +111,7 @@ public class CustomerController : Controller
         if (!ModelState.IsValid)
             return View(model);
 
-        var normalizedEmail = customer.Email.Trim();
+        var normalizedEmail = customer.Email!.Trim();
         if (await _userManager.FindByEmailAsync(normalizedEmail) != null)
         {
             ModelState.AddModelError(string.Empty, "This email already belongs to an Identity account. Use a unique customer email; an employee account cannot be converted to a customer account.");
@@ -192,6 +192,8 @@ public class CustomerController : Controller
     {
         ModelState.Remove(nameof(Customer.CustomerId));
         ModelState.Remove(nameof(Customer.RowVersion));
+        ModelState.Remove(nameof(Customer.UserId));
+        customer.UserId = null; // Customer logins are created only by the invitation workflow.
         ValidateCustomer(customer);
 
         if (!ModelState.IsValid)
@@ -225,26 +227,99 @@ public class CustomerController : Controller
             return BadRequest();
 
         ModelState.Remove(nameof(Customer.RowVersion));
+        ModelState.Remove(nameof(Customer.UserId));
         ValidateCustomer(customer);
 
         if (!ModelState.IsValid)
             return View(customer);
 
-        // Fetch the existing tracked entity and update only editable fields.
+        // Fetch the existing tracked entity and never accept UserId from the browser.
         var existing = await _customerFacade.GetCustomerByIdAsync(id);
         if (existing == null)
             return NotFound();
 
-        existing.Name = customer.Name.Trim();
-        existing.Email = Clean(customer.Email);
-        existing.Phone = Clean(customer.Phone);
-        existing.Address = Clean(customer.Address);
-        existing.CreditLimit = customer.CreditLimit;
-        existing.IsWalkIn = customer.IsWalkIn;
-        existing.IsActive = customer.IsActive;
+        var newEmail = Clean(customer.Email);
+        IdentityUser<Guid>? linkedIdentity = null;
+        if (existing.UserId.HasValue)
+        {
+            if (string.IsNullOrWhiteSpace(newEmail))
+                ModelState.AddModelError(nameof(customer.Email), "A customer with a portal login must keep an email address.");
 
-        if (!await _customerFacade.UpdateCustomerAsync(existing))
-            return NotFound();
+            var accountOwner = newEmail == null ? null : await _userManager.FindByEmailAsync(newEmail);
+            if (accountOwner != null && accountOwner.Id != existing.UserId.Value)
+                ModelState.AddModelError(nameof(customer.Email), "This email is already used by another login.");
+
+            linkedIdentity = await _userManager.FindByIdAsync(existing.UserId.Value.ToString());
+            if (linkedIdentity == null)
+                ModelState.AddModelError(string.Empty, "The linked portal account is missing. Repair the link before editing this customer.");
+        }
+
+        if (!ModelState.IsValid)
+            return View(customer);
+
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+        try
+        {
+            if (linkedIdentity != null && newEmail != null)
+            {
+                var emailResult = await _userManager.SetEmailAsync(linkedIdentity, newEmail);
+                if (!emailResult.Succeeded)
+                {
+                    foreach (var error in emailResult.Errors)
+                        ModelState.AddModelError(nameof(customer.Email), error.Description);
+                    await transaction.RollbackAsync();
+                    return View(customer);
+                }
+
+                var nameResult = await _userManager.SetUserNameAsync(linkedIdentity, newEmail);
+                if (!nameResult.Succeeded)
+                {
+                    foreach (var error in nameResult.Errors)
+                        ModelState.AddModelError(nameof(customer.Email), error.Description);
+                    await transaction.RollbackAsync();
+                    return View(customer);
+                }
+
+                linkedIdentity.EmailConfirmed = false;
+                await _userManager.UpdateSecurityStampAsync(linkedIdentity);
+
+                var profile = await _db.UserProfiles.SingleOrDefaultAsync(x => x.UserId == linkedIdentity.Id);
+                if (profile != null)
+                {
+                    profile.DisplayName = customer.Name.Trim();
+                    await _db.SaveChangesAsync();
+                }
+            }
+
+            existing.Name = customer.Name.Trim();
+            existing.Email = newEmail;
+            existing.Phone = Clean(customer.Phone);
+            existing.Address = Clean(customer.Address);
+            existing.CreditLimit = customer.CreditLimit;
+            existing.IsWalkIn = customer.IsWalkIn;
+            existing.IsActive = customer.IsActive;
+
+            if (existing.IsWalkIn && existing.UserId.HasValue)
+            {
+                ModelState.AddModelError(nameof(customer.IsWalkIn), "A Walk-in customer cannot have a portal login.");
+                await transaction.RollbackAsync();
+                return View(customer);
+            }
+
+            if (!await _customerFacade.UpdateCustomerAsync(existing))
+            {
+                await transaction.RollbackAsync();
+                return NotFound();
+            }
+
+            await transaction.CommitAsync();
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            ModelState.AddModelError(string.Empty, "The customer and linked login could not be updated. No changes were committed.");
+            return View(customer);
+        }
 
         TempData["SuccessMessage"] = "Customer updated successfully.";
         return RedirectToAction(nameof(Index));
@@ -258,13 +333,48 @@ public class CustomerController : Controller
         if (customer == null)
             return NotFound();
 
-        customer.IsActive = !customer.IsActive;
-        if (!await _customerFacade.UpdateCustomerAsync(customer))
-            return NotFound();
+        var newIsActive = !customer.IsActive;
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+        try
+        {
+            if (customer.UserId.HasValue)
+            {
+                var linkedUser = await _userManager.FindByIdAsync(customer.UserId.Value.ToString());
+                var linkedProfile = await _db.UserProfiles.SingleOrDefaultAsync(x => x.UserId == customer.UserId.Value);
+                if (linkedUser == null || linkedProfile == null)
+                    return Conflict("The customer login link is incomplete. Repair the account link before changing status.");
+
+                linkedProfile.IsActive = newIsActive;
+                linkedProfile.DeactivatedUtc = newIsActive ? null : DateTime.UtcNow;
+                linkedProfile.MustChangePassword = !newIsActive || linkedProfile.MustChangePassword;
+
+                await _userManager.SetLockoutEnabledAsync(linkedUser, true);
+                await _userManager.SetLockoutEndDateAsync(
+                    linkedUser,
+                    newIsActive ? null : DateTimeOffset.MaxValue);
+                await _userManager.UpdateSecurityStampAsync(linkedUser);
+            }
+
+            customer.IsActive = newIsActive;
+            if (!await _customerFacade.UpdateCustomerAsync(customer))
+            {
+                await transaction.RollbackAsync();
+                return NotFound();
+            }
+
+            await _db.SaveChangesAsync();
+            await transaction.CommitAsync();
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            TempData["ErrorMessage"] = "The customer and linked portal account could not be updated.";
+            return RedirectToAction(nameof(Index));
+        }
 
         TempData["SuccessMessage"] = customer.IsActive
             ? "Customer activated successfully."
-            : "Customer deactivated successfully.";
+            : "Customer deactivated successfully. Linked portal sessions will be revoked.";
 
         return RedirectToAction(nameof(Index));
     }
