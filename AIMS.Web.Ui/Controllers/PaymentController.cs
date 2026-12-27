@@ -16,6 +16,7 @@ using Microsoft.Extensions.Options;
 namespace AIMS.Web.Ui.Controllers;
 
 [Authorize(Roles = "Owner,Manager,Sales Staff")]
+[Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("GatewayPayments")]
 public class PaymentController : Controller
 {
     private readonly ApplicationDbContext _db;
