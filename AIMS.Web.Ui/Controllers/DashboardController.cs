@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using AIMS.Entities;
 using AIMS.Facade.Interface;
 using AIMS.Web.Ui.Models;
 using Microsoft.AspNetCore.Authorization;
