@@ -697,9 +697,17 @@ public class StockController : Controller
                 .Select(x => (decimal?)x.Quantity)
                 .SingleOrDefaultAsync() ?? 0m;
 
+            // A missing physical count is a validation error, not a zero count.
+            if (!line.CountedQuantity.HasValue)
+            {
+                ModelState.AddModelError(nameof(model.Lines), "Enter the physical count for every selected batch and bucket.");
+                hasInvalidSelection = true;
+                continue;
+            }
+
             // Never trust a browser-computed delta. Calculate it from the current
             // server-side ledger quantity and the physical count entered by staff.
-            line.QuantityDelta = line.CountedQuantity - expectedQuantity;
+            line.QuantityDelta = line.CountedQuantity.Value - expectedQuantity;
             if (line.QuantityDelta != 0m)
                 varianceLines.Add(line);
         }
