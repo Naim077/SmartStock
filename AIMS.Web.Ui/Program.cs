@@ -4,6 +4,7 @@ using AIMS.Web.Ui.Options;
 using AIMS.Web.Ui.Services;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -121,6 +122,34 @@ app.UseStaticFiles();
 app.UseRouting();
 
 app.UseAuthentication(); // IMPORTANT: Before Authorization
+
+// Owner-issued temporary passwords are single-use setup credentials. Until changed,
+// an authenticated employee can reach only the change-password and logout endpoints.
+app.Use(async (context, next) =>
+{
+    if (context.User.Identity?.IsAuthenticated == true &&
+        Guid.TryParse(context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var userId))
+    {
+        var path = context.Request.Path;
+        var isAllowed = path.StartsWithSegments("/Account/ChangePassword") ||
+                        path.StartsWithSegments("/Account/Logout");
+        if (!isAllowed)
+        {
+            await using var scope = context.RequestServices.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var mustChangePassword = await db.UserProfiles.AsNoTracking()
+                .AnyAsync(x => x.UserId == userId && x.IsActive && x.MustChangePassword);
+
+            if (mustChangePassword)
+            {
+                context.Response.Redirect("/Account/ChangePassword");
+                return;
+            }
+        }
+    }
+
+    await next();
+});
 
 app.UseAuthorization();
 
