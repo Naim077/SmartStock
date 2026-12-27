@@ -91,8 +91,8 @@
             input.disabled = !isCount;
             input.required = isCount;
         });
-        body.querySelectorAll('.delta-column').forEach(cell => cell.hidden = isCount);
-        body.querySelectorAll('.count-column').forEach(cell => cell.hidden = !isCount);
+        document.querySelectorAll('.delta-column').forEach(cell => cell.hidden = isCount);
+        document.querySelectorAll('.count-column').forEach(cell => cell.hidden = !isCount);
     };
     changeKind.addEventListener('change', updateInputMode);
     updateInputMode();
