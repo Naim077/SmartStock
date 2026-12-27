@@ -4,9 +4,10 @@
     ViewData["Title"] = "Stock overview";
     Layout = "_PrivateLayout";
     var balances = (Dictionary<long, ProductStockBalance>)ViewBag.Balances;
+    var canViewFinancials = (bool)ViewBag.CanViewFinancials;
 }
 <main class="main-content" id="main-content">
-    <section class="page-heading"><div><span class="eyebrow">INVENTORY</span><h1>Stock overview</h1><p class="page-description">Current product quantities and inventory value.</p></div><div class="page-actions"><a asp-controller="Stock" asp-action="Adjustments" class="button button-secondary">Adjustment drafts</a><a asp-controller="Stock" asp-action="CreateAdjustment" class="button button-primary">New adjustment</a></div></section>
+    <section class="page-heading"><div><span class="eyebrow">INVENTORY</span><h1>Stock overview</h1><p class="page-description">Current operational stock quantities and movement status for your assigned warehouse.</p></div><div class="page-actions"><a asp-controller="Stock" asp-action="Adjustments" class="button button-secondary">Adjustment drafts</a><a asp-controller="Stock" asp-action="CreateAdjustment" class="button button-primary">New adjustment</a></div></section>
     <form method="get" class="card" style="padding:12px 16px;margin-bottom:16px;display:flex;gap:12px;align-items:end">
         <label>Warehouse
             <select name="warehouseId" class="form-control" onchange="this.form.submit()">
@@ -21,7 +22,10 @@
     </form>
     <section class="stats-grid">
         <article class="stat-card"><div class="stat-label">Products shown</div><div class="stat-value">@ViewBag.TotalProducts</div></article>
-        <article class="stat-card"><div class="stat-label">Inventory value</div><div class="stat-value">BDT @(((decimal)ViewBag.InventoryValue).ToString("N2"))</div></article>
+        @if (canViewFinancials)
+        {
+            <article class="stat-card"><div class="stat-label">Inventory value</div><div class="stat-value">BDT @(((decimal)ViewBag.InventoryValue).ToString("N2"))</div></article>
+        }
         <article class="stat-card"><div class="stat-label">Out of stock</div><div class="stat-value">@ViewBag.OutOfStock</div></article>
     </section>
     <section class="card">
@@ -33,12 +37,12 @@
                 <button class="button button-secondary" type="submit">Filter</button>
             </form>
         </div>
-        <div class="table-wrap"><table class="data-table"><thead><tr><th>SKU</th><th>Product</th><th>Unit</th><th>Available quantity</th><th>Reorder point</th><th>Inventory value</th><th>Status</th></tr></thead><tbody>
-        @if (!Model.Any()) { <tr><td colspan="7">No products found.</td></tr> }
+        <div class="table-wrap"><table class="data-table"><thead><tr><th>SKU</th><th>Product</th><th>Unit</th><th>Available quantity</th><th>Reorder point</th>@if (canViewFinancials) { <th>Inventory value</th> }<th>Status</th></tr></thead><tbody>
+        @if (!Model.Any()) { <tr><td colspan="@(canViewFinancials ? 7 : 6)">No products found.</td></tr> }
         @foreach (var product in Model) {
             var hasBalance = balances.TryGetValue(product.ProductId, out var balance);
             var qty = hasBalance ? balance!.Quantity : 0m;
-            <tr><td>@product.Sku</td><td>@product.Name</td><td>@product.BaseUnit</td><td>@qty.ToString("N2")</td><td>@product.ManualReorderPoint.ToString("N2")</td><td>BDT @(hasBalance ? balance!.InventoryValue.ToString("N2") : "0.00")</td><td>@(qty <= 0 ? "Out of stock" : qty <= product.ManualReorderPoint ? "Low stock" : "In stock")</td></tr>
+            <tr><td>@product.Sku</td><td>@product.Name</td><td>@product.BaseUnit</td><td>@qty.ToString("N2")</td><td>@product.ManualReorderPoint.ToString("N2")</td>@if (canViewFinancials) { <td>BDT @(hasBalance ? balance!.InventoryValue.ToString("N2") : "0.00")</td> }<td>@(qty <= 0 ? "Out of stock" : qty <= product.ManualReorderPoint ? "Low stock" : "In stock")</td></tr>
         }
         </tbody></table></div>
     </section>
