@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Claims;
 using AIMS.DataAccess;
+using AIMS.DataAccess.Implementation;
 using AIMS.Entities;
 using AIMS.Facade.Interface;
 using AIMS.Web.Ui.Models;
@@ -25,6 +26,7 @@ public class PaymentController : Controller
     private readonly ISslCommerzService _sslCommerz;
     private readonly SslCommerzOptions _sslOptions;
     private readonly ILogger<PaymentController> _logger;
+    private readonly CustomerPaymentPostingService _customerPaymentPostingService;
 
     public PaymentController(
         ApplicationDbContext db,
@@ -34,7 +36,8 @@ public class PaymentController : Controller
         IBusinessSettingsFacade settingsFacade,
         ISslCommerzService sslCommerz,
         IOptions<SslCommerzOptions> sslOptions,
-        ILogger<PaymentController> logger)
+        ILogger<PaymentController> logger,
+        CustomerPaymentPostingService customerPaymentPostingService)
     {
         _db = db;
         _paymentFacade = paymentFacade;
@@ -44,6 +47,7 @@ public class PaymentController : Controller
         _sslCommerz = sslCommerz;
         _sslOptions = sslOptions.Value;
         _logger = logger;
+        _customerPaymentPostingService = customerPaymentPostingService;
     }
 
     [HttpGet]
@@ -241,8 +245,8 @@ public class PaymentController : Controller
         if (!ValidationRules.IsValidPhone(model.PayerPhone))
             ModelState.AddModelError(nameof(model.PayerPhone), ValidationRules.PhoneErrorMessage);
 
-        if (model.Amount < 10m || model.Amount > ValidationRules.MaxDecimalValue)
-            ModelState.AddModelError(nameof(model.Amount), "Amount must be between 10.00 and 999,999,999.00 BDT.");
+        if (model.Amount < 10m || model.Amount > 500000m)
+            ModelState.AddModelError(nameof(model.Amount), "SSLCommerz amounts must be between 10.00 and 500,000.00 BDT.");
 
         if (model.PaymentKind == "CustomerReceipt" && model.CustomerId.HasValue)
         {
@@ -273,35 +277,11 @@ public class PaymentController : Controller
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
             return Forbid();
 
-        var settings = (await _settingsFacade.GetBusinessSettingsesAsync()).FirstOrDefault();
-        var currency = string.IsNullOrWhiteSpace(settings?.CurrencyCode) ? "BDT" : settings.CurrencyCode.ToUpperInvariant();
-        var tranId = $"SS-{DateTime.UtcNow:yyyyMMddHHmmss}-{Random.Shared.Next(1000, 9999)}";
+        var currency = "BDT";
+        var tranId = $"SS{Guid.NewGuid():N}"[..30];
 
-        var callbackBase = $"{Request.Scheme}://{Request.Host}";
-        var initResult = await _sslCommerz.InitiatePaymentAsync(new SslCommerzInitRequest
-        {
-            TransactionId = tranId,
-            TotalAmount = decimal.Round(model.Amount, 2, MidpointRounding.AwayFromZero),
-            Currency = currency,
-            SuccessUrl = $"{callbackBase}{Url.Action(nameof(Success))}",
-            FailUrl = $"{callbackBase}{Url.Action(nameof(Fail))}",
-            CancelUrl = $"{callbackBase}{Url.Action(nameof(Cancel))}",
-            IpnUrl = $"{callbackBase}{Url.Action(nameof(Ipn))}",
-            CustomerName = model.PayerName.Trim(),
-            CustomerEmail = model.PayerEmail.Trim(),
-            CustomerPhone = model.PayerPhone.Trim(),
-            CustomerAddress = string.IsNullOrWhiteSpace(model.PayerAddress) ? "N/A" : model.PayerAddress.Trim(),
-            ProductName = string.IsNullOrWhiteSpace(model.ProductName) ? "SmartStock Payment" : model.ProductName.Trim(),
-            ValueA = model.SaleId?.ToString(CultureInfo.InvariantCulture)
-        });
-
-        if (!initResult.Succeeded || string.IsNullOrWhiteSpace(initResult.GatewayPageUrl))
-        {
-            ModelState.AddModelError(string.Empty, initResult.FailedReason ?? "Failed to initiate SSLCommerz payment session.");
-            await LoadFormOptionsAsync();
-            return View(model);
-        }
-
+        // Save the attempt before hosted checkout. The gateway can return an IPN
+        // almost immediately after initiation, so callbacks must always find a row.
         var doc = new Document
         {
             DocumentKind = "Payment",
@@ -322,24 +302,55 @@ public class PaymentController : Controller
             CustomerId = model.PaymentKind == "CustomerReceipt" ? model.CustomerId : null,
             SupplierId = model.PaymentKind == "SupplierPayment" ? model.SupplierId : null,
             PurchaseOrderId = model.PaymentKind == "SupplierPayment" ? model.PurchaseOrderId : null,
+            AppliedToSaleId = model.PaymentKind == "CustomerReceipt" ? model.SaleId : null,
             Amount = decimal.Round(model.Amount, 2, MidpointRounding.AwayFromZero),
             Method = "SSLCommerz",
-            ExternalReference = tranId,
-            ExternalEffectiveDate = DateTime.UtcNow.Date
+            ExternalReference = tranId
         };
         _db.Payments.Add(payment);
-
         _db.PaymentSettlementEvents.Add(new PaymentSettlementEvent
         {
             PaymentId = doc.DocumentId,
             EventNo = 1,
             SettlementStatus = "Initiated",
             ExternalReference = tranId,
-            EvidenceReference = initResult.SessionKey,
             RecordedByUserId = userId,
             RecordedUtc = DateTime.UtcNow
         });
+        await _db.SaveChangesAsync();
 
+        var callbackBase = $"{Request.Scheme}://{Request.Host}";
+        var initResult = await _sslCommerz.InitiatePaymentAsync(new SslCommerzInitRequest
+        {
+            TransactionId = tranId,
+            TotalAmount = payment.Amount,
+            Currency = currency,
+            SuccessUrl = $"{callbackBase}{Url.Action(nameof(Success))}",
+            FailUrl = $"{callbackBase}{Url.Action(nameof(Fail))}",
+            CancelUrl = $"{callbackBase}{Url.Action(nameof(Cancel))}",
+            IpnUrl = $"{callbackBase}{Url.Action(nameof(Ipn))}",
+            CustomerName = model.PayerName.Trim(),
+            CustomerEmail = model.PayerEmail.Trim(),
+            CustomerPhone = model.PayerPhone.Trim(),
+            CustomerAddress = string.IsNullOrWhiteSpace(model.PayerAddress) ? "N/A" : model.PayerAddress.Trim(),
+            ProductName = string.IsNullOrWhiteSpace(model.ProductName) ? "SmartStock Payment" : model.ProductName.Trim(),
+            ValueA = model.SaleId?.ToString(CultureInfo.InvariantCulture)
+        });
+
+        if (!initResult.Succeeded || string.IsNullOrWhiteSpace(initResult.GatewayPageUrl))
+        {
+            doc.Status = "Failed";
+            await AppendSettlementEventAsync(doc, payment, "GatewayInitFailed", tranId,
+                initResult.FailedReason ?? "SSLCommerz did not return a hosted checkout URL.");
+            await _db.SaveChangesAsync();
+            ModelState.AddModelError(string.Empty, initResult.FailedReason ?? "Failed to initiate SSLCommerz payment session.");
+            await LoadFormOptionsAsync();
+            return View(model);
+        }
+
+        var initialEvent = await _db.PaymentSettlementEvents.SingleAsync(x =>
+            x.PaymentId == doc.DocumentId && x.EventNo == 1);
+        initialEvent.EvidenceReference = initResult.SessionKey;
         await _db.SaveChangesAsync();
         return Redirect(initResult.GatewayPageUrl);
     }
@@ -412,14 +423,35 @@ public class PaymentController : Controller
         var validation = await _sslCommerz.ValidatePaymentAsync(valId);
         var amountMatches = Math.Abs(validation.Amount - payment.Amount) <= 0.01m;
         var tranMatches = string.Equals(validation.TransactionId, tranId, StringComparison.OrdinalIgnoreCase);
+        var currencyMatches = string.Equals(validation.Currency, doc.CurrencyCode, StringComparison.OrdinalIgnoreCase) &&
+                              string.Equals(doc.CurrencyCode, "BDT", StringComparison.OrdinalIgnoreCase);
 
-        if (validation.IsValid && amountMatches && tranMatches)
+        if (validation.IsValid && amountMatches && tranMatches && currencyMatches)
         {
+            if (payment.PaymentKind == "CustomerReceipt")
+            {
+                var posted = await _customerPaymentPostingService.PostValidatedPaymentAsync(
+                    payment.DocumentId, validation.Amount, validation.Currency, tranId,
+                    validation.RiskLevel, validation.ValId ?? validation.BankTransactionId ?? validation.CardType);
+
+                return View("Result", new PaymentResultViewModel
+                {
+                    Succeeded = posted.Succeeded && posted.Status == "Paid",
+                    Status = posted.Status,
+                    Title = posted.Status == "HeldForReview" ? "Payment Under Review" :
+                            posted.Succeeded ? "Payment Successful" : "Payment Not Posted",
+                    Message = posted.Message,
+                    TransactionId = tranId,
+                    Amount = payment.Amount,
+                    Currency = doc.CurrencyCode,
+                    PaymentDocumentId = doc.DocumentId
+                });
+            }
+
             await AppendSettlementEventAsync(doc, payment, "Paid", validation.ValId, validation.BankTransactionId ?? validation.CardType);
             doc.Status = "Paid";
             payment.ExternalEffectiveDate = DateTime.UtcNow.Date;
             await _db.SaveChangesAsync();
-
             return View("Result", new PaymentResultViewModel
             {
                 Succeeded = true,
@@ -434,7 +466,9 @@ public class PaymentController : Controller
         }
 
         var failureReason = validation.ErrorMessage ??
-            (!amountMatches ? "Paid amount does not match expected amount." : "Transaction validation failed.");
+            (!amountMatches ? "Paid amount does not match expected amount." :
+             !currencyMatches ? "Paid currency does not match the saved BDT payment attempt." :
+             !tranMatches ? "Transaction ID does not match the saved attempt." : "Transaction validation failed.");
         await AppendSettlementEventAsync(doc, payment, "ValidationFailed", valId, failureReason);
         doc.Status = "Failed";
         await _db.SaveChangesAsync();
@@ -543,9 +577,17 @@ public class PaymentController : Controller
             var validation = await _sslCommerz.ValidatePaymentAsync(valId);
             if (validation.IsValid &&
                 Math.Abs(validation.Amount - payment.Amount) <= 0.01m &&
-                string.Equals(validation.TransactionId, tranId, StringComparison.OrdinalIgnoreCase))
+                string.Equals(validation.TransactionId, tranId, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(validation.Currency, doc.CurrencyCode, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(doc.CurrencyCode, "BDT", StringComparison.OrdinalIgnoreCase))
             {
-                if (!doc.Status.Equals("Paid", StringComparison.OrdinalIgnoreCase))
+                if (payment.PaymentKind == "CustomerReceipt")
+                {
+                    await _customerPaymentPostingService.PostValidatedPaymentAsync(
+                        payment.DocumentId, validation.Amount, validation.Currency, tranId,
+                        validation.RiskLevel, validation.ValId ?? validation.BankTransactionId ?? "IPN verified");
+                }
+                else if (!doc.Status.Equals("Paid", StringComparison.OrdinalIgnoreCase))
                 {
                     await AppendSettlementEventAsync(doc, payment, "Paid", valId, validation.BankTransactionId ?? "IPN verified");
                     doc.Status = "Paid";
@@ -592,6 +634,32 @@ public class PaymentController : Controller
             RecordedByUserId = doc.CreatedByUserId,
             RecordedUtc = DateTime.UtcNow
         });
+    }
+
+    [Authorize(Roles = "Owner")]
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ApproveRisk(long id, string? reason)
+    {
+        var actor = CurrentUserId();
+        if (actor == Guid.Empty)
+            return Forbid();
+        var result = await _customerPaymentPostingService.ApproveHeldPaymentAsync(id, actor, reason);
+        TempData[result.Succeeded ? "SuccessMessage" : "ErrorMessage"] = result.Message;
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    [Authorize(Roles = "Owner")]
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> RejectRisk(long id, string reason)
+    {
+        var actor = CurrentUserId();
+        if (actor == Guid.Empty)
+            return Forbid();
+        var result = await _customerPaymentPostingService.RejectHeldPaymentAsync(id, actor, reason);
+        TempData[result.Succeeded ? "SuccessMessage" : "ErrorMessage"] = result.Message;
+        return RedirectToAction(nameof(Details), new { id });
     }
 
     private Guid CurrentUserId() =>
