@@ -1,0 +1,34 @@
+@using AIMS.Entities
+@model AIMS.Web.Ui.Models.PurchaseReceiptReportViewModel
+@{
+    ViewData["Title"] = "Purchase receipts";
+    Layout = "_PrivateLayout";
+    var warehouses = ViewBag.Warehouses as List<Warehouse> ?? new();
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div><span class="eyebrow">PURCHASE REPORT</span><h1>Purchase receipts</h1><p class="page-description">Posted goods receipts, supplier payable and inventory value from received lines.</p></div>
+        <div class="page-actions"><a asp-action="ExportPurchaseReceiptsCsv" asp-route-fromDate="@Model.FromDate.ToString("yyyy-MM-dd")" asp-route-toDate="@Model.ToDate.ToString("yyyy-MM-dd")" asp-route-warehouseId="@Model.WarehouseId" class="button button-secondary">Export CSV</a></div>
+    </section>
+    <section class="card" style="padding:20px">
+        <form method="get" asp-action="PurchaseReceipts" class="form-grid">
+            <label>From <input type="date" name="fromDate" value="@Model.FromDate.ToString("yyyy-MM-dd")" /></label>
+            <label>To <input type="date" name="toDate" value="@Model.ToDate.ToString("yyyy-MM-dd")" /></label>
+            <label>Warehouse <select name="warehouseId"><option value="">All assigned warehouses</option>@foreach (var w in warehouses) { <option value="@w.WarehouseId" selected="@(Model.WarehouseId == w.WarehouseId)">@w.Name</option> }</select></label>
+            <div class="page-actions" style="grid-column:1/-1"><button class="button button-primary" type="submit">Apply filters</button></div>
+        </form>
+    </section>
+    <section class="stats-grid">
+        <article class="stat-card"><div class="stat-label">Received inventory value</div><div class="stat-value">BDT @Model.TotalInventoryValue.ToString("N2")</div></article>
+        <article class="stat-card"><div class="stat-label">Supplier payable</div><div class="stat-value">BDT @Model.TotalPayable.ToString("N2")</div></article>
+    </section>
+    <section class="card"><div class="card-header"><h2 class="card-title">Posted goods receipts</h2><span class="text-muted">@Model.Rows.Count row(s), maximum 5,000</span></div>
+        <div class="table-wrap"><table class="data-table">
+            <thead><tr><th>Receipt</th><th>Date</th><th>Supplier</th><th>Warehouse</th><th class="text-right">Quantity</th><th class="text-right">Inventory value</th><th class="text-right">Payable</th></tr></thead>
+            <tbody>
+            @if (!Model.Rows.Any()) { <tr><td colspan="7">No posted goods receipts were found for this date range.</td></tr> }
+            @foreach (var x in Model.Rows) { <tr><td>@x.ReceiptNumber</td><td>@x.BusinessDate.ToLocalTime().ToString("dd MMM yyyy")</td><td>@x.SupplierName</td><td>@x.WarehouseName</td><td class="text-right tnum">@x.ReceivedQuantity.ToString("N2")</td><td class="text-right tnum">@x.CurrencyCode @x.InventoryValue.ToString("N2")</td><td class="text-right tnum">@x.CurrencyCode @x.PayableAmount.ToString("N2")</td></tr> }
+            </tbody>
+        </table></div>
+    </section>
+</main>
