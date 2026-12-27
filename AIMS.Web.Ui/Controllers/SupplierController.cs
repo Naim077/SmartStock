@@ -1,4 +1,7 @@
 ﻿using AIMS.Entities;
+using AIMS.DataAccess;
+using AIMS.Web.Ui.Models;
+using Microsoft.EntityFrameworkCore;
 using AIMS.Facade.Interface;
 using AIMS.Web.Ui.Validation;
 using Microsoft.AspNetCore.Authorization;
@@ -10,10 +13,12 @@ namespace AIMS.Web.Ui.Controllers;
 public class SupplierController : Controller
 {
     private readonly ISupplierFacade _supplierFacade;
+    private readonly ApplicationDbContext _db;
 
-    public SupplierController(ISupplierFacade supplierFacade)
+    public SupplierController(ISupplierFacade supplierFacade, ApplicationDbContext db)
     {
         _supplierFacade = supplierFacade;
+        _db = db;
     }
 
     [HttpGet]
@@ -44,6 +49,114 @@ public class SupplierController : Controller
         ViewBag.InactiveSuppliers = allSuppliers.Count(s => !s.IsActive);
 
         return View(suppliers.OrderBy(s => s.Name).ToList());
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Details(long id)
+    {
+        var supplier = await _supplierFacade.GetSupplierByIdAsync(id);
+        if (supplier == null)
+            return NotFound();
+
+        var receiptEntries = await (
+            from entry in _db.AccountEntries.AsNoTracking()
+            join posting in _db.Postings.AsNoTracking() on entry.PostingId equals posting.PostingId
+            join document in _db.Documents.AsNoTracking() on posting.DocumentId equals document.DocumentId
+            where entry.SupplierId == id && entry.EntryKind == "SupplierReceipt" &&
+                  entry.Side == "Credit" && document.Status == "Posted"
+            orderby posting.PostedUtc descending, entry.AccountEntryId descending
+            select new
+            {
+                EntryId = entry.AccountEntryId,
+                document.DocumentId,
+                DocumentNo = document.DocumentNo ?? ("GRN-" + document.DocumentId),
+                document.CurrencyCode,
+                entry.Amount,
+                posting.PostedUtc
+            }).ToListAsync();
+
+        var receiptEntryIds = receiptEntries.Select(x => x.EntryId).ToArray();
+        var receiptAllocations = receiptEntryIds.Length == 0
+            ? new Dictionary<long, decimal>()
+            : await _db.AccountAllocations.AsNoTracking()
+                .Where(x => receiptEntryIds.Contains(x.CreditEntryId))
+                .GroupBy(x => x.CreditEntryId)
+                .Select(g => new { EntryId = g.Key, Amount = g.Sum(x => x.Amount) })
+                .ToDictionaryAsync(x => x.EntryId, x => x.Amount);
+
+        var receiptRows = receiptEntries.Select(x =>
+        {
+            var allocated = receiptAllocations.GetValueOrDefault(x.EntryId);
+            var outstanding = Math.Max(0m, decimal.Round(x.Amount - allocated, 2, MidpointRounding.AwayFromZero));
+            return new SupplierLedgerReceiptRowViewModel
+            {
+                DocumentId = x.DocumentId,
+                DocumentNo = x.DocumentNo,
+                CurrencyCode = x.CurrencyCode,
+                PostedUtc = x.PostedUtc,
+                ReceiptAmount = x.Amount,
+                AllocatedAmount = allocated,
+                OutstandingAmount = outstanding
+            };
+        }).ToList();
+
+        var supplierPayments = await (
+            from payment in _db.Payments.AsNoTracking()
+            join document in _db.Documents.AsNoTracking() on payment.DocumentId equals document.DocumentId
+            join posting in _db.Postings.AsNoTracking()
+                on new { payment.DocumentId, VersionNo = document.CurrentVersionNo }
+                equals new { DocumentId = posting.DocumentId, posting.VersionNo }
+            join entry in _db.AccountEntries.AsNoTracking() on posting.PostingId equals entry.PostingId
+            where payment.SupplierId == id && payment.PaymentKind == "SupplierPayment" &&
+                  entry.SupplierId == id && entry.EntryKind == "SupplierPayment" &&
+                  entry.Side == "Debit" && document.Status == "Paid"
+            orderby posting.PostedUtc descending, payment.DocumentId descending
+            select new
+            {
+                payment.DocumentId,
+                DocumentNo = document.DocumentNo ?? ("PAY-" + document.DocumentId),
+                document.CurrencyCode,
+                payment.Amount,
+                payment.Method,
+                payment.ExternalReference,
+                posting.PostedUtc,
+                SettlementEntryId = entry.AccountEntryId
+            }).ToListAsync();
+
+        var settlementEntryIds = supplierPayments.Select(x => x.SettlementEntryId).ToArray();
+        var settlementAllocations = settlementEntryIds.Length == 0
+            ? new Dictionary<long, decimal>()
+            : await _db.AccountAllocations.AsNoTracking()
+                .Where(x => settlementEntryIds.Contains(x.DebitEntryId))
+                .GroupBy(x => x.DebitEntryId)
+                .Select(g => new { EntryId = g.Key, Amount = g.Sum(x => x.Amount) })
+                .ToDictionaryAsync(x => x.EntryId, x => x.Amount);
+
+        var paymentRows = supplierPayments.Select(x => new SupplierLedgerPaymentRowViewModel
+        {
+            DocumentId = x.DocumentId,
+            DocumentNo = x.DocumentNo,
+            CurrencyCode = x.CurrencyCode,
+            PostedUtc = x.PostedUtc,
+            Amount = x.Amount,
+            AllocatedAmount = settlementAllocations.GetValueOrDefault(x.SettlementEntryId),
+            Method = x.Method,
+            Reference = x.ExternalReference
+        }).ToList();
+
+        var totalReceipts = receiptRows.Sum(x => x.ReceiptAmount);
+        var outstanding = receiptRows.Sum(x => x.OutstandingAmount);
+        var totalPaid = paymentRows.Sum(x => x.AllocatedAmount);
+
+        return View(new SupplierLedgerViewModel
+        {
+            Supplier = supplier,
+            Receipts = receiptRows,
+            Payments = paymentRows,
+            TotalReceipts = totalReceipts,
+            TotalPaid = totalPaid,
+            Outstanding = outstanding
+        });
     }
 
     [HttpGet]
