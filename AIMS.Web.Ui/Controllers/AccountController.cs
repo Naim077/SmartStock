@@ -11,6 +11,8 @@ using Microsoft.Extensions.Logging;
 
 namespace AIMS.Web.Ui.Controllers;
 
+[Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("Authentication")]
+
 public class AccountController : Controller
 {
     private readonly UserManager<IdentityUser<Guid>> _userManager;
