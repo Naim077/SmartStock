@@ -1,0 +1,25 @@
+@model AIMS.Web.Ui.Models.OpeningBalanceImportPreviewViewModel
+@{
+    ViewData["Title"] = "Opening balance import preview";
+    Layout = "_PrivateLayout";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading"><div><span class="eyebrow">IMPORT VALIDATION</span><h1>Preview batch #@Model.ImportBatchId</h1><p class="page-description">@Model.SourceName · @Model.SourceRowCount row(s)</p></div><a asp-action="Index" class="button button-secondary">Back</a></section>
+    @if (TempData["SuccessMessage"] != null) { <div class="notice notice-success">@TempData["SuccessMessage"]</div> }
+    @if (TempData["ErrorMessage"] != null) { <div class="notice notice-warning">@TempData["ErrorMessage"]</div> }
+    @if (TempData["InfoMessage"] != null) { <div class="notice notice-info">@TempData["InfoMessage"]</div> }
+    <section class="stats-grid"><article class="stat-card"><div class="stat-label">Valid rows</div><div class="stat-value">@Model.ValidCount</div></article><article class="stat-card"><div class="stat-label">Validation errors</div><div class="stat-value">@Model.ErrorCount</div></article><article class="stat-card"><div class="stat-label">Status</div><div class="stat-value">@Model.ValidationStatus</div></article></section>
+    <section class="card"><div class="table-wrap"><table class="data-table"><thead><tr><th>CSV row</th><th>Type</th><th>Party</th><th>Party ID</th><th>Amount</th><th>Source reference</th><th>Validation</th></tr></thead><tbody>
+    @foreach (var row in Model.Rows) { <tr><td>@row.SourceRowNumber</td><td>@row.Type</td><td>@row.PartyName</td><td>@row.PartyId</td><td>BDT @row.Amount.ToString("N2")</td><td>@row.SourceReference</td><td>@if (row.Errors.Count == 0) { <span>Valid</span> } else { <ul>@foreach (var error in row.Errors) { <li>@error</li> }</ul> }</td></tr> }
+    </tbody></table></div></section>
+    <section class="page-actions">
+        @if (!Model.IsConfirmed && Model.ValidationStatus == "Valid" && Model.Rows.Count > 0) {
+            <form asp-action="Confirm" asp-route-id="@Model.ImportBatchId" method="post">
+                @Html.AntiForgeryToken()
+                <button type="submit" class="button button-primary" data-confirm="Post all opening balances in one transaction? This cannot be repeated.">Owner approve and post all rows</button>
+            </form>
+        }
+        else if (Model.IsConfirmed) { <span class="notice notice-success">This import has been posted. Duplicate confirmation is disabled.</span> }
+        else { <span class="notice notice-warning">Resolve every row error and upload a corrected CSV before posting.</span> }
+    </section>
+</main>
