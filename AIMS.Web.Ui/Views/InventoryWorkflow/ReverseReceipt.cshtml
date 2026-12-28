@@ -81,6 +81,10 @@
                 <form asp-controller="InventoryWorkflow" asp-action="ReverseReceipt" method="post" class="form-stack">
                     @Html.AntiForgeryToken()
                     <input asp-for="OriginalGoodsReceiptId" type="hidden" />
+                    @if (Model.HasDraftReversal)
+                    {
+                        <input asp-for="Reason" type="hidden" value="@Model.ExistingReason" />
+                    }
                     <div asp-validation-summary="ModelOnly" class="validation-summary-errors" role="alert"></div>
                     @if (!Model.HasDraftReversal)
                     {
