@@ -351,8 +351,21 @@ public class CustomerController : Controller
             return RedirectToAction(nameof(Index));
         }
 
-        // Rotate the security stamp so an older invitation link cannot also be used.
-        await _userManager.UpdateSecurityStampAsync(user);
+        // Keep the pending account locked and rotate its security stamp so any
+        // older invitation link is invalidated before a replacement is generated.
+        var stampResult = await _userManager.UpdateSecurityStampAsync(user);
+        var lockoutEnabledResult = stampResult.Succeeded
+            ? await _userManager.SetLockoutEnabledAsync(user, true)
+            : stampResult;
+        var lockoutResult = lockoutEnabledResult.Succeeded
+            ? await _userManager.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue)
+            : lockoutEnabledResult;
+        if (!lockoutResult.Succeeded)
+        {
+            TempData["ErrorMessage"] = "The pending invitation could not be refreshed. Please try again or repair the account.";
+            return RedirectToAction(nameof(Index));
+        }
+
         var token = await _userManager.GeneratePasswordResetTokenAsync(user);
         var invitationUrl = Url.Action(
             "AcceptInvitation",
