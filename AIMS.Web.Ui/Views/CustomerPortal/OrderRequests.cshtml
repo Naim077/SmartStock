@@ -6,7 +6,10 @@
 <main class="main-content" id="main-content">
     <section class="page-heading">
         <div><span class="eyebrow">CUSTOMER PORTAL</span><h1>My order requests</h1><p class="page-description">Follow review decisions and draft-sale preparation for your requests.</p></div>
-        <div class="page-actions"><a asp-action="NewOrderRequest" class="button button-primary">New order request</a></div>
+        @if (ViewBag.IsReadOnly != true)
+        {
+            <div class="page-actions"><a asp-action="NewOrderRequest" class="button button-primary">New order request</a></div>
+        }
     </section>
     @if (TempData["SuccessMessage"] != null) { <div class="notice notice-success" role="status">@TempData["SuccessMessage"]</div> }
     @if (TempData["ErrorMessage"] != null) { <div class="notice notice-warning" role="alert">@TempData["ErrorMessage"]</div> }
@@ -31,7 +34,7 @@
                 <strong>Indicative total: @request.CurrencyCode @request.RequestedTotal.ToString("N2")</strong>
                 @if (!string.IsNullOrWhiteSpace(request.RejectionReason)) { <p class="notice notice-warning">@request.RejectionReason</p> }
                 @if (request.ConvertedSaleId.HasValue) { <p>Draft sale prepared: #@request.ConvertedSaleId. Staff will review availability and confirm separately.</p> }
-                @if (request.Status == "Submitted")
+                @if (ViewBag.IsReadOnly != true && request.Status == "Submitted")
                 {
                     <form asp-action="CancelOrderRequest" method="post">
                         @Html.AntiForgeryToken()
