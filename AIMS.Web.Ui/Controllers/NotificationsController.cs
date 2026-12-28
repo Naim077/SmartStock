@@ -181,10 +181,26 @@ public sealed class NotificationsController : Controller
             if (alert.ProductBatchId.HasValue)
                 return visibleBatchIds.Contains(alert.ProductBatchId.Value);
 
+            // Low-stock keys are LowStock:{warehouseId}:{productId}.
+            // Product-level reconciliation keys are
+            // StockReconciliation:Product:{warehouseId}:{productId}.
+            // Unknown key formats fail closed so they cannot broaden warehouse access.
             var parts = alert.ConditionKey.Split(':');
-            return parts.Length >= 3 &&
-                   long.TryParse(parts[1], out var warehouseId) &&
-                   allowedWarehouseIds.Contains(warehouseId);
+            long warehouseId;
+            var hasWarehouseScope =
+                parts.Length >= 3 &&
+                parts[0] == "LowStock" &&
+                long.TryParse(parts[1], out warehouseId);
+
+            if (!hasWarehouseScope &&
+                parts.Length >= 4 &&
+                parts[0] == "StockReconciliation" &&
+                parts[1] == "Product")
+            {
+                hasWarehouseScope = long.TryParse(parts[2], out warehouseId);
+            }
+
+            return hasWarehouseScope && allowedWarehouseIds.Contains(warehouseId);
         }).ToList();
     }
 
