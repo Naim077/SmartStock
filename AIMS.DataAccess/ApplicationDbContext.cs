@@ -770,6 +770,10 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, Identi
             .HasPrincipalKey("LineId", "DocumentId", "ProductId")
             .OnDelete(DeleteBehavior.NoAction);
 
+        modelBuilder.Entity<GoodsReceiptReversal>()
+            .HasIndex(x => x.OriginalGoodsReceiptId)
+            .IsUnique();
+
         // FK_GRNReversal_Document
         modelBuilder.Entity<GoodsReceiptReversal>()
             .HasOne<Document>()
