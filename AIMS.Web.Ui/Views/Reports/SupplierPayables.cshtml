@@ -18,7 +18,7 @@
     <section class="card">
         <div class="card-header"><h2 class="card-title">Open supplier payables</h2><span class="text-muted">As of @Model.AsOfDate.ToString("dd MMM yyyy")</span></div>
         <div class="table-wrap"><table class="data-table">
-            <thead><tr><th>Supplier</th><th>Goods receipt</th><th>Date</th><th class="text-right">Payable</th><th class="text-right">Paid / allocated</th><th class="text-right">Outstanding</th></tr></thead>
+            <thead><tr><th>Supplier</th><th>Goods receipt / opening source</th><th>Date</th><th class="text-right">Payable</th><th class="text-right">Paid / allocated</th><th class="text-right">Outstanding</th></tr></thead>
             <tbody>
             @if (!Model.Rows.Any()) { <tr><td colspan="6">No outstanding supplier payables were found.</td></tr> }
             @foreach (var row in Model.Rows)
