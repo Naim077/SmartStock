@@ -293,8 +293,7 @@ public sealed class InventoryWorkflowController : Controller
         {
             await tx.RollbackAsync();
             _db.ChangeTracker.Clear();
-            _logger.LogError(exception, "Could not {Action} purchase order {DocumentId}.",
-                shortClose ? "short-close" : "cancel", id);
+            // The controller returns a safe error message after rolling the transaction back.
             TempData["ErrorMessage"] = "The purchase order could not be closed. No inventory quantities were changed.";
         }
 
