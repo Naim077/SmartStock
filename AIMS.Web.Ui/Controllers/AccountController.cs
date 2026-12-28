@@ -82,7 +82,7 @@ public class AccountController : Controller
                 ModelState.AddModelError(
                     string.Empty,
                     "The initial Owner setup key is invalid or has not been configured on the server.");
-                await SetRegistrationAvailabilityAsync();
+                SetRegistrationAvailability(assignedRole == "Owner");
                 return View(model);
             }
 
@@ -102,7 +102,7 @@ public class AccountController : Controller
                 foreach (var error in result.Errors)
                     ModelState.AddModelError(string.Empty, error.Description);
 
-                await SetRegistrationAvailabilityAsync();
+                SetRegistrationAvailability(assignedRole == "Owner");
                 return View(model);
             }
 
@@ -126,7 +126,7 @@ public class AccountController : Controller
                 foreach (var error in roleResult.Errors)
                     ModelState.AddModelError(string.Empty, error.Description);
 
-                await SetRegistrationAvailabilityAsync();
+                SetRegistrationAvailability(assignedRole == "Owner");
                 return View(model);
             }
 
@@ -360,7 +360,12 @@ public class AccountController : Controller
     private async Task SetRegistrationAvailabilityAsync()
     {
         // Registration stays public. Only the first account on an empty database is Owner.
+        SetRegistrationAvailability(!await _userManager.Users.AnyAsync());
+    }
+
+    private void SetRegistrationAvailability(bool isInitialOwnerBootstrap)
+    {
         ViewBag.CanSelfRegister = true;
-        ViewBag.IsInitialOwnerBootstrap = !await _userManager.Users.AnyAsync();
+        ViewBag.IsInitialOwnerBootstrap = isInitialOwnerBootstrap;
     }
 }
