@@ -41,19 +41,19 @@ Redesign the existing SmartStock ASP.NET Core MVC application into a cohesive, p
 - Do not refactor backend architecture as part of UI work.
 
 
-## Implementation status — 27 December 2026
+## Implementation status — 28 December 2026
 
 Applied to this branch:
 - Shared light/dark design tokens and reusable workspace styling in `AIMS.Web.Ui/wwwroot/css/styles.css`.
-- Responsive dashboard redesign using the existing `DashboardViewModel` only.
+- Responsive dashboard redesign using `DashboardViewModel` with real ledger-backed metrics, including 30-day gross margin (Owner/Manager), top-five products over 30 days (Owner/Manager), and an accessible 30-day posted sales trend chart with daily data table (Owner/Manager/Sales Staff, role/warehouse scoped).
 - Dashboard financial summaries and recent aggregate transaction records restricted in the view to Owner/Manager; server-side authorization remains the security boundary.
 - Login/register visual palette aligned with the workspace.
-- Page-specific styles aligned for Products, Suppliers, Customers, Purchases and the AI Assistant.
+- Customer portal views and navigation implemented under `CustomerPortalController`.
+- Page-specific styles aligned for Products, Suppliers, Customers, Purchases, AI Assistant, Opening Balances, Physical Stock Counts, and Owner opening-balance receipts.
 - Mobile navigation drawer keyboard handling improved with inert closed state, focus movement, focus wrapping and Escape/backdrop support.
-- Design decisions and current SRS gaps recorded in `design-system/smartstock/MASTER.md`.
+- Added missing `#i-activity` SVG symbol used by the Physical counts navigation link in `_PrivateLayout.cshtml`.
+- Design decisions recorded in `design-system/smartstock/MASTER.md`.
 
-Not complete yet:
-- Every module view has not received page-specific visual QA/refinement.
-- SRS dashboard metrics absent from the current view model (gross margin, top-five products and 30-day sales trend) have not been fabricated.
-- Customer portal routes are not present in the current hardened MVC baseline and were not invented.
-- Build and role-based browser verification still need to be run in a .NET 10 environment.
+Remaining manual/environment verification:
+- Run live SQL Server migration/backfill, SMTP mailbox delivery, and SSLCommerz Sandbox callback verification as listed in `docs/RELEASE_VERIFICATION.md`.
+- Complete visual and keyboard/screen-reader QA across 360px/768px/1024px/1440px/1920px viewports with real role accounts.

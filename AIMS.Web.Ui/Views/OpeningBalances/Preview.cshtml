@@ -4,22 +4,89 @@
     Layout = "_PrivateLayout";
 }
 <main class="main-content" id="main-content">
-    <section class="page-heading"><div><span class="eyebrow">IMPORT VALIDATION</span><h1>Preview batch #@Model.ImportBatchId</h1><p class="page-description">@Model.SourceName · @Model.SourceRowCount row(s)</p></div><a asp-action="Index" class="button button-secondary">Back</a></section>
-    @if (TempData["SuccessMessage"] != null) { <div class="notice notice-success">@TempData["SuccessMessage"]</div> }
-    @if (TempData["ErrorMessage"] != null) { <div class="notice notice-warning">@TempData["ErrorMessage"]</div> }
-    @if (TempData["InfoMessage"] != null) { <div class="notice notice-info">@TempData["InfoMessage"]</div> }
-    <section class="stats-grid"><article class="stat-card"><div class="stat-label">Valid rows</div><div class="stat-value">@Model.ValidCount</div></article><article class="stat-card"><div class="stat-label">Validation errors</div><div class="stat-value">@Model.ErrorCount</div></article><article class="stat-card"><div class="stat-label">Status</div><div class="stat-value">@Model.ValidationStatus</div></article></section>
-    <section class="card"><div class="table-wrap"><table class="data-table"><thead><tr><th>CSV row</th><th>Type</th><th>Party</th><th>Party ID</th><th>Amount</th><th>Source reference</th><th>Validation</th></tr></thead><tbody>
-    @foreach (var row in Model.Rows) { <tr><td>@row.SourceRowNumber</td><td>@row.Type</td><td>@row.PartyName</td><td>@row.PartyId</td><td>BDT @row.Amount.ToString("N2")</td><td>@row.SourceReference</td><td>@if (row.Errors.Count == 0) { <span>Valid</span> } else { <ul>@foreach (var error in row.Errors) { <li>@error</li> }</ul> }</td></tr> }
-    </tbody></table></div></section>
-    <section class="page-actions">
-        @if (!Model.IsConfirmed && Model.ValidationStatus == "Valid" && Model.Rows.Count > 0) {
+    <section class="page-heading">
+        <div>
+            <span class="eyebrow">IMPORT VALIDATION</span>
+            <h1>Preview batch #@Model.ImportBatchId</h1>
+            <p class="page-description">@Model.SourceName · @Model.SourceRowCount row(s)</p>
+        </div>
+        <div class="page-actions">
+            <a asp-action="Index" class="button button-secondary">Back</a>
+        </div>
+    </section>
+
+    @if (TempData["SuccessMessage"] != null) { <div class="notice notice-success" role="status">@TempData["SuccessMessage"]</div> }
+    @if (TempData["ErrorMessage"] != null) { <div class="notice notice-warning" role="alert">@TempData["ErrorMessage"]</div> }
+    @if (TempData["InfoMessage"] != null) { <div class="notice notice-info" role="status">@TempData["InfoMessage"]</div> }
+
+    <section class="stats-grid" aria-label="Validation summary">
+        <article class="stat-card"><div class="stat-label">Valid rows</div><div class="stat-value">@Model.ValidCount</div></article>
+        <article class="stat-card"><div class="stat-label">Validation errors</div><div class="stat-value">@Model.ErrorCount</div></article>
+        <article class="stat-card"><div class="stat-label">Status</div><div class="stat-value module-stat-text">@Model.ValidationStatus</div></article>
+    </section>
+
+    <section class="card" aria-labelledby="preview-rows-heading">
+        <header class="card-header">
+            <h2 class="card-title" id="preview-rows-heading">Validated rows</h2>
+        </header>
+        <div class="table-wrap" role="region" aria-label="Opening balance validation rows" tabindex="0">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th scope="col" class="text-right">CSV row</th>
+                        <th scope="col">Type</th>
+                        <th scope="col">Party</th>
+                        <th scope="col" class="text-right">Party ID</th>
+                        <th scope="col" class="text-right">Amount</th>
+                        <th scope="col">Source reference</th>
+                        <th scope="col">Validation</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in Model.Rows)
+                    {
+                        <tr>
+                            <td class="text-right tnum">@row.SourceRowNumber</td>
+                            <td>@row.Type</td>
+                            <td>@row.PartyName</td>
+                            <td class="text-right tnum">@row.PartyId</td>
+                            <td class="text-right tnum nowrap">BDT @row.Amount.ToString("N2")</td>
+                            <td>@row.SourceReference</td>
+                            <td>
+                                @if (row.Errors.Count == 0)
+                                {
+                                    <span class="status status-success">Valid</span>
+                                }
+                                else
+                                {
+                                    <span class="status status-danger">Error</span>
+                                    <ul class="module-inline-list">
+                                        @foreach (var error in row.Errors) { <li>@error</li> }
+                                    </ul>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="module-form-actions">
+        @if (!Model.IsConfirmed && Model.ValidationStatus == "Valid" && Model.Rows.Count > 0)
+        {
             <form asp-action="Confirm" asp-route-id="@Model.ImportBatchId" method="post">
                 @Html.AntiForgeryToken()
                 <button type="submit" class="button button-primary" data-confirm="Post all opening balances in one transaction? This cannot be repeated.">Owner approve and post all rows</button>
             </form>
         }
-        else if (Model.IsConfirmed) { <span class="notice notice-success">This import has been posted. Duplicate confirmation is disabled.</span> }
-        else { <span class="notice notice-warning">Resolve every row error and upload a corrected CSV before posting.</span> }
+        else if (Model.IsConfirmed)
+        {
+            <div class="notice notice-success" role="status">This import has been posted. Duplicate confirmation is disabled.</div>
+        }
+        else
+        {
+            <div class="notice notice-warning" role="alert">Resolve every row error and upload a corrected CSV before posting.</div>
+        }
     </section>
 </main>

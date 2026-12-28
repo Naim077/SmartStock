@@ -139,6 +139,28 @@ public sealed class RoleBoundaryMetadataTests
 
         Assert.Equal("Owner,Manager", authorize.Roles);
     }
+
+    [Fact]
+    public void DashboardController_IsLimitedToEmployeeRoles()
+    {
+        var authorize = typeof(AIMS.Web.Ui.Controllers.DashboardController)
+            .GetCustomAttributes(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute), true)
+            .Cast<Microsoft.AspNetCore.Authorization.AuthorizeAttribute>()
+            .Single();
+
+        Assert.Equal("Owner,Manager,Sales Staff,Storekeeper", authorize.Roles);
+    }
+
+    [Fact]
+    public void DashboardViewModel_InitializesTrendAndTopProducts()
+    {
+        var model = new DashboardViewModel();
+
+        Assert.NotNull(model.SalesTrend30Days);
+        Assert.NotNull(model.TopProductsLast30Days);
+        Assert.Empty(model.SalesTrend30Days);
+        Assert.Empty(model.TopProductsLast30Days);
+    }
 }
 
 public sealed class StockCountSessionLineViewModelTests

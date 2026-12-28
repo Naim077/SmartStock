@@ -51,27 +51,26 @@ Dark mode tokens are defined alongside light tokens in `AIMS.Web.Ui/wwwroot/css/
 9. Do not create customer portal navigation until authenticated customer portal controllers/actions and authorization exist.
 10. Do not add charts or KPI values unless backed by actual server-side data.
 
-## 4. SRS v1.5 alignment and current gaps
+## 4. SRS v1.5 alignment and current status
 
-SRS v1.5 defines five intended roles: Owner, Manager, Sales Staff, Storekeeper and Customer. The current hardened MVC authorization matrix covers four employee roles. The supplied branch currently has no customer portal controller or corresponding Customer role, so a portal was not fabricated.
+SRS v1.5 defines five intended roles: Owner, Manager, Sales Staff, Storekeeper and Customer. The hardened MVC application now covers all four employee roles plus the Customer self-service portal (`CustomerPortalController`).
 
-The current dashboard view model exposes inventory value, active products, units on hand, low/out-of-stock counts, today's sales/invoice count, open/draft purchase orders, stock-alert rows and recent activity. The dashboard redesign uses those values only. It does not invent gross margin, top-five product aggregates or a transaction-derived 30-day sales trend, which the SRS specifies but the current view model does not supply.
+The dashboard view model exposes inventory value, active products, units on hand, low/out-of-stock counts, today's sales/invoice count, open/draft purchase orders, stock-alert rows, recent activity, 30-day gross margin (net of posted sales returns and recovered inventory value), top-five products over 30 days, and a 30-day posted sales trend with an accessible daily data table.
 
-Financial summaries and recent aggregate transaction records are shown only to Owner/Manager. Sales Staff and Storekeeper retain operational stock/product views. This UI restriction supplements rather than replaces controller authorization.
+Financial summaries, gross margin, top products, and recent aggregate transaction records are shown only to Owner/Manager. Sales Staff sees their own scoped sales summary and trend; Storekeeper retains operational stock/product views. This UI restriction supplements rather than replaces controller authorization.
 
 ## 5. Implemented in this branch
 
 - Shared workspace palette, typography, navigation, cards, KPI surfaces, tables, status treatments, controls, modal and responsive refinements.
-- Dashboard layout redesigned using existing server view model properties only.
-- Dashboard financial cards and recent transaction activity gated to Owner/Manager; stock overview link shown to Owner/Manager/Storekeeper; Sales Staff retains allowed sale action.
+- Dashboard layout with real ledger-backed 30-day gross margin, top-five products, and accessible 30-day sales trend bar chart + table.
+- Consistent card/filter/form styling and accessible table regions across Opening Balances, Physical Stock Counts, and Owner opening-balance receipt views.
+- Fixed missing `#i-activity` SVG symbol in `_PrivateLayout.cshtml`.
 - Login/register branding aligned to the blue workspace palette.
-- Mobile drawer now applies `inert` and `aria-hidden` while closed, moves focus on open, wraps keyboard focus and handles Escape/backdrop close.
+- Mobile drawer applies `inert` and `aria-hidden` while closed, moves focus on open, wraps keyboard focus and handles Escape/backdrop close.
 
 ## 6. Remaining validation
 
-- Build `AIMS.slnx` with the repository's .NET 10 SDK and inspect the exit code.
-- Test Owner, Manager, Sales Staff and Storekeeper navigation with real accounts.
-- Inspect customer portal requirements before implementing Customer role/routes.
+- Complete live SQL Server, SMTP, and SSLCommerz Sandbox verification per `docs/RELEASE_VERIFICATION.md`.
+- Test Owner, Manager, Sales Staff, Storekeeper, and Customer navigation with real accounts.
 - Visually verify 360, 390, 768, 1024, 1440 and 1920px widths.
-- Review all remaining module views (Products, Categories, Suppliers, Customers, Purchases, Sales, Payments, Stock, Workflows, Reports, Smart Reorder, AI Assistant, Users, Audit Log, Warehouses and Settings) for layout and component consistency.
 - Run keyboard-only and screen-reader smoke tests on login, sale, receiving, stock count and reports.

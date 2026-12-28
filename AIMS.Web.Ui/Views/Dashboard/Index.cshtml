@@ -67,6 +67,12 @@
         @if (canViewFinancials)
         {
             <article class="stat-card dashboard-stat-card">
+                <div class="stat-label">30-day gross margin</div>
+                <div class="stat-value"><span class="currency">@Model.CurrencyCode</span>@Model.GrossMarginLast30Days.ToString("N2")</div>
+                <p class="stat-meta">@Model.GrossMarginPercentLast30Days.ToString("N1")% margin · Net sales @Model.CurrencyCode @Model.NetSalesLast30Days.ToString("N2")</p>
+                <span class="stat-icon" aria-hidden="true"><svg class="icon"><use href="#i-chart"></use></svg></span>
+            </article>
+            <article class="stat-card dashboard-stat-card">
                 <div class="stat-label">Open purchase orders</div>
                 <div class="stat-value">@Model.OpenPurchaseOrders.ToString("N0")</div>
                 <p class="stat-meta">@Model.DraftPurchaseOrders.ToString("N0") draft(s)</p>
@@ -86,6 +92,138 @@
             <span class="stat-icon is-danger" aria-hidden="true"><svg class="icon"><use href="#i-alert"></use></svg></span>
         </article>
     </section>
+
+    @if (canViewSalesSummary && Model.SalesTrend30Days.Count > 0)
+    {
+        var maxTrend = Model.SalesTrend30Days.Max(p => p.NetSales);
+        var scaleMax = maxTrend > 0m ? maxTrend : 1m;
+        var totalTrendSales = Model.SalesTrend30Days.Sum(p => p.NetSales);
+        var totalTrendInvoices = Model.SalesTrend30Days.Sum(p => p.InvoiceCount);
+        var avgDailySales = totalTrendSales / Model.SalesTrend30Days.Count;
+
+        <div class="content-grid dashboard-content-grid @(canViewFinancials ? "" : "dashboard-content-single")">
+            <section class="card dashboard-panel" aria-labelledby="sales-trend-heading">
+                <header class="card-header">
+                    <div>
+                        <h2 class="card-title" id="sales-trend-heading">30-day sales trend</h2>
+                        <p class="card-subtitle">
+                            Posted sales from
+                            <time datetime="@Model.SalesTrend30Days.First().Date.ToString("yyyy-MM-dd")">@Model.SalesTrend30Days.First().Date.ToString("dd MMM")</time>
+                            to
+                            <time datetime="@Model.SalesTrend30Days.Last().Date.ToString("yyyy-MM-dd")">@Model.SalesTrend30Days.Last().Date.ToString("dd MMM yyyy")</time>
+                        </p>
+                    </div>
+                    @if (canViewReports)
+                    {
+                        <a asp-controller="Reports" asp-action="Sales" class="button button-secondary button-sm">Sales report</a>
+                    }
+                </header>
+                <div class="dashboard-trend-summary">
+                    <span><strong>Total:</strong> @Model.CurrencyCode @totalTrendSales.ToString("N2")</span>
+                    <span><strong>Daily avg:</strong> @Model.CurrencyCode @avgDailySales.ToString("N2")</span>
+                    <span><strong>Invoices:</strong> @totalTrendInvoices.ToString("N0")</span>
+                </div>
+                <div class="dashboard-trend-chart" role="img" aria-label="30-day posted sales bar chart totaling @Model.CurrencyCode @totalTrendSales.ToString("N2") across @totalTrendInvoices invoice(s).">
+                    <div class="trend-bars">
+                        @foreach (var point in Model.SalesTrend30Days)
+                        {
+                            var heightPct = maxTrend > 0m ? (double)Math.Max(2m, Math.Round(point.NetSales / scaleMax * 100m, 1)) : 2d;
+                            var isToday = point.Date.Date == Model.BusinessDate.Date;
+                            var barClass = point.NetSales > 0m
+                                ? (isToday ? "trend-bar is-active is-today" : "trend-bar is-active")
+                                : "trend-bar is-zero";
+                            <div class="@barClass" style="height:@heightPct.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)%"
+                                 title="@point.Date.ToString("dd MMM yyyy"): @Model.CurrencyCode @point.NetSales.ToString("N2") (@point.InvoiceCount invoice(s))"></div>
+                        }
+                    </div>
+                    <div class="trend-axis" aria-hidden="true">
+                        <span>@Model.SalesTrend30Days.First().Date.ToString("dd MMM")</span>
+                        <span>@Model.SalesTrend30Days[Model.SalesTrend30Days.Count / 2].Date.ToString("dd MMM")</span>
+                        <span>@Model.SalesTrend30Days.Last().Date.ToString("dd MMM")</span>
+                    </div>
+                </div>
+                @if (maxTrend == 0m)
+                {
+                    <p class="trend-empty-note">No posted sales were recorded in the last 30 days for your accessible locations.</p>
+                }
+                <details class="trend-data-details">
+                    <summary>View daily figures table</summary>
+                    <div class="table-wrap" role="region" aria-label="Daily sales totals for the last 30 days" tabindex="0">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Date</th>
+                                    <th scope="col" class="text-right">Invoices</th>
+                                    <th scope="col" class="text-right">Posted sales (@Model.CurrencyCode)</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var point in Model.SalesTrend30Days.OrderByDescending(p => p.Date))
+                                {
+                                    <tr>
+                                        <td class="nowrap">@point.Date.ToString("dd MMM yyyy")</td>
+                                        <td class="text-right tnum">@point.InvoiceCount.ToString("N0")</td>
+                                        <td class="text-right tnum">@point.NetSales.ToString("N2")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </details>
+            </section>
+
+            @if (canViewFinancials)
+            {
+                <section class="card dashboard-panel" aria-labelledby="top-products-heading">
+                    <header class="card-header">
+                        <div>
+                            <h2 class="card-title" id="top-products-heading">Top 5 products (30 days)</h2>
+                            <p class="card-subtitle">Ranked by net revenue from posted sales</p>
+                        </div>
+                        <a asp-controller="Product" asp-action="Index" class="button button-secondary button-sm">Products</a>
+                    </header>
+
+                    @if (Model.TopProductsLast30Days.Count == 0)
+                    {
+                        <div class="dashboard-empty">
+                            <svg class="icon" aria-hidden="true"><use href="#i-box"></use></svg>
+                            <strong>No product sales yet</strong>
+                            <p>Posted sales from the last 30 days will populate the top products ranking.</p>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="table-wrap" role="region" aria-label="Top five products in the last 30 days" tabindex="0">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Product</th>
+                                        <th scope="col" class="text-right">Qty sold</th>
+                                        <th scope="col" class="text-right">Revenue</th>
+                                        <th scope="col" class="text-right">Margin</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var item in Model.TopProductsLast30Days)
+                                    {
+                                        <tr>
+                                            <td>
+                                                <strong class="cell-title">@item.Name</strong>
+                                                <span class="cell-subtitle">@item.Sku</span>
+                                            </td>
+                                            <td class="text-right tnum nowrap">@item.QuantitySold.ToString("N2") @item.Unit</td>
+                                            <td class="text-right tnum nowrap">@Model.CurrencyCode @item.NetRevenue.ToString("N2")</td>
+                                            <td class="text-right tnum nowrap">@Model.CurrencyCode @item.GrossMargin.ToString("N2")</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </section>
+            }
+        </div>
+    }
 
     <div class="content-grid dashboard-content-grid @(canViewFinancials ? "" : "dashboard-content-single")">
         <section class="card dashboard-panel" aria-labelledby="stock-attention-heading">

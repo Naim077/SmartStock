@@ -66,8 +66,30 @@ public sealed class DashboardViewModel
     public int TodayInvoices { get; set; }
     public int OpenPurchaseOrders { get; set; }
     public int DraftPurchaseOrders { get; set; }
+    public decimal NetSalesLast30Days { get; set; }
+    public decimal CostOfGoodsSoldLast30Days { get; set; }
+    public decimal GrossMarginLast30Days { get; set; }
+    public decimal GrossMarginPercentLast30Days { get; set; }
+    public List<DashboardSalesTrendPointViewModel> SalesTrend30Days { get; set; } = new();
+    public List<DashboardTopProductViewModel> TopProductsLast30Days { get; set; } = new();
     public List<DashboardStockRowViewModel> StockAlerts { get; set; } = new();
     public List<DashboardActivityViewModel> RecentActivity { get; set; } = new();
+}
+public sealed class DashboardSalesTrendPointViewModel
+{
+    public DateTime Date { get; set; }
+    public decimal NetSales { get; set; }
+    public int InvoiceCount { get; set; }
+}
+public sealed class DashboardTopProductViewModel
+{
+    public long ProductId { get; set; }
+    public string Name { get; set; } = "";
+    public string Sku { get; set; } = "";
+    public string Unit { get; set; } = "";
+    public decimal QuantitySold { get; set; }
+    public decimal NetRevenue { get; set; }
+    public decimal GrossMargin { get; set; }
 }
 public sealed class DashboardStockRowViewModel
 {

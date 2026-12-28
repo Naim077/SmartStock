@@ -10,34 +10,49 @@
         <div><span class="eyebrow">COUNTER PAYMENT</span><h1>Record opening-balance receipt</h1><p class="page-description">Owner-only counter settlement for approved customer opening receivables. This balance cannot be paid through the online invoice checkout.</p></div>
         <a asp-action="Index" class="button button-secondary">Back to payments</a>
     </section>
-    <form asp-action="RecordCustomerOpeningReceipt" method="post" class="card" style="padding:24px">
-        @Html.AntiForgeryToken()
-        <input asp-for="RequestKey" type="hidden" />
-        <div asp-validation-summary="ModelOnly" class="text-danger"></div>
-        <div class="form-grid">
-            <label>Customer
-                <select asp-for="CustomerId" class="form-control" required>
-                    <option value="">Select customer</option>
-                    @foreach (var source in sources) { <option value="@source.Id" selected="@(Model.CustomerId == source.Id)">@source.Label</option> }
-                </select>
-                <span asp-validation-for="CustomerId" class="text-danger"></span>
-            </label>
-            <label>Amount to apply (BDT)
-                <input asp-for="Amount" type="number" min="0.01" step="0.01" class="form-control" required />
-                <span asp-validation-for="Amount" class="text-danger"></span>
-            </label>
-            <label>Payment method
-                <select asp-for="Method" id="openingReceiptMethod" class="form-control"><option value="Cash">Cash</option><option value="BankTransfer">Bank transfer</option><option value="Cheque">Cheque</option></select>
-            </label>
-            <label>Payment date <input asp-for="PaymentDate" type="date" class="form-control" required /></label>
-            <label id="openingCashTenderWrap">Cash tendered (BDT)
-                <input asp-for="CashTenderedAmount" id="openingCashTendered" type="number" min="0.01" step="0.01" class="form-control" />
-                <span asp-validation-for="CashTenderedAmount" class="text-danger"></span>
-            </label>
-            <label>Reference <input asp-for="Reference" maxlength="200" class="form-control" placeholder="Bank transfer or cheque reference" /></label>
+    <form asp-action="RecordCustomerOpeningReceipt" method="post" class="card">
+        <div class="card-body-padded">
+            @Html.AntiForgeryToken()
+            <input asp-for="RequestKey" type="hidden" />
+            <div asp-validation-summary="ModelOnly" class="text-danger" role="alert"></div>
+            <div class="form-grid">
+                <div class="field">
+                    <label asp-for="CustomerId">Customer</label>
+                    <select asp-for="CustomerId" class="form-control" required>
+                        <option value="">Select customer</option>
+                        @foreach (var source in sources) { <option value="@source.Id" selected="@(Model.CustomerId == source.Id)">@source.Label</option> }
+                    </select>
+                    <span asp-validation-for="CustomerId" class="text-danger"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="Amount">Amount to apply (BDT)</label>
+                    <input asp-for="Amount" type="number" min="0.01" step="0.01" class="form-control" required />
+                    <span asp-validation-for="Amount" class="text-danger"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="Method">Payment method</label>
+                    <select asp-for="Method" id="openingReceiptMethod" class="form-control"><option value="Cash">Cash</option><option value="BankTransfer">Bank transfer</option><option value="Cheque">Cheque</option></select>
+                </div>
+                <div class="field">
+                    <label asp-for="PaymentDate">Payment date</label>
+                    <input asp-for="PaymentDate" type="date" class="form-control" required />
+                </div>
+                <div class="field" id="openingCashTenderWrap">
+                    <label asp-for="CashTenderedAmount">Cash tendered (BDT)</label>
+                    <input asp-for="CashTenderedAmount" id="openingCashTendered" type="number" min="0.01" step="0.01" class="form-control" />
+                    <span asp-validation-for="CashTenderedAmount" class="text-danger"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="Reference">Reference</label>
+                    <input asp-for="Reference" maxlength="200" class="form-control" placeholder="Bank transfer or cheque reference" />
+                </div>
+            </div>
+            @if (sources.Count == 0) { <div class="notice notice-info" role="status" style="margin-top:16px">No customer has an unsettled approved opening balance.</div> }
+            <div class="module-form-actions">
+                <a asp-action="Index" class="button button-secondary">Cancel</a>
+                <button type="submit" class="button button-primary" disabled="@(sources.Count == 0)">Record opening receipt</button>
+            </div>
         </div>
-        @if (sources.Count == 0) { <div class="notice notice-info" style="margin-top:16px">No customer has an unsettled approved opening balance.</div> }
-        <div class="page-actions" style="margin-top:20px"><a asp-action="Index" class="button button-secondary">Cancel</a><button type="submit" class="button button-primary" disabled="@(sources.Count == 0)">Record opening receipt</button></div>
     </form>
 </main>
 @section Scripts {

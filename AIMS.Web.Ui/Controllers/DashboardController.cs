@@ -1,15 +1,18 @@
 using System.Security.Claims;
+using AIMS.DataAccess;
 using AIMS.Entities;
 using AIMS.Facade.Interface;
 using AIMS.Web.Ui.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace AIMS.Web.Ui.Controllers;
 
 [Authorize(Roles = "Owner,Manager,Sales Staff,Storekeeper")]
 public class DashboardController : Controller
 {
+    private readonly ApplicationDbContext _db;
     private readonly IProductFacade _products;
     private readonly IProductStockBalanceFacade _stock;
     private readonly ISaleFacade _sales;
@@ -20,6 +23,7 @@ public class DashboardController : Controller
     private readonly IBusinessSettingsFacade _settings;
 
     public DashboardController(
+        ApplicationDbContext db,
         IProductFacade products,
         IProductStockBalanceFacade stock,
         ISaleFacade sales,
@@ -29,6 +33,7 @@ public class DashboardController : Controller
         IWarehouseFacade warehouses,
         IBusinessSettingsFacade settings)
     {
+        _db = db;
         _products = products;
         _stock = stock;
         _sales = sales;
@@ -111,6 +116,11 @@ public class DashboardController : Controller
             .ToDictionary(x => x.DocumentId);
 
         var today = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone).Date;
+        var trendStartDate = today.AddDays(-29);
+        var trendEndExclusive = today.AddDays(1);
+        var isOwnerOrManager = User.IsInRole("Owner") || User.IsInRole("Manager");
+        var isSalesStaff = User.IsInRole("Sales Staff");
+
         var todayPostedDocumentIds = (await _postings.GetPostingsAsync())
             .Where(x => ToLocal(x.PostedUtc, zone).Date == today)
             .Select(x => x.DocumentId)
@@ -123,7 +133,132 @@ public class DashboardController : Controller
                 IsPosted(doc.Status))
             .ToList();
 
-        var purchaseOrders = User.IsInRole("Owner") || User.IsInRole("Manager")
+        var salesTrend = new List<DashboardSalesTrendPointViewModel>();
+        var topProducts = new List<DashboardTopProductViewModel>();
+        decimal netSales30 = 0m;
+        decimal cogs30 = 0m;
+        decimal grossMargin30 = 0m;
+        decimal grossMarginPercent30 = 0m;
+
+        if (isOwnerOrManager || isSalesStaff)
+        {
+            var postedSalesQuery =
+                from sale in _db.Sales.AsNoTracking()
+                join document in _db.Documents.AsNoTracking() on sale.DocumentId equals document.DocumentId
+                join posting in _db.Postings.AsNoTracking()
+                    on new { sale.DocumentId, VersionNo = document.CurrentVersionNo }
+                    equals new { posting.DocumentId, posting.VersionNo }
+                where document.Status == "Posted" &&
+                      allowedWarehouseIds.Contains(sale.WarehouseId) &&
+                      posting.BusinessDate >= trendStartDate &&
+                      posting.BusinessDate < trendEndExclusive
+                select new
+                {
+                    sale.DocumentId,
+                    document.CreatedByUserId,
+                    BusinessDate = posting.BusinessDate.Date,
+                    sale.TotalAmount
+                };
+
+            if (isSalesStaff)
+                postedSalesQuery = postedSalesQuery.Where(x => x.CreatedByUserId == currentUserId);
+
+            var postedSales30 = await postedSalesQuery.ToListAsync();
+            var postedSaleIds30 = postedSales30.Select(x => x.DocumentId).ToArray();
+
+            var dailyLookup = postedSales30
+                .GroupBy(x => x.BusinessDate)
+                .ToDictionary(
+                    g => g.Key,
+                    g => (Total: g.Sum(x => x.TotalAmount), Count: g.Count()));
+
+            for (var d = trendStartDate; d <= today; d = d.AddDays(1))
+            {
+                dailyLookup.TryGetValue(d, out var bucket);
+                salesTrend.Add(new DashboardSalesTrendPointViewModel
+                {
+                    Date = d,
+                    NetSales = bucket.Total,
+                    InvoiceCount = bucket.Count
+                });
+            }
+
+            if (isOwnerOrManager && postedSaleIds30.Length > 0)
+            {
+                var lineTotals = await _db.SaleLines.AsNoTracking()
+                    .Where(x => postedSaleIds30.Contains(x.DocumentId))
+                    .GroupBy(x => new { x.ProductId, x.ProductNameSnapshot, x.UnitSnapshot })
+                    .Select(g => new
+                    {
+                        g.Key.ProductId,
+                        g.Key.ProductNameSnapshot,
+                        g.Key.UnitSnapshot,
+                        Quantity = g.Sum(x => x.Quantity),
+                        NetAmount = g.Sum(x => x.NetAmount),
+                        CogsValue = g.Sum(x => x.CogsValue)
+                    })
+                    .ToListAsync();
+
+                var returnTotals30 = await (
+                    from line in _db.SalesReturnLines.AsNoTracking()
+                    join header in _db.SalesReturns.AsNoTracking()
+                        on line.DocumentId equals header.DocumentId
+                    join document in _db.Documents.AsNoTracking()
+                        on header.DocumentId equals document.DocumentId
+                    join posting in _db.Postings.AsNoTracking()
+                        on new { document.DocumentId, VersionNo = document.CurrentVersionNo }
+                        equals new { posting.DocumentId, posting.VersionNo }
+                    where postedSaleIds30.Contains(header.OriginalSaleId) &&
+                          document.DocumentKind == "SalesReturn" &&
+                          document.Status == "Posted" &&
+                          posting.BusinessDate < trendEndExclusive
+                    group line by header.OriginalSaleId into grouped
+                    select new
+                    {
+                        SaleId = grouped.Key,
+                        CreditAmount = grouped.Sum(x => x.CreditAmount),
+                        RecoveredInventoryValue = grouped.Sum(x => x.RestockValue)
+                    }).ToListAsync();
+
+                var grossSales30 = postedSales30.Sum(x => x.TotalAmount);
+                var grossCogs30 = lineTotals.Sum(x => x.CogsValue);
+                var totalReturnCredit = returnTotals30.Sum(x => x.CreditAmount);
+                var totalRecoveredValue = returnTotals30.Sum(x => x.RecoveredInventoryValue);
+
+                netSales30 = Math.Max(0m, grossSales30 - totalReturnCredit);
+                cogs30 = Math.Max(0m, grossCogs30 - totalRecoveredValue);
+                grossMargin30 = netSales30 - cogs30;
+                grossMarginPercent30 = netSales30 > 0m
+                    ? decimal.Round(grossMargin30 / netSales30 * 100m, 2)
+                    : 0m;
+
+                var skuLookup = products.ToDictionary(x => x.ProductId, x => x.Sku);
+                topProducts = lineTotals
+                    .GroupBy(x => x.ProductId)
+                    .Select(g =>
+                    {
+                        var first = g.First();
+                        var rev = g.Sum(x => x.NetAmount);
+                        var cogs = g.Sum(x => x.CogsValue);
+                        return new DashboardTopProductViewModel
+                        {
+                            ProductId = g.Key,
+                            Name = first.ProductNameSnapshot,
+                            Sku = skuLookup.GetValueOrDefault(g.Key, $"#{g.Key}"),
+                            Unit = first.UnitSnapshot,
+                            QuantitySold = g.Sum(x => x.Quantity),
+                            NetRevenue = rev,
+                            GrossMargin = rev - cogs
+                        };
+                    })
+                    .OrderByDescending(x => x.NetRevenue)
+                    .ThenByDescending(x => x.QuantitySold)
+                    .Take(5)
+                    .ToList();
+            }
+        }
+
+        var purchaseOrders = isOwnerOrManager
             ? (await _purchases.GetPurchaseOrdersAsync())
                 .Where(x => allowedWarehouseIds.Contains(x.WarehouseId))
                 .ToList()
@@ -175,6 +310,12 @@ public class DashboardController : Controller
             OpenPurchaseOrders = openPurchaseOrders.Count,
             DraftPurchaseOrders = openPurchaseOrders.Count(x =>
                 poDocs[x.DocumentId].Status.Equals("Draft", StringComparison.OrdinalIgnoreCase)),
+            NetSalesLast30Days = netSales30,
+            CostOfGoodsSoldLast30Days = cogs30,
+            GrossMarginLast30Days = grossMargin30,
+            GrossMarginPercentLast30Days = grossMarginPercent30,
+            SalesTrend30Days = salesTrend,
+            TopProductsLast30Days = topProducts,
             StockAlerts = stockRows
                 .Where(x => x.IsOutOfStock || x.Quantity <= x.ReorderPoint)
                 .OrderBy(x => x.Quantity)
