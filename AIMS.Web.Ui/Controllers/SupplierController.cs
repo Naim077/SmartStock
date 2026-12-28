@@ -136,6 +136,7 @@ public class SupplierController : Controller
                 payment.DocumentId,
                 DocumentNo = document.DocumentNo ?? ("PAY-" + document.DocumentId),
                 document.CurrencyCode,
+                document.Status,
                 payment.Amount,
                 payment.Method,
                 payment.ExternalReference,
@@ -195,6 +196,7 @@ public class SupplierController : Controller
             Amount = x.Amount,
             AllocatedAmount = settlementAllocations.GetValueOrDefault(x.SettlementEntryId),
             Method = x.Method,
+            Status = x.Status,
             Reference = x.ExternalReference
         }).ToList();
 
