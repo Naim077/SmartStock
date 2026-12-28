@@ -69,6 +69,7 @@ public sealed class CustomerOrderRequestLineViewModel
 
 public sealed class CustomerOrderRequestRowViewModel
 {
+    public string CustomerName { get; set; } = string.Empty;
     public long RequestId { get; set; }
     public DateTime CreatedUtc { get; set; }
     public string Status { get; set; } = string.Empty;
