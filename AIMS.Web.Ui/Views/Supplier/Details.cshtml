@@ -8,7 +8,7 @@
         <div>
             <span class="eyebrow">SUPPLIER ACCOUNT</span>
             <h1>@Model.Supplier.Name</h1>
-            <p class="page-description">Posted goods receipts, applied supplier settlements and remaining payable balance.</p>
+            <p class="page-description">Posted goods receipts, full reversals, applied supplier settlements and remaining payable balance.</p>
         </div>
         <div class="page-actions">
             <a asp-controller="Payment" asp-action="RecordSupplierPayment" asp-route-supplierId="@Model.Supplier.SupplierId" class="button button-primary">Record payment</a>
@@ -23,28 +23,30 @@
 
     <section class="stats-grid">
         <article class="stat-card"><div class="stat-label">Posted receipts</div><div class="stat-value">BDT @Model.TotalReceipts.ToString("N2")</div></article>
-        <article class="stat-card"><div class="stat-label">Allocated payments</div><div class="stat-value">BDT @Model.TotalPaid.ToString("N2")</div></article>
+        <article class="stat-card"><div class="stat-label">Supplier payments</div><div class="stat-value">BDT @Model.TotalPaid.ToString("N2")</div></article>
+        <article class="stat-card"><div class="stat-label">Reversed receipts</div><div class="stat-value">BDT @Model.TotalReversed.ToString("N2")</div></article>
         <article class="stat-card"><div class="stat-label">Outstanding payable</div><div class="stat-value">BDT @Model.Outstanding.ToString("N2")</div></article>
     </section>
 
     <section class="card">
         <div class="card-header">
-            <h2 class="card-title">Posted goods receipts</h2>
+            <h2 class="card-title">Goods receipts and reversals</h2>
             <span class="text-muted">@Model.Receipts.Count receipt(s)</span>
         </div>
         <div class="table-wrap">
             <table class="data-table">
-                <thead><tr><th>Receipt</th><th>Posting date</th><th class="text-right">Payable</th><th class="text-right">Allocated</th><th class="text-right">Outstanding</th></tr></thead>
+                <thead><tr><th>Receipt</th><th>Posting date</th><th>Status</th><th class="text-right">Payable</th><th class="text-right">Allocated / reversed</th><th class="text-right">Outstanding</th></tr></thead>
                 <tbody>
                 @if (!Model.Receipts.Any())
                 {
-                    <tr><td colspan="5">No posted supplier payable entries exist yet.</td></tr>
+                    <tr><td colspan="6">No posted supplier payable entries exist yet.</td></tr>
                 }
                 @foreach (var receipt in Model.Receipts)
                 {
                     <tr>
                         <td>@receipt.DocumentNo</td>
                         <td>@receipt.PostedUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
+                        <td><span class="status">@receipt.Status</span></td>
                         <td class="text-right tnum">@receipt.CurrencyCode @receipt.ReceiptAmount.ToString("N2")</td>
                         <td class="text-right tnum">@receipt.CurrencyCode @receipt.AllocatedAmount.ToString("N2")</td>
                         <td class="text-right tnum">@receipt.CurrencyCode @receipt.OutstandingAmount.ToString("N2")</td>
