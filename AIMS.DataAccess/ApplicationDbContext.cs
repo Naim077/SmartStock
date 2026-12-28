@@ -49,6 +49,7 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, Identi
     public DbSet<ImportBatch> ImportBatches { get; set; } = null!;
     public DbSet<JobRun> JobRuns { get; set; } = null!;
     public DbSet<NotificationDelivery> NotificationDeliveries { get; set; } = null!;
+    public DbSet<NotificationRead> NotificationReads { get; set; } = null!;
     public DbSet<OpeningAccountBalance> OpeningAccountBalances { get; set; } = null!;
     public DbSet<Payment> Payments { get; set; } = null!;
     public DbSet<RefundObligation> RefundObligations { get; set; } = null!;
@@ -505,6 +506,16 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, Identi
             .HasForeignKey("SuggestionId")
             .HasPrincipalKey("SuggestionId")
             .OnDelete(DeleteBehavior.NoAction);
+
+        // Per-user notification read state is independent of shared operational acknowledgement.
+        modelBuilder.Entity<NotificationRead>(entity =>
+        {
+            entity.HasKey(x => new { x.AlertId, x.UserId });
+            entity.ToTable("NotificationRead", "ss");
+            entity.HasIndex(x => new { x.UserId, x.ReadUtc });
+            entity.HasOne<Alert>().WithMany().HasForeignKey(x => x.AlertId).OnDelete(DeleteBehavior.NoAction);
+            entity.HasOne<UserProfile>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.NoAction);
+        });
 
         // FK_Alert_Batch
         modelBuilder.Entity<Alert>()
