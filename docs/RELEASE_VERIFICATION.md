@@ -87,3 +87,12 @@ As of this branch update, the repository changes can be validated by GitHub Acti
 - Verify a user with Sales Staff or Customer role cannot access `/Notifications`.
 - Confirm the page remains usable when there are no active alerts and when the alert list is large.
 - Note: acknowledgement is currently a shared operational alert acknowledgement, not an individual per-user read receipt. This version does not yet send email or generate purchase/sales workflow notifications.
+
+
+### 7.1 Per-user read/unread regression
+
+- Sign in as two employees who can see the same active alert. Mark it as read as Employee A; verify it remains unread for Employee B until B reads it.
+- Use Mark all as read as Employee A and verify only A's visible alerts are marked read. Confirm Employee B's unread count is unchanged.
+- Verify read timestamps are stored in UTC and the composite key prevents duplicate receipts for the same alert/account.
+- Verify Mark as read and Mark all as read are POST-only with antiforgery tokens and do not modify `Alert.AcknowledgedByUserId`, `Alert.AcknowledgedUtc`, stock balances, or alert resolution.
+- Verify Manager and Storekeeper cannot create read receipts for alerts belonging to unassigned warehouses; Sales Staff and Customer remain denied access.
