@@ -351,6 +351,10 @@ public sealed class InventoryPostingService : IInventoryPostingService
         if (snapshot == null)
             return "The reversal request snapshot is missing. Reopen the reversal request and try again.";
 
+        var snapshotHash = SHA256.HashData(Encoding.UTF8.GetBytes(snapshot.SnapshotJson));
+        if (!CryptographicOperations.FixedTimeEquals(snapshotHash, snapshot.PayloadHash))
+            return "The reversal request snapshot failed its integrity check. Reopen it and ask the Owner to review the request.";
+
         using var snapshotJson = JsonDocument.Parse(snapshot.SnapshotJson);
         if (!snapshotJson.RootElement.TryGetProperty("OriginalGoodsReceiptId", out var originalIdValue) ||
             !originalIdValue.TryGetInt64(out var originalReceiptId) ||
@@ -359,8 +363,10 @@ public sealed class InventoryPostingService : IInventoryPostingService
             return "The reversal request does not contain a valid original receipt and reason.";
 
         var reason = reasonValue.GetString()?.Trim();
-        if (string.IsNullOrWhiteSpace(reason) || reason.Length > 500)
+        if (string.IsNullOrWhiteSpace(reason) || reason.Length < 3 || reason.Length > 500)
             return "Enter a reversal reason between 3 and 500 characters.";
+        if (!string.Equals(document.DocumentNo, $"GRN-REV-{originalReceiptId}", StringComparison.Ordinal))
+            return "The reversal document reference does not match the original goods receipt.";
 
         var originalDocument = await _db.Documents.FromSqlInterpolated(
             $"SELECT * FROM [ss].[Document] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {originalReceiptId}")
