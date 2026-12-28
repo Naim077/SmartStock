@@ -108,9 +108,9 @@ public class CustomerController : Controller
             .SingleOrDefaultAsync(x => x.CustomerId == id);
         if (customer == null)
             return NotFound();
-        if (customer.IsWalkIn || string.IsNullOrWhiteSpace(customer.Email))
+        if (!customer.IsActive || customer.IsWalkIn || string.IsNullOrWhiteSpace(customer.Email))
         {
-            TempData["ErrorMessage"] = "Only a registered customer with an email address can receive a portal invitation.";
+            TempData["ErrorMessage"] = "Only an active registered customer with an email address can receive a portal invitation.";
             return RedirectToAction(nameof(Index));
         }
         if (customer.UserId.HasValue)
@@ -149,7 +149,10 @@ public class CustomerController : Controller
 
         if (!ModelState.IsValid)
         {
-            await PopulateExistingAccountStateAsync(model);
+            if (customer.IsActive)
+                await PopulateExistingAccountStateAsync(model);
+            else
+                model.HasConflictingAccount = true;
             return View(model);
         }
 
@@ -345,7 +348,6 @@ public class CustomerController : Controller
         var profile = await _db.UserProfiles.SingleOrDefaultAsync(x => x.UserId == customer.UserId.Value);
         if (user == null || profile == null ||
             !profile.MustChangePassword ||
-            user.EmailConfirmed ||
             !await _userManager.IsInRoleAsync(user, "Customer"))
         {
             TempData["InfoMessage"] = "This customer does not have a pending portal invitation. No new invitation was generated.";
