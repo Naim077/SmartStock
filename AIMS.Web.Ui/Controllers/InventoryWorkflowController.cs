@@ -147,6 +147,160 @@ public sealed class InventoryWorkflowController : Controller
         }
     }
 
+    [HttpPost]
+    [Authorize(Roles = "Owner,Manager")]
+    [ValidateAntiForgeryToken]
+    public Task<IActionResult> CancelPurchaseOrder(long id, string? reason) =>
+        ClosePurchaseOrderAsync(id, reason, shortClose: false);
+
+    [HttpPost]
+    [Authorize(Roles = "Owner,Manager")]
+    [ValidateAntiForgeryToken]
+    public Task<IActionResult> ShortClosePurchaseOrder(long id, string? reason) =>
+        ClosePurchaseOrderAsync(id, reason, shortClose: true);
+
+    private async Task<IActionResult> ClosePurchaseOrderAsync(long id, string? reason, bool shortClose)
+    {
+        var actor = ActorId();
+        if (actor == Guid.Empty)
+            return Forbid();
+
+        if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length < 3 || reason.Trim().Length > 500)
+        {
+            TempData["ErrorMessage"] = "Enter a reason between 3 and 500 characters.";
+            return RedirectToAction(nameof(PurchaseOrders));
+        }
+
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        try
+        {
+            var po = await _db.PurchaseOrders
+                .FromSqlInterpolated($"SELECT * FROM [ss].[PurchaseOrder] WITH (UPDLOCK,HOLDLOCK) WHERE [DocumentId]={id}")
+                .SingleOrDefaultAsync();
+            var document = await _db.Documents
+                .FromSqlInterpolated($"SELECT * FROM [ss].[Document] WITH (UPDLOCK,HOLDLOCK) WHERE [DocumentId]={id}")
+                .SingleOrDefaultAsync();
+
+            if (po == null || document == null || document.DocumentKind != "PurchaseOrder")
+            {
+                await tx.RollbackAsync();
+                return NotFound();
+            }
+
+            if (!await CanAccessWarehouseAsync(po.WarehouseId))
+            {
+                await tx.RollbackAsync();
+                return Forbid();
+            }
+
+            var allowedStatuses = shortClose
+                ? new[] { "Approved", "PartiallyReceived" }
+                : new[] { "Draft", "Approved" };
+            if (!allowedStatuses.Contains(document.Status, StringComparer.OrdinalIgnoreCase))
+            {
+                await tx.RollbackAsync();
+                TempData["ErrorMessage"] = shortClose
+                    ? "Only approved or partially received purchase orders can be short-closed."
+                    : "Only draft or approved purchase orders can be cancelled. Use short-close after any goods have been received.";
+                return RedirectToAction(nameof(PurchaseOrders));
+            }
+
+            var lines = await _db.PurchaseOrderLines
+                .FromSqlInterpolated($"SELECT * FROM [ss].[PurchaseOrderLine] WITH (UPDLOCK,HOLDLOCK) WHERE [DocumentId]={id}")
+                .OrderBy(x => x.LineId)
+                .ToListAsync();
+            if (lines.Count == 0)
+            {
+                await tx.RollbackAsync();
+                TempData["ErrorMessage"] = "A purchase order without lines cannot be closed.";
+                return RedirectToAction(nameof(PurchaseOrders));
+            }
+
+            if (!shortClose && lines.Any(x => x.NetReceivedQuantity > 0m))
+            {
+                await tx.RollbackAsync();
+                TempData["ErrorMessage"] = "This purchase order has received goods. Use short-close to close only the remaining quantity.";
+                return RedirectToAction(nameof(PurchaseOrders));
+            }
+
+            var hasUnpostedReceipt = await (
+                from receipt in _db.GoodsReceipts
+                join receiptDocument in _db.Documents on receipt.DocumentId equals receiptDocument.DocumentId
+                where receipt.PurchaseOrderId == id &&
+                      receiptDocument.Status == "Draft"
+                select receipt.DocumentId).AnyAsync();
+
+            if (hasUnpostedReceipt)
+            {
+                await tx.RollbackAsync();
+                TempData["ErrorMessage"] = "This purchase order has an unposted goods receipt. Post or cancel that receipt before closing the order.";
+                return RedirectToAction(nameof(PurchaseOrders));
+            }
+
+            var closedLines = 0;
+            foreach (var line in lines)
+            {
+                var outstanding = line.OrderedQuantity - line.NetReceivedQuantity - line.ClosedQuantity;
+                if (outstanding < 0m)
+                {
+                    await tx.RollbackAsync();
+                    TempData["ErrorMessage"] = "A purchase order line has inconsistent received or closed quantities. No changes were made.";
+                    return RedirectToAction(nameof(PurchaseOrders));
+                }
+
+                if (outstanding == 0m)
+                    continue;
+
+                line.ClosedQuantity = decimal.Round(
+                    line.ClosedQuantity + outstanding,
+                    2,
+                    MidpointRounding.AwayFromZero);
+                closedLines++;
+            }
+
+            if (closedLines == 0)
+            {
+                await tx.RollbackAsync();
+                TempData["ErrorMessage"] = "There is no outstanding quantity left to close.";
+                return RedirectToAction(nameof(PurchaseOrders));
+            }
+
+            var now = DateTime.UtcNow;
+            po.ClosedOrCancelledByUserId = actor;
+            po.ClosedOrCancelledUtc = now;
+            po.CloseReason = reason.Trim();
+            document.Status = shortClose ? "ShortClosed" : "Cancelled";
+
+            _db.Approvals.Add(new Approval
+            {
+                DocumentId = id,
+                VersionNo = document.CurrentVersionNo,
+                Purpose = "PurchaseOrder",
+                Decision = shortClose ? "ShortClosed" : "Cancelled",
+                Reason = reason.Trim(),
+                ReviewedByUserId = actor,
+                ReviewedUtc = now
+            });
+
+            await _db.SaveChangesAsync();
+            await tx.CommitAsync();
+
+            TempData["SuccessMessage"] = shortClose
+                ? "Purchase order short-closed. All remaining line quantities are now closed; received stock was not changed."
+                : "Purchase order cancelled. Its ordered quantities were closed; no stock or supplier ledger entries were changed.";
+        }
+        catch (Exception exception)
+        {
+            await tx.RollbackAsync();
+            _db.ChangeTracker.Clear();
+            _logger.LogError(exception, "Could not {Action} purchase order {DocumentId}.",
+                shortClose ? "short-close" : "cancel", id);
+            TempData["ErrorMessage"] = "The purchase order could not be closed. No inventory quantities were changed.";
+        }
+
+        return RedirectToAction(nameof(PurchaseOrders));
+    }
+
     [HttpGet]
     [Authorize(Roles = "Owner,Manager,Storekeeper")]
     public async Task<IActionResult> Receive(long id)
