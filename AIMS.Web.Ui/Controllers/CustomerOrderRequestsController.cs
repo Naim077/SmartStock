@@ -75,6 +75,7 @@ public sealed class CustomerOrderRequestsController : Controller
 
             return new CustomerOrderRequestRowViewModel
             {
+                CustomerName = customers.GetValueOrDefault(request.CustomerId)?.Name ?? $"Customer #{request.CustomerId}",
                 RequestId = request.CustomerOrderRequestId,
                 CreatedUtc = request.CreatedUtc,
                 Status = request.Status,
