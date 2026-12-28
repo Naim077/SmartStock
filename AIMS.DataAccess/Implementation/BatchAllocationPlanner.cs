@@ -47,9 +47,12 @@ public static class BatchAllocationPlanner
 
         if (expiryTracked)
         {
+            // An expiry-tracked item without an expiry date is not safe to issue.
+            // It remains visible in adjustment/count screens for correction, but
+            // it is not included in sales recommendations or fulfillment.
             return batches
-                .OrderBy(batch => batch.ExpiryDate.HasValue ? 0 : 1)
-                .ThenBy(batch => batch.ExpiryDate ?? DateTime.MaxValue)
+                .Where(batch => batch.ExpiryDate.HasValue)
+                .OrderBy(batch => batch.ExpiryDate!.Value.Date)
                 .ThenBy(batch => batch.FirstReceivedUtc ?? DateTime.MaxValue)
                 .ThenBy(batch => batch.ProductBatchId);
         }
@@ -72,6 +75,7 @@ public static class BatchAllocationPlanner
         var validCandidates = candidates
             .Where(candidate =>
                 candidate.AvailableQuantity > 0m &&
+                (!expiryTracked || candidate.Batch.ExpiryDate.HasValue) &&
                 (!candidate.Batch.ExpiryDate.HasValue ||
                  candidate.Batch.ExpiryDate.Value.Date >= businessDate.Date))
             .ToList();
