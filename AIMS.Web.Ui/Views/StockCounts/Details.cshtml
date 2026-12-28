@@ -13,7 +13,10 @@
         <div class="page-actions">
             <a asp-action="Index" class="button button-secondary">Back to count sessions</a>
             @if (Model.Status == "Draft") { <a asp-controller="Stock" asp-action="EditAdjustment" asp-route-id="@Model.DocumentId" class="button button-secondary">Edit draft</a> }
-            @if (Model.Status == "Submitted") { <a asp-controller="InventoryWorkflow" asp-action="Approvals" class="button button-primary">Open approval queue</a> }
+            @if (Model.Status == "Submitted" && (User.IsInRole("Owner") || User.IsInRole("Manager")))
+            {
+                <a asp-controller="InventoryWorkflow" asp-action="Approvals" class="button button-primary">Open approval queue</a>
+            }
         </div>
     </section>
 
