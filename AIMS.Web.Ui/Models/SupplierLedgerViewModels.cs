@@ -35,4 +35,5 @@ public sealed class SupplierLedgerPaymentRowViewModel
     public decimal AllocatedAmount { get; set; }
     public string Method { get; set; } = string.Empty;
     public string? Reference { get; set; }
+    public string Status { get; set; } = "Paid";
 }
