@@ -923,6 +923,16 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, Identi
             .HasPrincipalKey("SupplierId")
             .OnDelete(DeleteBehavior.NoAction);
 
+        modelBuilder.Entity<OpeningAccountBalance>()
+            .HasIndex(x => x.CustomerId)
+            .IsUnique()
+            .HasFilter("[CustomerId] IS NOT NULL");
+
+        modelBuilder.Entity<OpeningAccountBalance>()
+            .HasIndex(x => x.SupplierId)
+            .IsUnique()
+            .HasFilter("[SupplierId] IS NOT NULL");
+
         // FK_Payment_Customer
         modelBuilder.Entity<Payment>()
             .HasOne<Customer>()
