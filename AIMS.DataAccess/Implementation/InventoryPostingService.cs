@@ -594,15 +594,26 @@ public sealed class InventoryPostingService : IInventoryPostingService
         if (lines.Count == 0) return "Add at least one sale line.";
 
         var productIds = lines.Select(x => x.ProductId).Distinct().ToArray();
+        var products = await _db.Products.AsNoTracking()
+            .Where(x => productIds.Contains(x.ProductId) && x.IsActive)
+            .ToDictionaryAsync(x => x.ProductId);
+        if (products.Count != productIds.Length)
+            return "A sale product no longer exists or is inactive.";
+
         var today = DateTime.UtcNow.Date;
-        var batches = await _db.ProductBatches.Where(x =>
-            x.WarehouseId == sale.WarehouseId && productIds.Contains(x.ProductId) &&
-            (!x.ExpiryDate.HasValue || x.ExpiryDate.Value >= today)).ToListAsync();
+        var batches = await _db.ProductBatches
+            .Where(x => x.WarehouseId == sale.WarehouseId &&
+                        productIds.Contains(x.ProductId) &&
+                        (!x.ExpiryDate.HasValue || x.ExpiryDate.Value.Date >= today))
+            .ToListAsync();
         var bucketBalances = new Dictionary<(long, string), StockBalance>();
         var productBalances = new Dictionary<(long, long), ProductStockBalance>();
-        var byProduct = batches.GroupBy(x => x.ProductId).ToDictionary(g => g.Key, g => g
-            .OrderBy(x => x.ExpiryDate == null).ThenBy(x => x.ExpiryDate)
-            .ThenBy(x => x.FirstReceivedUtc).ThenBy(x => x.ProductBatchId).ToList());
+        var byProduct = products.Keys.ToDictionary(
+            productId => productId,
+            productId => BatchAllocationPlanner.OrderBatches(
+                    batches.Where(batch => batch.ProductId == productId),
+                    products[productId].ExpiryTracked)
+                .ToList());
         foreach (var productId in productIds)
         {
             if (!byProduct.ContainsKey(productId)) byProduct[productId] = new List<ProductBatch>();
@@ -614,10 +625,10 @@ public sealed class InventoryPostingService : IInventoryPostingService
         {
             if (line.Quantity <= 0) return "Sale quantity must be positive.";
             var pb = await GetProductAsync(productBalances, sale.WarehouseId, line.ProductId);
-            var defaultCost = await _db.Products.Where(x => x.ProductId == line.ProductId)
-                .Select(x => (decimal?)x.DefaultPurchaseUnitCost).SingleOrDefaultAsync();
-            if (defaultCost == null) return "A sale product no longer exists.";
-            var unitCost = pb.Quantity > 0 ? Money(pb.InventoryValue / pb.Quantity) : defaultCost.Value;
+            var product = products[line.ProductId];
+            var unitCost = pb.Quantity > 0
+                ? Money(pb.InventoryValue / pb.Quantity)
+                : product.DefaultPurchaseUnitCost;
             var available = byProduct[line.ProductId].Sum(b => Math.Max(0, bucketBalances[(b.ProductBatchId, Available)].Quantity));
             if (available < line.Quantity || pb.Quantity < line.Quantity)
                 return $"Insufficient Available stock in the selected warehouse for {line.ProductNameSnapshot}.";
