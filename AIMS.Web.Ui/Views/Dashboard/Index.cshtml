@@ -386,10 +386,13 @@
                 <svg class="icon" aria-hidden="true"><use href="#i-chart"></use></svg>
                 Reports
             </a>
-            <a class="quick-link" asp-controller="SmartReorder" asp-action="Index">
-                <svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg>
-                Smart reorder
-            </a>
+            @if (User.IsInRole("Owner"))
+            {
+                <a class="quick-link" asp-controller="SmartReorder" asp-action="Index">
+                    <svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg>
+                    Smart reorder
+                </a>
+            }
         }
     </nav>
 </main>
