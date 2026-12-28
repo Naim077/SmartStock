@@ -817,7 +817,9 @@ public class ReportsController : Controller
                 .Where(x => ids.Contains(x.DebitEntryId) &&
                             x.AllocatedUtc < asOfDate.AddDays(1) &&
                             x.ReversesAllocationId == null &&
-                            !_db.AccountAllocations.Any(reversal => reversal.ReversesAllocationId == x.AllocationId))
+                            !_db.AccountAllocations.Any(reversal =>
+                                reversal.ReversesAllocationId == x.AllocationId &&
+                                reversal.AllocatedUtc < asOfDate.AddDays(1)))
                 .GroupBy(x => x.DebitEntryId)
                 .Select(g => new { Id = g.Key, Amount = g.Sum(x => x.Amount) })
                 .ToDictionaryAsync(x => x.Id, x => x.Amount);
