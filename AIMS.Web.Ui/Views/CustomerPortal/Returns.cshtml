@@ -4,7 +4,10 @@
     Layout = "_PrivateLayout";
 }
 <main class="main-content" id="main-content">
-    <section class="page-heading"><div><span class="eyebrow">CUSTOMER ACCOUNT</span><h1>My returns</h1><p class="page-description">Return records and posted credits associated with your invoices.</p></div></section>
+    <section class="page-heading">
+        <div><span class="eyebrow">CUSTOMER ACCOUNT</span><h1>My returns</h1><p class="page-description">Return records and posted credits associated with your invoices. Track open return requests from this section too.</p></div>
+        <div class="page-actions"><a asp-action="ReturnRequests" class="button button-primary">My return requests</a></div>
+    </section>
     <section class="card">
         @if (!Model.Any())
         {
