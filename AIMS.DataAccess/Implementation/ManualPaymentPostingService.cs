@@ -53,7 +53,9 @@ public sealed class ManualPaymentPostingService
             return Money(sale.TotalAmount);
 
         var allocated = await _db.AccountAllocations.AsNoTracking()
-            .Where(x => x.DebitEntryId == debit.AccountEntryId)
+            .Where(x => x.DebitEntryId == debit.AccountEntryId &&
+                        x.ReversesAllocationId == null &&
+                        !_db.AccountAllocations.Any(reversal => reversal.ReversesAllocationId == x.AllocationId))
             .SumAsync(x => (decimal?)x.Amount) ?? 0m;
         return Math.Max(0m, Money(debit.Amount - allocated));
     }
@@ -68,7 +70,9 @@ public sealed class ManualPaymentPostingService
 
         var ids = entries.Select(x => x.Entry.AccountEntryId).ToArray();
         var allocations = await _db.AccountAllocations.AsNoTracking()
-            .Where(x => ids.Contains(x.CreditEntryId))
+            .Where(x => ids.Contains(x.CreditEntryId) &&
+                        x.ReversesAllocationId == null &&
+                        !_db.AccountAllocations.Any(reversal => reversal.ReversesAllocationId == x.AllocationId))
             .GroupBy(x => x.CreditEntryId)
             .Select(g => new { EntryId = g.Key, Amount = g.Sum(x => x.Amount) })
             .ToDictionaryAsync(x => x.EntryId, x => x.Amount);
@@ -200,7 +204,9 @@ public sealed class ManualPaymentPostingService
                 }
 
                 var allocated = await _db.AccountAllocations
-                    .Where(x => x.DebitEntryId == invoiceEntry.AccountEntryId)
+                    .Where(x => x.DebitEntryId == invoiceEntry.AccountEntryId &&
+                                x.ReversesAllocationId == null &&
+                                !_db.AccountAllocations.Any(reversal => reversal.ReversesAllocationId == x.AllocationId))
                     .SumAsync(x => (decimal?)x.Amount) ?? 0m;
                 var due = Math.Max(0m, Money(invoiceEntry.Amount - allocated));
                 if (amount > due)
@@ -217,7 +223,9 @@ public sealed class ManualPaymentPostingService
                 var allocated = ids.Length == 0
                     ? new Dictionary<long, decimal>()
                     : await _db.AccountAllocations
-                        .Where(x => ids.Contains(x.CreditEntryId))
+                        .Where(x => ids.Contains(x.CreditEntryId) &&
+                                    x.ReversesAllocationId == null &&
+                                    !_db.AccountAllocations.Any(reversal => reversal.ReversesAllocationId == x.AllocationId))
                         .GroupBy(x => x.CreditEntryId)
                         .Select(g => new { EntryId = g.Key, Amount = g.Sum(a => a.Amount) })
                         .ToDictionaryAsync(x => x.EntryId, x => x.Amount);
