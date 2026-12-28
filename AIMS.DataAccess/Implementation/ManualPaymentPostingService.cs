@@ -81,23 +81,56 @@ public sealed class ManualPaymentPostingService
             x.Entry.Amount - allocations.GetValueOrDefault(x.Entry.AccountEntryId))));
     }
 
+    public async Task<decimal> GetCustomerOpeningDueAsync(long customerId)
+    {
+        var entries = await (
+            from entry in _db.AccountEntries.AsNoTracking()
+            join posting in _db.Postings.AsNoTracking() on entry.PostingId equals posting.PostingId
+            join opening in _db.OpeningAccountBalances.AsNoTracking() on posting.DocumentId equals opening.DocumentId
+            join document in _db.Documents.AsNoTracking() on posting.DocumentId equals document.DocumentId
+            where entry.CustomerId == customerId &&
+                  entry.EntryKind == "CustomerOpeningBalance" &&
+                  entry.Side == "Debit" && opening.CustomerId == customerId &&
+                  document.DocumentKind == "OpeningAccountBalance" && document.Status == "Posted"
+            select new { EntryId = entry.AccountEntryId, entry.Amount })
+            .ToListAsync();
+        if (entries.Count == 0)
+            return 0m;
+        var ids = entries.Select(x => x.EntryId).ToArray();
+        var allocations = await _db.AccountAllocations.AsNoTracking()
+            .Where(x => ids.Contains(x.DebitEntryId) &&
+                        x.ReversesAllocationId == null &&
+                        !_db.AccountAllocations.Any(reversal => reversal.ReversesAllocationId == x.AllocationId))
+            .GroupBy(x => x.DebitEntryId)
+            .Select(g => new { EntryId = g.Key, Amount = g.Sum(x => x.Amount) })
+            .ToDictionaryAsync(x => x.EntryId, x => x.Amount);
+        return Money(entries.Sum(x => Math.Max(0m, x.Amount - allocations.GetValueOrDefault(x.EntryId))));
+    }
+
     public Task<ManualPaymentPostingResult> PostCustomerReceiptAsync(
         long saleId, decimal amount, string method, DateTime paymentDate,
         string? reference, decimal? cashTendered, Guid actorId, Guid requestKey) =>
         PostAsync("CustomerReceipt", saleId, null, amount, method, paymentDate,
-            reference, cashTendered, actorId, requestKey, null);
+            reference, cashTendered, actorId, requestKey, null, null);
+
+    public Task<ManualPaymentPostingResult> PostCustomerOpeningReceiptAsync(
+        long customerId, decimal amount, string method, DateTime paymentDate,
+        string? reference, decimal? cashTendered, Guid actorId, Guid requestKey) =>
+        PostAsync("CustomerOpeningReceipt", null, null, amount, method, paymentDate,
+            reference, cashTendered, actorId, requestKey, null, customerId);
 
     public Task<ManualPaymentPostingResult> PostSupplierPaymentAsync(
         long supplierId, decimal amount, string method, DateTime paymentDate,
         string? reference, Guid actorId, Guid requestKey,
         IReadOnlyCollection<long>? warehouseIds = null) =>
         PostAsync("SupplierPayment", null, supplierId, amount, method, paymentDate,
-            reference, null, actorId, requestKey, warehouseIds);
+            reference, null, actorId, requestKey, warehouseIds, null);
 
     private async Task<ManualPaymentPostingResult> PostAsync(
         string paymentKind, long? saleId, long? supplierId, decimal amount,
         string method, DateTime paymentDate, string? reference, decimal? cashTendered,
-        Guid actorId, Guid requestKey, IReadOnlyCollection<long>? supplierWarehouseIds)
+        Guid actorId, Guid requestKey, IReadOnlyCollection<long>? supplierWarehouseIds,
+        long? customerOpeningId = null)
     {
         if (actorId == Guid.Empty || requestKey == Guid.Empty)
             return ManualPaymentPostingResult.Failure("The payment request is invalid. Refresh the form and try again.");
@@ -109,7 +142,8 @@ public sealed class ManualPaymentPostingService
             return ManualPaymentPostingResult.Failure("Select Cash, Bank Transfer, or Cheque.");
         if (method is "BankTransfer" or "Cheque" && string.IsNullOrWhiteSpace(reference))
             return ManualPaymentPostingResult.Failure("A bank or cheque reference is required for this payment method.");
-        if (method == "Cash" && paymentKind == "CustomerReceipt" &&
+        var isCustomerReceipt = paymentKind is "CustomerReceipt" or "CustomerOpeningReceipt";
+        if (method == "Cash" && isCustomerReceipt &&
             (!cashTendered.HasValue || cashTendered.Value < amount))
             return ManualPaymentPostingResult.Failure("Cash tendered must be at least the amount being applied to the invoice.");
 
@@ -121,7 +155,7 @@ public sealed class ManualPaymentPostingService
         var warehouseScope = supplierWarehouseIds == null
             ? "ALL"
             : string.Join(",", supplierWarehouseIds.Distinct().OrderBy(x => x));
-        var payload = string.Join("|", paymentKind, saleId, supplierId, amount.ToString("0.00"),
+        var payload = string.Join("|", paymentKind, saleId, supplierId, customerOpeningId, amount.ToString("0.00"),
             method, paymentDate.Date.ToString("yyyy-MM-dd"), reference ?? string.Empty,
             cashTendered?.ToString("0.00") ?? string.Empty, warehouseScope);
         var payloadHash = SHA256.HashData(Encoding.UTF8.GetBytes(payload));
@@ -165,6 +199,7 @@ public sealed class ManualPaymentPostingService
             Document? sourceDocument = null;
             AccountEntry? invoiceEntry = null;
             List<(AccountEntry Entry, DateTime PostedUtc)> supplierPayables = new();
+            List<(AccountEntry Entry, DateTime PostedUtc)> customerOpeningReceivables = new();
 
             if (paymentKind == "CustomerReceipt")
             {
@@ -211,6 +246,43 @@ public sealed class ManualPaymentPostingService
                 var due = Math.Max(0m, Money(invoiceEntry.Amount - allocated));
                 if (amount > due)
                     return await FailAsync(tx, $"The payment exceeds the current invoice due of {due:0.00} BDT.");
+            }
+            else if (paymentKind == "CustomerOpeningReceipt")
+            {
+                if (!customerOpeningId.HasValue ||
+                    !await _db.Customers.AnyAsync(x => x.CustomerId == customerOpeningId.Value))
+                    return await FailAsync(tx, "Select an existing customer.");
+
+                var openingQuery = _db.AccountEntries.FromSqlInterpolated(
+                    $"SELECT * FROM [ss].[AccountEntry] WITH (UPDLOCK,HOLDLOCK) WHERE [CustomerId]={customerOpeningId.Value} AND [EntryKind]={"CustomerOpeningBalance"} AND [Side]={"Debit"}");
+                var openingRows = await (
+                    from entry in openingQuery
+                    join posting in _db.Postings on entry.PostingId equals posting.PostingId
+                    join document in _db.Documents on posting.DocumentId equals document.DocumentId
+                    join opening in _db.OpeningAccountBalances on document.DocumentId equals opening.DocumentId
+                    where opening.CustomerId == customerOpeningId.Value &&
+                          document.DocumentKind == "OpeningAccountBalance" && document.Status == "Posted"
+                    orderby posting.PostedUtc, entry.AccountEntryId
+                    select new { Entry = entry, posting.PostedUtc })
+                    .ToListAsync();
+                customerOpeningReceivables = openingRows.Select(x => (x.Entry, x.PostedUtc)).ToList();
+
+                var ids = customerOpeningReceivables.Select(x => x.Entry.AccountEntryId).ToArray();
+                var allocated = ids.Length == 0
+                    ? new Dictionary<long, decimal>()
+                    : await _db.AccountAllocations
+                        .Where(x => ids.Contains(x.DebitEntryId) &&
+                                    x.ReversesAllocationId == null &&
+                                    !_db.AccountAllocations.Any(reversal => reversal.ReversesAllocationId == x.AllocationId))
+                        .GroupBy(x => x.DebitEntryId)
+                        .Select(g => new { EntryId = g.Key, Amount = g.Sum(a => a.Amount) })
+                        .ToDictionaryAsync(x => x.EntryId, x => x.Amount);
+                var due = Money(customerOpeningReceivables.Sum(x =>
+                    Math.Max(0m, x.Entry.Amount - allocated.GetValueOrDefault(x.Entry.AccountEntryId))));
+                if (due <= 0m)
+                    return await FailAsync(tx, "This customer has no approved opening debt to settle.");
+                if (amount > due)
+                    return await FailAsync(tx, $"The receipt exceeds the customer's current opening balance due of {due:0.00} BDT.");
             }
             else if (paymentKind == "SupplierPayment")
             {
@@ -259,15 +331,15 @@ public sealed class ManualPaymentPostingService
             {
                 DocumentId = document.DocumentId,
                 PaymentKind = paymentKind,
-                CustomerId = sale?.CustomerId,
+                CustomerId = sale?.CustomerId ?? customerOpeningId,
                 AppliedToSaleId = sale?.DocumentId,
                 SupplierId = supplierId,
                 Amount = amount,
                 Method = method,
                 ExternalReference = reference,
                 ExternalEffectiveDate = paymentDate.Date,
-                CashTenderedAmount = method == "Cash" && paymentKind == "CustomerReceipt" ? Money(cashTendered!.Value) : null,
-                CashChangeAmount = method == "Cash" && paymentKind == "CustomerReceipt" ? Money(cashTendered!.Value - amount) : null
+                CashTenderedAmount = method == "Cash" && isCustomerReceipt ? Money(cashTendered!.Value) : null,
+                CashChangeAmount = method == "Cash" && isCustomerReceipt ? Money(cashTendered!.Value - amount) : null
             };
             _db.Payments.Add(payment);
             var posting = new Posting
@@ -286,10 +358,10 @@ public sealed class ManualPaymentPostingService
             var settlementEntry = new AccountEntry
             {
                 PostingId = posting.PostingId,
-                CustomerId = sale?.CustomerId,
+                CustomerId = sale?.CustomerId ?? customerOpeningId,
                 SupplierId = supplierId,
-                EntryKind = paymentKind,
-                Side = paymentKind == "CustomerReceipt" ? "Credit" : "Debit",
+                EntryKind = isCustomerReceipt ? "CustomerReceipt" : paymentKind,
+                Side = isCustomerReceipt ? "Credit" : "Debit",
                 Amount = amount
             };
             _db.AccountEntries.Add(settlementEntry);
@@ -308,6 +380,46 @@ public sealed class ManualPaymentPostingService
                     AllocatedUtc = now,
                     Reason = $"Counter receipt {document.DocumentNo}"
                 });
+            }
+            else if (paymentKind == "CustomerOpeningReceipt")
+            {
+                var remaining = amount;
+                var entryIds = customerOpeningReceivables.Select(x => x.Entry.AccountEntryId).ToArray();
+                var allocated = entryIds.Length == 0
+                    ? new Dictionary<long, decimal>()
+                    : await _db.AccountAllocations
+                        .Where(x => entryIds.Contains(x.DebitEntryId) &&
+                                    x.ReversesAllocationId == null &&
+                                    !_db.AccountAllocations.Any(reversal => reversal.ReversesAllocationId == x.AllocationId))
+                        .GroupBy(x => x.DebitEntryId)
+                        .Select(g => new { EntryId = g.Key, Amount = g.Sum(a => a.Amount) })
+                        .ToDictionaryAsync(x => x.EntryId, x => x.Amount);
+
+                foreach (var receivable in customerOpeningReceivables.OrderBy(x => x.PostedUtc).ThenBy(x => x.Entry.AccountEntryId))
+                {
+                    var open = Math.Max(0m, Money(receivable.Entry.Amount - allocated.GetValueOrDefault(receivable.Entry.AccountEntryId)));
+                    var applied = Math.Min(remaining, open);
+                    if (applied <= 0m)
+                        continue;
+
+                    _db.AccountAllocations.Add(new AccountAllocation
+                    {
+                        CreditEntryId = settlementEntry.AccountEntryId,
+                        DebitEntryId = receivable.Entry.AccountEntryId,
+                        Amount = applied,
+                        AllocationKind = "CustomerOpeningReceipt",
+                        RequestId = request.RequestId,
+                        ActorUserId = actorId,
+                        AllocatedUtc = now,
+                        Reason = $"Opening balance counter receipt {document.DocumentNo}"
+                    });
+                    remaining = Money(remaining - applied);
+                    if (remaining <= 0m)
+                        break;
+                }
+
+                if (remaining > 0m)
+                    return await FailAsync(tx, "The opening balance changed while recording this receipt. No payment was saved.");
             }
             else
             {
@@ -365,9 +477,12 @@ public sealed class ManualPaymentPostingService
             await _db.SaveChangesAsync();
             await tx.CommitAsync();
             return ManualPaymentPostingResult.Success(document.DocumentId,
-                paymentKind == "CustomerReceipt"
-                    ? "Customer receipt recorded and allocated to the invoice."
-                    : "Supplier payment recorded and allocated to posted receipts.");
+                paymentKind switch
+                {
+                    "CustomerReceipt" => "Customer receipt recorded and allocated to the invoice.",
+                    "CustomerOpeningReceipt" => "Customer opening-balance receipt recorded and allocated at the counter.",
+                    _ => "Supplier payment recorded and allocated to posted receipts or approved opening payables."
+                });
         }
         catch
         {
@@ -406,7 +521,30 @@ public sealed class ManualPaymentPostingService
             select new { Entry = entry, posting.PostedUtc })
             .ToListAsync();
 
-        return rows.Select(x => (Entry: x.Entry, x.PostedUtc)).ToList();
+        var result = rows.Select(x => (Entry: x.Entry, x.PostedUtc)).ToList();
+        // Opening payables have no warehouse attribution, so only an unscoped
+        // Owner can settle them. Assigned-warehouse Managers remain restricted.
+        if (warehouseIds == null)
+        {
+            IQueryable<AccountEntry> openingQuery = _db.AccountEntries.AsNoTracking();
+            if (lockRows)
+                openingQuery = _db.AccountEntries.FromSqlInterpolated(
+                    $"SELECT * FROM [ss].[AccountEntry] WITH (UPDLOCK,HOLDLOCK) WHERE [SupplierId]={supplierId} AND [EntryKind]={"SupplierOpeningBalance"} AND [Side]={"Credit"}");
+            var openingRows = await (
+                from entry in openingQuery
+                join posting in _db.Postings.AsNoTracking() on entry.PostingId equals posting.PostingId
+                join document in _db.Documents.AsNoTracking() on posting.DocumentId equals document.DocumentId
+                join opening in _db.OpeningAccountBalances.AsNoTracking() on document.DocumentId equals opening.DocumentId
+                where entry.SupplierId == supplierId && entry.Side == "Credit" &&
+                      entry.EntryKind == "SupplierOpeningBalance" && opening.SupplierId == supplierId &&
+                      document.DocumentKind == "OpeningAccountBalance" && document.Status == "Posted"
+                orderby posting.PostedUtc, entry.AccountEntryId
+                select new { Entry = entry, posting.PostedUtc })
+                .ToListAsync();
+            result.AddRange(openingRows.Select(x => (Entry: x.Entry, x.PostedUtc)));
+        }
+
+        return result.OrderBy(x => x.PostedUtc).ThenBy(x => x.Entry.AccountEntryId).ToList();
     }
 
     private async Task<ManualPaymentPostingResult> FailAsync(
