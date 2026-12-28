@@ -485,7 +485,9 @@ public sealed class InventoryPostingService : IInventoryPostingService
                 return "The original supplier payable entry is missing or does not match the receipt value.";
 
             var allocated = await _db.AccountAllocations
-                .Where(x => x.CreditEntryId == originalPayable.AccountEntryId)
+                .Where(x => x.CreditEntryId == originalPayable.AccountEntryId &&
+                            x.ReversesAllocationId == null &&
+                            !_db.AccountAllocations.Any(reversal => reversal.ReversesAllocationId == x.AllocationId))
                 .SumAsync(x => (decimal?)x.Amount) ?? 0m;
             if (allocated > 0m)
                 return "This goods receipt has already been settled or allocated. Reverse the supplier payment first, then retry the goods receipt reversal.";
