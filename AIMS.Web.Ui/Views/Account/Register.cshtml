@@ -54,7 +54,7 @@
             {
                 <span class="eyebrow form-eyebrow">Initial administrator setup</span>
                 <h2>Create the Owner account.</h2>
-                <p>This is the first account in your empty SmartStock database and will receive full Owner access.</p>
+                <p>This is the first account in your empty SmartStock database. Enter the server's one-time setup key to receive Owner access.</p>
             }
             else
             {
@@ -84,6 +84,19 @@
                     </div>
                     <span asp-validation-for="Email" class="field-error"></span>
                 </div>
+
+                @if (isInitialOwnerBootstrap)
+                {
+                    <div class="field">
+                        <label asp-for="InitialOwnerSetupKey">Initial Owner setup key</label>
+                        <div class="input-wrap">
+                            <svg class="field-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>
+                            <input asp-for="InitialOwnerSetupKey" type="password" autocomplete="off" placeholder="Enter the one-time server setup key" required />
+                        </div>
+                        <span asp-validation-for="InitialOwnerSetupKey" class="field-error"></span>
+                        <span class="field-hint">This one-time key is provided by the person deploying SmartStock.</span>
+                    </div>
+                }
 
                 <div class="field">
                     <label asp-for="Password">Password</label>
