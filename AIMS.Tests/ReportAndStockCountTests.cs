@@ -87,6 +87,60 @@ public sealed class SmtpInvitationEmailSenderTests
     }
 }
 
+public sealed class RoleBoundaryMetadataTests
+{
+    [Fact]
+    public void OpeningBalancesController_IsOwnerOnly()
+    {
+        var authorize = typeof(AIMS.Web.Ui.Controllers.OpeningBalancesController)
+            .GetCustomAttributes(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute), true)
+            .Cast<Microsoft.AspNetCore.Authorization.AuthorizeAttribute>()
+            .Single();
+
+        Assert.Equal("Owner", authorize.Roles);
+    }
+
+    [Fact]
+    public void StockCountsController_IsLimitedToInventoryRoles()
+    {
+        var authorize = typeof(AIMS.Web.Ui.Controllers.StockCountsController)
+            .GetCustomAttributes(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute), true)
+            .Cast<Microsoft.AspNetCore.Authorization.AuthorizeAttribute>()
+            .Single();
+
+        Assert.Equal("Owner,Manager,Storekeeper", authorize.Roles);
+    }
+
+    [Fact]
+    public void CustomerOpeningReceiptActions_RequireOwnerRole()
+    {
+        var actions = typeof(AIMS.Web.Ui.Controllers.PaymentController)
+            .GetMethods()
+            .Where(method => method.Name == "RecordCustomerOpeningReceipt")
+            .ToList();
+
+        Assert.Equal(2, actions.Count);
+        foreach (var action in actions)
+        {
+            var authorize = action.GetCustomAttributes(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute), true)
+                .Cast<Microsoft.AspNetCore.Authorization.AuthorizeAttribute>()
+                .Single();
+            Assert.Equal("Owner", authorize.Roles);
+        }
+    }
+
+    [Fact]
+    public void ReportsController_RequiresOwnerOrManager()
+    {
+        var authorize = typeof(AIMS.Web.Ui.Controllers.ReportsController)
+            .GetCustomAttributes(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute), true)
+            .Cast<Microsoft.AspNetCore.Authorization.AuthorizeAttribute>()
+            .Single();
+
+        Assert.Equal("Owner,Manager", authorize.Roles);
+    }
+}
+
 public sealed class StockCountSessionLineViewModelTests
 {
     [Theory]
