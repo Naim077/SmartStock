@@ -14,6 +14,18 @@ public class SaleEntryViewModel
     [Range(1, long.MaxValue)]
     public long WarehouseId { get; set; }
 
+    [Range(typeof(decimal), "0", "999999999")]
+    public decimal CheckoutPaymentAmount { get; set; }
+
+    [StringLength(50)]
+    public string? CheckoutPaymentMethod { get; set; }
+
+    [StringLength(200)]
+    public string? CheckoutPaymentReference { get; set; }
+
+    [Range(typeof(decimal), "0", "999999999")]
+    public decimal? CheckoutCashTenderedAmount { get; set; }
+
     public List<SaleEntryLineViewModel> Lines { get; set; } = new();
 }
 

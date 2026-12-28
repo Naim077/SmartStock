@@ -78,6 +78,20 @@ public class ProductController : Controller
             })
             .ToList();
 
+        var canViewFinancials = User.IsInRole("Owner") || User.IsInRole("Manager");
+        var canViewSellingPrice = !User.IsInRole("Storekeeper");
+        foreach (var row in rows)
+        {
+            if (!canViewFinancials)
+            {
+                row.Product.DefaultPurchaseUnitCost = 0m;
+                row.InventoryValue = 0m;
+            }
+
+            if (!canViewSellingPrice)
+                row.Product.SellingUnitPrice = 0m;
+        }
+
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim();
@@ -134,7 +148,7 @@ public class ProductController : Controller
                 balances.TryGetValue(x.ProductId, out var balance) &&
                 balance.Qty > 0 &&
                 balance.Qty <= x.ManualReorderPoint),
-            InventoryValue = balances.Values.Sum(x => x.Value),
+            InventoryValue = canViewFinancials ? balances.Values.Sum(x => x.Value) : 0m,
             CurrencyCode = string.IsNullOrWhiteSpace(setting?.CurrencyCode) ? "BDT" : setting.CurrencyCode
         });
     }

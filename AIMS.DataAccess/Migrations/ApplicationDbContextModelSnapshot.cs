@@ -73,6 +73,93 @@ namespace AIMS.DataAccess.Migrations
                     b.ToTable("AccountAllocation", "ss");
                 });
 
+            modelBuilder.Entity("AIMS.Entities.CustomerReturnRequest", b =>
+                {
+                    b.Property<long>("CustomerReturnRequestId").ValueGeneratedOnAdd().HasColumnType("bigint");
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("CustomerReturnRequestId"));
+                    b.Property<long>("CustomerId").HasColumnType("bigint");
+                    b.Property<DateTime>("CreatedUtc").HasColumnType("datetime2");
+                    b.Property<long>("OriginalSaleId").HasColumnType("bigint");
+                    b.Property<string>("Reason").IsRequired().HasColumnType("nvarchar(max)");
+                    b.Property<string>("RejectionReason").HasColumnType("nvarchar(max)");
+                    b.Property<Guid?>("ReviewedByUserId").HasColumnType("uniqueidentifier");
+                    b.Property<DateTime?>("ReviewedUtc").HasColumnType("datetime2");
+                    b.Property<Guid>("RequestKey").HasColumnType("uniqueidentifier");
+                    b.Property<long?>("ReturnDocumentId").HasColumnType("bigint");
+                    b.Property<string>("Status").IsRequired().HasColumnType("nvarchar(max)");
+                    b.Property<DateTime>("UpdatedUtc").HasColumnType("datetime2");
+                    b.HasKey("CustomerReturnRequestId");
+                    b.HasIndex("CustomerId");
+                    b.HasIndex("OriginalSaleId");
+                    b.HasIndex("ReturnDocumentId").IsUnique();
+                    b.HasIndex("ReviewedByUserId");
+                    b.HasIndex("CustomerId", "RequestKey").IsUnique();
+                    b.ToTable("CustomerReturnRequest", "ss");
+                });
+
+            modelBuilder.Entity("AIMS.Entities.CustomerReturnRequestLine", b =>
+                {
+                    b.Property<long>("CustomerReturnRequestLineId").ValueGeneratedOnAdd().HasColumnType("bigint");
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("CustomerReturnRequestLineId"));
+                    b.Property<long>("CustomerReturnRequestId").HasColumnType("bigint");
+                    b.Property<long>("OriginalSaleLineId").HasColumnType("bigint");
+                    b.Property<long>("ProductId").HasColumnType("bigint");
+                    b.Property<string>("ProductNameSnapshot").IsRequired().HasColumnType("nvarchar(max)");
+                    b.Property<decimal>("Quantity").HasColumnType("decimal(18, 2)");
+                    b.Property<string>("UnitSnapshot").IsRequired().HasColumnType("nvarchar(max)");
+                    b.HasKey("CustomerReturnRequestLineId");
+                    b.HasIndex("CustomerReturnRequestId", "OriginalSaleLineId").IsUnique();
+                    b.HasIndex("OriginalSaleLineId");
+                    b.ToTable("CustomerReturnRequestLine", "ss");
+                });
+
+            modelBuilder.Entity("AIMS.Entities.CustomerOrderRequest", b =>
+                {
+                    b.Property<long>("CustomerOrderRequestId").ValueGeneratedOnAdd().HasColumnType("bigint");
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("CustomerOrderRequestId"));
+                    b.Property<long>("CustomerId").HasColumnType("bigint");
+                    b.Property<long?>("ConvertedSaleId").HasColumnType("bigint");
+                    b.Property<DateTime>("CreatedUtc").HasColumnType("datetime2");
+                    b.Property<string>("CurrencyCode").IsRequired().HasColumnType("nvarchar(max)");
+                    b.Property<string>("RejectionReason").HasColumnType("nvarchar(max)");
+                    b.Property<Guid?>("ReviewedByUserId").HasColumnType("uniqueidentifier");
+                    b.Property<DateTime?>("ReviewedUtc").HasColumnType("datetime2");
+                    b.Property<Guid>("RequestKey").HasColumnType("uniqueidentifier");
+                    b.Property<string>("Status").IsRequired().HasColumnType("nvarchar(max)");
+                    b.Property<DateTime>("UpdatedUtc").HasColumnType("datetime2");
+                    b.HasKey("CustomerOrderRequestId");
+                    b.HasIndex("ConvertedSaleId");
+                    b.HasIndex("CustomerId");
+                    b.HasIndex("ReviewedByUserId");
+                    b.HasIndex("CustomerId", "RequestKey").IsUnique();
+                    b.ToTable("CustomerOrderRequest", "ss");
+                });
+
+            modelBuilder.Entity("AIMS.Entities.CustomerOrderRequestLine", b =>
+                {
+                    b.Property<long>("CustomerOrderRequestLineId").ValueGeneratedOnAdd().HasColumnType("bigint");
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("CustomerOrderRequestLineId"));
+                    b.Property<long>("CustomerOrderRequestId").HasColumnType("bigint");
+                    b.Property<short>("LineNumber").HasColumnType("smallint");
+                    b.Property<long>("ProductId").HasColumnType("bigint");
+                    b.Property<string>("ProductNameSnapshot").IsRequired().HasColumnType("nvarchar(max)");
+                    b.Property<decimal>("Quantity").HasColumnType("decimal(18, 2)");
+                    b.Property<decimal>("UnitPriceAtSubmission").HasColumnType("decimal(18, 2)");
+                    b.Property<string>("UnitSnapshot").IsRequired().HasColumnType("nvarchar(max)");
+                    b.HasKey("CustomerOrderRequestLineId");
+                    b.HasIndex("CustomerOrderRequestId", "ProductId").IsUnique();
+                    b.HasIndex("ProductId");
+                    b.ToTable("CustomerOrderRequestLine", "ss");
+                });
+
+            modelBuilder.Entity("AIMS.Entities.Customer", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.NoAction);
+                });
+
             modelBuilder.Entity("AIMS.Entities.AccountEntry", b =>
                 {
                     b.Property<long>("AccountEntryId")
@@ -570,6 +657,9 @@ namespace AIMS.DataAccess.Migrations
 
             modelBuilder.Entity("AIMS.Entities.Customer", b =>
                 {
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<long>("CustomerId")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bigint");
@@ -605,6 +695,10 @@ namespace AIMS.DataAccess.Migrations
                         .HasColumnType("rowversion");
 
                     b.HasKey("CustomerId");
+
+                    b.HasIndex("UserId")
+                        .IsUnique()
+                        .HasFilter("[UserId] IS NOT NULL");
 
                     b.ToTable("Customer", "ss");
                 });
@@ -987,7 +1081,8 @@ namespace AIMS.DataAccess.Migrations
 
                     b.HasKey("DocumentId");
 
-                    b.HasIndex("OriginalGoodsReceiptId");
+                    b.HasIndex("OriginalGoodsReceiptId")
+                        .IsUnique();
 
                     b.HasIndex("PostingId", "DocumentId");
 
@@ -1250,11 +1345,15 @@ namespace AIMS.DataAccess.Migrations
 
                     b.HasKey("DocumentId");
 
-                    b.HasIndex("CustomerId");
+                    b.HasIndex("CustomerId")
+                        .IsUnique()
+                        .HasFilter("[CustomerId] IS NOT NULL");
 
                     b.HasIndex("ImportBatchId");
 
-                    b.HasIndex("SupplierId");
+                    b.HasIndex("SupplierId")
+                        .IsUnique()
+                        .HasFilter("[SupplierId] IS NOT NULL");
 
                     b.ToTable("OpeningAccountBalance", "ss");
                 });
@@ -1274,6 +1373,9 @@ namespace AIMS.DataAccess.Migrations
                         .HasColumnType("decimal(18, 2)");
 
                     b.Property<long?>("CustomerId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("AppliedToSaleId")
                         .HasColumnType("bigint");
 
                     b.Property<DateTime?>("ExternalEffectiveDate")
@@ -1298,6 +1400,8 @@ namespace AIMS.DataAccess.Migrations
 
                     b.HasKey("DocumentId");
 
+                    b.HasIndex("AppliedToSaleId");
+
                     b.HasIndex("CustomerId");
 
                     b.HasIndex("PurchaseOrderId");
@@ -1305,6 +1409,79 @@ namespace AIMS.DataAccess.Migrations
                     b.HasIndex("SupplierId");
 
                     b.ToTable("Payment", "ss");
+                });
+
+            modelBuilder.Entity("AIMS.Entities.RefundObligation", b =>
+                {
+                    b.Property<long>("RefundObligationId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("RefundObligationId"));
+
+                    b.Property<decimal>("Amount").HasColumnType("decimal(18, 2)");
+                    b.Property<long>("CustomerId").HasColumnType("bigint");
+                    b.Property<Guid>("CreatedByUserId").HasColumnType("uniqueidentifier");
+                    b.Property<DateTime>("CreatedUtc").HasColumnType("datetime2");
+                    b.Property<string>("CurrencyCode").IsRequired().HasColumnType("nvarchar(max)");
+                    b.Property<string>("Reason").IsRequired().HasColumnType("nvarchar(max)");
+                    b.Property<string>("ResolutionReference").HasColumnType("nvarchar(max)");
+                    b.Property<DateTime?>("ResolvedUtc").HasColumnType("datetime2");
+                    b.Property<long>("SourceDocumentId").HasColumnType("bigint");
+                    b.Property<string>("Status").IsRequired().HasColumnType("nvarchar(max)");
+                    b.HasKey("RefundObligationId");
+                    b.HasIndex("CreatedByUserId");
+                    b.HasIndex("CustomerId");
+                    b.HasIndex("SourceDocumentId").IsUnique();
+                    b.ToTable("RefundObligation", "ss");
+                });
+
+            modelBuilder.Entity("AIMS.Entities.CustomerReturnRequest", b =>
+                {
+                    b.HasOne("AIMS.Entities.Customer", null).WithMany()
+                        .HasForeignKey("CustomerId").OnDelete(DeleteBehavior.NoAction).IsRequired();
+                    b.HasOne("AIMS.Entities.Sale", null).WithMany()
+                        .HasForeignKey("OriginalSaleId").OnDelete(DeleteBehavior.NoAction).IsRequired();
+                    b.HasOne("AIMS.Entities.SalesReturn", null).WithMany()
+                        .HasForeignKey("ReturnDocumentId").OnDelete(DeleteBehavior.NoAction);
+                    b.HasOne("AIMS.Entities.UserProfile", null).WithMany()
+                        .HasForeignKey("ReviewedByUserId").OnDelete(DeleteBehavior.NoAction);
+                });
+
+            modelBuilder.Entity("AIMS.Entities.CustomerReturnRequestLine", b =>
+                {
+                    b.HasOne("AIMS.Entities.CustomerReturnRequest", null).WithMany()
+                        .HasForeignKey("CustomerReturnRequestId").OnDelete(DeleteBehavior.NoAction).IsRequired();
+                    b.HasOne("AIMS.Entities.SaleLine", null).WithMany()
+                        .HasForeignKey("OriginalSaleLineId").OnDelete(DeleteBehavior.NoAction).IsRequired();
+                });
+
+            modelBuilder.Entity("AIMS.Entities.CustomerOrderRequest", b =>
+                {
+                    b.HasOne("AIMS.Entities.Customer", null).WithMany()
+                        .HasForeignKey("CustomerId").OnDelete(DeleteBehavior.NoAction).IsRequired();
+                    b.HasOne("AIMS.Entities.Sale", null).WithMany()
+                        .HasForeignKey("ConvertedSaleId").OnDelete(DeleteBehavior.NoAction);
+                    b.HasOne("AIMS.Entities.UserProfile", null).WithMany()
+                        .HasForeignKey("ReviewedByUserId").OnDelete(DeleteBehavior.NoAction);
+                });
+
+            modelBuilder.Entity("AIMS.Entities.CustomerOrderRequestLine", b =>
+                {
+                    b.HasOne("AIMS.Entities.CustomerOrderRequest", null).WithMany()
+                        .HasForeignKey("CustomerOrderRequestId").OnDelete(DeleteBehavior.NoAction).IsRequired();
+                    b.HasOne("AIMS.Entities.Product", null).WithMany()
+                        .HasForeignKey("ProductId").OnDelete(DeleteBehavior.NoAction).IsRequired();
+                });
+
+            modelBuilder.Entity("AIMS.Entities.RefundObligation", b =>
+                {
+                    b.HasOne("AIMS.Entities.Customer", null).WithMany()
+                        .HasForeignKey("CustomerId").OnDelete(DeleteBehavior.NoAction).IsRequired();
+                    b.HasOne("AIMS.Entities.Document", null).WithMany()
+                        .HasForeignKey("SourceDocumentId").OnDelete(DeleteBehavior.NoAction).IsRequired();
+                    b.HasOne("AIMS.Entities.UserProfile", null).WithMany()
+                        .HasForeignKey("CreatedByUserId").OnDelete(DeleteBehavior.NoAction).IsRequired();
                 });
 
             modelBuilder.Entity("AIMS.Entities.PaymentReversal", b =>
@@ -1324,7 +1501,8 @@ namespace AIMS.DataAccess.Migrations
 
                     b.HasKey("DocumentId");
 
-                    b.HasIndex("OriginalPaymentId");
+                    b.HasIndex("OriginalPaymentId")
+                        .IsUnique();
 
                     b.HasIndex("PostingId", "DocumentId");
 
@@ -1906,6 +2084,18 @@ namespace AIMS.DataAccess.Migrations
 
                     b.Property<long>("CustomerId")
                         .HasColumnType("bigint");
+
+                    b.Property<decimal?>("CheckoutPaymentAmount")
+                        .HasColumnType("decimal(18, 2)");
+
+                    b.Property<decimal?>("CheckoutCashTenderedAmount")
+                        .HasColumnType("decimal(18, 2)");
+
+                    b.Property<string>("CheckoutPaymentMethod")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("CheckoutPaymentReference")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("CustomerNameSnapshot")
                         .IsRequired()
@@ -3119,6 +3309,11 @@ namespace AIMS.DataAccess.Migrations
                     b.HasOne("AIMS.Entities.PurchaseOrder", null)
                         .WithMany()
                         .HasForeignKey("PurchaseOrderId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("AIMS.Entities.Sale", null)
+                        .WithMany()
+                        .HasForeignKey("AppliedToSaleId")
                         .OnDelete(DeleteBehavior.NoAction);
 
                     b.HasOne("AIMS.Entities.Supplier", null)

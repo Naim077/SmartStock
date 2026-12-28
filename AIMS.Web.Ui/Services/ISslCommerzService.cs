@@ -11,6 +11,10 @@ public interface ISslCommerzService
     Task<SslCommerzValidationResult> ValidatePaymentAsync(
         string valId,
         CancellationToken cancellationToken = default);
+
+    Task<SslCommerzQueryResult> QueryTransactionAsync(
+        string transactionId,
+        CancellationToken cancellationToken = default);
 }
 
 public sealed class SslCommerzInitRequest
@@ -45,6 +49,19 @@ public sealed class SslCommerzInitResult
     public string? FailedReason { get; set; }
 }
 
+public sealed class SslCommerzQueryResult
+{
+    public bool IsConnected { get; set; }
+    public string? Status { get; set; }
+    public string? TransactionId { get; set; }
+    public string? ValId { get; set; }
+    public decimal Amount { get; set; }
+    public string? Currency { get; set; }
+    public string? RiskLevel { get; set; }
+    public string? BankTransactionId { get; set; }
+    public string? ErrorMessage { get; set; }
+}
+
 public sealed class SslCommerzValidationResult
 {
     public bool IsValid { get; set; }
@@ -56,5 +73,6 @@ public sealed class SslCommerzValidationResult
     public string? CardType { get; set; }
     public string? BankTransactionId { get; set; }
     public string? StoreAmount { get; set; }
+    public string? RiskLevel { get; set; }
     public string? ErrorMessage { get; set; }
 }

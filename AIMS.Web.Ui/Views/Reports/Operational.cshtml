@@ -1,0 +1,115 @@
+@model AIMS.Web.Ui.Models.OperationalReportViewModel
+@{
+    ViewData["Title"] = Model.Title;
+    Layout = "_PrivateLayout";
+    var actionName = Model.ReportKey switch
+    {
+        "sales" => "SalesReport",
+        "purchases" => "PurchasesReport",
+        "gross-margin" => "GrossMarginReport",
+        "stock-summary" => "StockSummaryReport",
+        "expiry" => "ExpiryReport",
+        "dead-stock" => "DeadStockReport",
+        _ => "Index"
+    };
+    var warehouses = ViewBag.Warehouses as IEnumerable<AIMS.Entities.Warehouse> ?? Enumerable.Empty<AIMS.Entities.Warehouse>();
+    var useDateRange = Model.ReportKey is "sales" or "purchases" or "gross-margin";
+    var useAsOfDate = Model.ReportKey is "expiry" or "dead-stock";
+    var showCost = Model.ReportKey == "gross-margin";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div>
+            <span class="eyebrow">BUSINESS INTELLIGENCE</span>
+            <h1>@Model.Title</h1>
+            <p class="page-description">Calculated from posted business transactions and current inventory projections. Display limit: 5,000 rows.</p>
+        </div>
+        <div class="page-actions">
+            <a asp-action="Index" class="button button-secondary">All reports</a>
+            <a asp-action="ExportOperationalCsv" asp-route-report="@Model.ReportKey" asp-route-fromDate="@(useDateRange ? Model.FromDate.ToString("yyyy-MM-dd") : null)" asp-route-toDate="@(useDateRange ? Model.ToDate.ToString("yyyy-MM-dd") : null)" asp-route-asOfDate="@(useAsOfDate ? Model.AsOfDate.ToString("yyyy-MM-dd") : null)" asp-route-warehouseId="@Model.WarehouseId" class="button button-secondary">CSV</a>
+            <a asp-action="ExportOperationalExcel" asp-route-report="@Model.ReportKey" asp-route-fromDate="@(useDateRange ? Model.FromDate.ToString("yyyy-MM-dd") : null)" asp-route-toDate="@(useDateRange ? Model.ToDate.ToString("yyyy-MM-dd") : null)" asp-route-asOfDate="@(useAsOfDate ? Model.AsOfDate.ToString("yyyy-MM-dd") : null)" asp-route-warehouseId="@Model.WarehouseId" class="button button-secondary">Excel</a>
+            <a asp-action="ExportOperationalPdf" asp-route-report="@Model.ReportKey" asp-route-fromDate="@(useDateRange ? Model.FromDate.ToString("yyyy-MM-dd") : null)" asp-route-toDate="@(useDateRange ? Model.ToDate.ToString("yyyy-MM-dd") : null)" asp-route-asOfDate="@(useAsOfDate ? Model.AsOfDate.ToString("yyyy-MM-dd") : null)" asp-route-warehouseId="@Model.WarehouseId" class="button button-primary">PDF</a>
+        </div>
+    </section>
+
+    <section class="card" style="padding:20px">
+        <form method="get" asp-action="@actionName" class="page-actions" style="align-items:end;flex-wrap:wrap">
+            @if (useDateRange)
+            {
+                <label>From date<input type="date" name="fromDate" value="@Model.FromDate.ToString("yyyy-MM-dd")" required /></label>
+                <label>To date<input type="date" name="toDate" value="@Model.ToDate.ToString("yyyy-MM-dd")" required /></label>
+            }
+            @if (useAsOfDate)
+            {
+                <label>As of date<input type="date" name="asOfDate" value="@Model.AsOfDate.ToString("yyyy-MM-dd")" required /></label>
+            }
+            <label>Warehouse
+                <select name="warehouseId">
+                    <option value="">All assigned warehouses</option>
+                    @foreach (var warehouse in warehouses)
+                    {
+                        <option value="@warehouse.WarehouseId" selected="@(Model.WarehouseId == warehouse.WarehouseId)">@warehouse.Name</option>
+                    }
+                </select>
+            </label>
+            <button type="submit" class="button button-secondary">Apply filters</button>
+        </form>
+    </section>
+
+    <section class="stats-grid">
+        <article class="stat-card"><div class="stat-label">@Model.QuantityLabel</div><div class="stat-value">@Model.TotalQuantity.ToString("N2")</div></article>
+        <article class="stat-card"><div class="stat-label">@Model.AmountLabel</div><div class="stat-value">@Model.CurrencyCode @Model.TotalAmount.ToString("N2")</div></article>
+        @if (showCost)
+        {
+            <article class="stat-card"><div class="stat-label">@Model.CostLabel</div><div class="stat-value">@Model.CurrencyCode @Model.TotalCost.ToString("N2")</div></article>
+            <article class="stat-card"><div class="stat-label">@Model.ProfitLabel</div><div class="stat-value">@Model.CurrencyCode @Model.TotalProfit.ToString("N2")</div></article>
+        }
+    </section>
+
+    <section class="card">
+        <div class="card-header"><h2 class="card-title">Report rows (@Model.Rows.Count)</h2></div>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>@Model.DateLabel</th>
+                        <th>@Model.ReferenceLabel</th>
+                        <th>@Model.NameLabel</th>
+                        <th>@Model.DetailsLabel</th>
+                        <th class="text-right">@Model.QuantityLabel</th>
+                        <th class="text-right">@Model.AmountLabel</th>
+                        @if (showCost)
+                        {
+                            <th class="text-right">@Model.CostLabel</th>
+                            <th class="text-right">@Model.ProfitLabel</th>
+                        }
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                @if (!Model.Rows.Any())
+                {
+                    <tr><td colspan="@(showCost ? 9 : 7)">No data matches these filters.</td></tr>
+                }
+                @foreach (var row in Model.Rows)
+                {
+                    <tr>
+                        <td>@(row.Date.HasValue ? row.Date.Value.ToString("dd MMM yyyy") : "—")</td>
+                        <td>@row.Reference</td>
+                        <td>@row.Name</td>
+                        <td>@row.Details</td>
+                        <td class="text-right">@row.Quantity.ToString("N2")</td>
+                        <td class="text-right">@row.CurrencyCode @row.Amount.ToString("N2")</td>
+                        @if (showCost)
+                        {
+                            <td class="text-right">@row.CurrencyCode @((row.CostAmount ?? 0m).ToString("N2"))</td>
+                            <td class="text-right">@row.CurrencyCode @((row.ProfitAmount ?? 0m).ToString("N2"))</td>
+                        }
+                        <td>@row.Status</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </section>
+</main>

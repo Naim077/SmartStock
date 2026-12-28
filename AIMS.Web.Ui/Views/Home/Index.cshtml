@@ -1,8 +1,44 @@
-﻿@{
-    ViewData["Title"] = "Home Page";
+@{
+    ViewData["Title"] = "Inventory operations";
+    Layout = "_Layout";
 }
-
-<div class="text-center">
-    <h1 class="display-4">Welcome</h1>
-    <p>Learn about <a href="https://learn.microsoft.com/aspnet/core">building Web apps with ASP.NET Core</a>.</p>
-</div>
+<main class="public-main" id="main-content">
+    <section class="public-hero">
+        <div class="public-hero-copy">
+            <span class="eyebrow">INVENTORY · OPERATIONS · VISIBILITY</span>
+            <h1>Know what you have.<br /><em>Keep business moving.</em></h1>
+            <p class="public-lead">SmartStock brings product records, purchasing, warehouse stock, sales fulfilment and customer activity into one connected workspace.</p>
+            <div class="page-actions public-hero-actions">
+                <a asp-controller="Account" asp-action="Login" class="button button-primary">Sign in to SmartStock <span aria-hidden="true">→</span></a>
+                <a asp-controller="Home" asp-action="Privacy" class="button button-ghost">Privacy information</a>
+            </div>
+            <p class="public-support-note">Access to business records and modules is controlled by your account role.</p>
+        </div>
+        <div class="public-hero-art" aria-label="Connected inventory workflow illustration">
+            <div class="public-art-orbit public-art-orbit-one"></div>
+            <div class="public-art-orbit public-art-orbit-two"></div>
+            <div class="public-art-core"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="m32 7 23 13-23 13L9 20Z" fill="#c5dba9"/><path d="m9 29 23 13 23-13M9 39l23 13 23-13" fill="none" stroke="#c5dba9" stroke-width="4" stroke-linejoin="round"/></svg></div>
+            <span class="public-art-node public-art-node-stock">Stock</span>
+            <span class="public-art-node public-art-node-orders">Orders</span>
+            <span class="public-art-node public-art-node-sales">Sales</span>
+            <span class="public-art-node public-art-node-reports">Reports</span>
+            <span class="sr-only">Products, stock, orders, sales and reports connect through a single workspace.</span>
+        </div>
+    </section>
+    <section class="public-feature-section" aria-labelledby="workspace-capabilities">
+        <div class="public-section-heading">
+            <span class="eyebrow">ONE WORKSPACE</span>
+            <h2 id="workspace-capabilities">The work behind every well-run inventory.</h2>
+            <p>Use purpose-built workflows to keep records consistent from receiving through fulfilment.</p>
+        </div>
+        <div class="public-feature-grid">
+            <article class="public-feature-card"><span class="public-feature-number">01</span><h3>Product and stock control</h3><p>Maintain product records, monitor warehouse balances and review stock conditions.</p></article>
+            <article class="public-feature-card"><span class="public-feature-number">02</span><h3>Purchasing and fulfilment</h3><p>Coordinate purchase orders, goods receipts, sales and traceable inventory movements.</p></article>
+            <article class="public-feature-card"><span class="public-feature-number">03</span><h3>Customer self-service</h3><p>Give customers a dedicated place to browse products and follow orders, invoices and returns.</p></article>
+        </div>
+    </section>
+    <section class="public-bottom-cta">
+        <div><h2>Ready to open your workspace?</h2><p>Sign in with the account provided by your business.</p></div>
+        <a asp-controller="Account" asp-action="Login" class="button button-primary">Continue to sign in</a>
+    </section>
+</main>

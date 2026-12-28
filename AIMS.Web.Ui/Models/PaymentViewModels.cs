@@ -70,6 +70,35 @@ public sealed class PaymentDetailsViewModel
     public Document Document { get; set; } = null!;
     public string CounterpartyName { get; set; } = string.Empty;
     public List<PaymentSettlementEvent> Events { get; set; } = new();
+    public List<PaymentAllocationRowViewModel> Allocations { get; set; } = new();
+    public PaymentReversal? Reversal { get; set; }
+    public Document? ReversalDocument { get; set; }
+}
+
+public sealed class PaymentAllocationRowViewModel
+{
+    public long SourceDocumentId { get; set; }
+    public string SourceDocumentNo { get; set; } = string.Empty;
+    public string SourceDocumentKind { get; set; } = string.Empty;
+    public decimal Amount { get; set; }
+    public DateTime PostedUtc { get; set; }
+    public string AllocationKind { get; set; } = string.Empty;
+    public bool IsReversed { get; set; }
+}
+
+public sealed class RefundObligationRowViewModel
+{
+    public long RefundObligationId { get; set; }
+    public long SourceDocumentId { get; set; }
+    public string SourceReference { get; set; } = string.Empty;
+    public string CustomerName { get; set; } = string.Empty;
+    public decimal Amount { get; set; }
+    public string CurrencyCode { get; set; } = "BDT";
+    public string Reason { get; set; } = string.Empty;
+    public string Status { get; set; } = "Open";
+    public DateTime CreatedUtc { get; set; }
+    public DateTime? ResolvedUtc { get; set; }
+    public string? ResolutionReference { get; set; }
 }
 
 public sealed class PaymentResultViewModel
@@ -82,4 +111,41 @@ public sealed class PaymentResultViewModel
     public decimal? Amount { get; set; }
     public string Currency { get; set; } = "BDT";
     public long? PaymentDocumentId { get; set; }
+}
+
+
+public sealed class PaymentSourceOptionViewModel
+{
+    public long Id { get; set; }
+    public string Label { get; set; } = string.Empty;
+    public decimal Outstanding { get; set; }
+}
+
+public sealed class ManualPaymentEntryViewModel
+{
+    public long? SaleId { get; set; }
+    public long? CustomerId { get; set; }
+    public long? SupplierId { get; set; }
+
+    [Required]
+    [Range(typeof(decimal), "0.01", "999999999", ErrorMessage = "Enter a positive payment amount.")]
+    public decimal Amount { get; set; }
+
+    [Required]
+    [RegularExpression("^(Cash|BankTransfer|Cheque)$", ErrorMessage = "Select Cash, Bank Transfer, or Cheque.")]
+    public string Method { get; set; } = "Cash";
+
+    [Required]
+    [DataType(DataType.Date)]
+    public DateTime PaymentDate { get; set; } = DateTime.Today;
+
+    [StringLength(200)]
+    public string? Reference { get; set; }
+
+    [Range(typeof(decimal), "0.00", "999999999", ErrorMessage = "Enter a valid cash tendered amount.")]
+    public decimal? CashTenderedAmount { get; set; }
+
+    public string CounterpartyName { get; set; } = string.Empty;
+    public decimal Outstanding { get; set; }
+    public Guid RequestKey { get; set; } = Guid.NewGuid();
 }

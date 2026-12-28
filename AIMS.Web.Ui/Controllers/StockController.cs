@@ -1,5 +1,9 @@
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using AIMS.DataAccess;
+using AIMS.DataAccess.Implementation;
 using AIMS.Entities;
 using AIMS.Facade.Interface;
 using AIMS.Web.Ui.Models;
@@ -91,12 +95,13 @@ public class StockController : Controller
         }
 
         ViewBag.Balances = balances;
+        ViewBag.CanViewFinancials = User.IsInRole("Owner") || User.IsInRole("Manager");
         ViewBag.Search = search ?? string.Empty;
         ViewBag.StockStatus = stockStatus ?? "All";
         ViewBag.TotalProducts = products.Count;
-        ViewBag.InventoryValue = products
-            .Where(p => balances.ContainsKey(p.ProductId))
-            .Sum(p => balances[p.ProductId].InventoryValue);
+        ViewBag.InventoryValue = (bool)ViewBag.CanViewFinancials
+            ? products.Where(p => balances.ContainsKey(p.ProductId)).Sum(p => balances[p.ProductId].InventoryValue)
+            : 0m;
         ViewBag.OutOfStock = products
             .Count(p => !balances.ContainsKey(p.ProductId) || balances[p.ProductId].Quantity <= 0);
 
@@ -141,6 +146,7 @@ public class StockController : Controller
         var warehouseNames = (await GetAccessibleWarehousesAsync())
             .ToDictionary(x => x.WarehouseId, x => x.Name);
         var batchWarehouseIds = accessibleBatches.ToDictionary(x => x.ProductBatchId, x => x.WarehouseId);
+        var batchesById = accessibleBatches.ToDictionary(x => x.ProductBatchId);
 
         ViewBag.WarehouseByDocument = visibleLines
             .Where(x => batchWarehouseIds.ContainsKey(x.ProductBatchId))
@@ -170,7 +176,16 @@ public class StockController : Controller
                 var items = group.Take(8).Select(line =>
                 {
                     var productName = productNames.GetValueOrDefault(line.ProductId, "Product " + line.ProductId);
-                    return $"{productName} · {line.QuantityDelta:N2} [{line.Bucket}]";
+                    if (!batchesById.TryGetValue(line.ProductBatchId, out var batch))
+                        return $"{productName} · Batch #{line.ProductBatchId} · {line.QuantityDelta:+0.00;-0.00;0.00} [{line.Bucket}]";
+
+                    var batchLabel = batch.IsUnbatched
+                        ? "Unbatched"
+                        : batch.BatchNumber ?? $"Batch #{batch.ProductBatchId}";
+                    var expiry = batch.ExpiryDate.HasValue
+                        ? $" · Exp {batch.ExpiryDate.Value:dd MMM yyyy}"
+                        : string.Empty;
+                    return $"{productName} · {batchLabel}{expiry} · {line.QuantityDelta:+0.00;-0.00;0.00} [{line.Bucket}]";
                 }).ToList();
                 if (group.Count() > 8)
                     items.Add($"+{group.Count() - 8} more line(s)");
@@ -182,11 +197,35 @@ public class StockController : Controller
     }
 
     [HttpGet]
+    public async Task<IActionResult> CreateCount()
+    {
+        await LoadAdjustmentFormData();
+        var warehouses = await GetAccessibleWarehousesAsync();
+        if (warehouses.Count == 0)
+            return Forbid();
+
+        ViewBag.IsCountSession = true;
+        return View("CreateAdjustment", new StockAdjustmentViewModel
+        {
+            WarehouseId = await GetDefaultWarehouseIdAsync(warehouses),
+            ChangeKind = "CountAdjustment",
+            Reason = "Physical stock count",
+            Lines = new List<StockAdjustmentLineViewModel> { new() }
+        });
+    }
+
+    [HttpGet]
     public async Task<IActionResult> CreateAdjustment()
     {
         await LoadAdjustmentFormData();
+        var warehouses = await GetAccessibleWarehousesAsync();
+        if (warehouses.Count == 0)
+            return Forbid();
+
+        ViewBag.IsCountSession = false;
         return View(new StockAdjustmentViewModel
         {
+            WarehouseId = await GetDefaultWarehouseIdAsync(warehouses),
             Lines = new List<StockAdjustmentLineViewModel> { new() }
         });
     }
@@ -196,15 +235,20 @@ public class StockController : Controller
     public async Task<IActionResult> CreateAdjustment(StockAdjustmentViewModel model)
     {
         model.Lines ??= new List<StockAdjustmentLineViewModel>();
+        if (string.Equals(model.ChangeKind, "OpeningStock", StringComparison.OrdinalIgnoreCase) &&
+            !User.IsInRole("Owner"))
+            return Forbid();
 
         var products = await _productFacade.GetProductsAsync();
         var activeProducts = products.Where(x => x.IsActive).ToDictionary(x => x.ProductId);
         var batches = await GetAccessibleBatchesAsync();
+        await ApplyPhysicalCountDeltasAsync(model, batches);
         await ValidateAdjustmentAsync(model, activeProducts, batches);
 
         if (!ModelState.IsValid)
         {
             await LoadAdjustmentFormData();
+            ViewBag.IsCountSession = string.Equals(model.ChangeKind, "CountAdjustment", StringComparison.OrdinalIgnoreCase);
             return View(model);
         }
 
@@ -235,7 +279,8 @@ public class StockController : Controller
                 Reason = model.Reason.Trim(),
                 EvidenceReference = string.IsNullOrWhiteSpace(model.EvidenceReference)
                     ? null
-                    : model.EvidenceReference.Trim()
+                    : model.EvidenceReference.Trim(),
+                WarehouseId = model.WarehouseId
             };
             await _changeFacade.AddStockChangeAsync(change);
 
@@ -250,6 +295,7 @@ public class StockController : Controller
             await transaction.RollbackAsync();
             ModelState.AddModelError(string.Empty, "The adjustment draft could not be saved.");
             await LoadAdjustmentFormData();
+            ViewBag.IsCountSession = string.Equals(model.ChangeKind, "CountAdjustment", StringComparison.OrdinalIgnoreCase);
             return View(model);
         }
     }
@@ -261,6 +307,9 @@ public class StockController : Controller
         var change = await _changeFacade.GetStockChangeByIdAsync(id);
         if (document == null || change == null || !IsAdjustmentDraft(document))
             return NotFound();
+        if (string.Equals(change.ChangeKind, "OpeningStock", StringComparison.OrdinalIgnoreCase) &&
+            !User.IsInRole("Owner"))
+            return Forbid();
 
         var lines = (await _changeLineFacade.GetStockChangeLinesAsync())
             .Where(x => x.DocumentId == id)
@@ -271,10 +320,19 @@ public class StockController : Controller
         if (lines.Any(x => !accessibleBatchIds.Contains(x.ProductBatchId)))
             return Forbid();
 
+        var accessibleWarehouses = await GetAccessibleWarehousesAsync();
+        var selectedWarehouseId = change.WarehouseId ??
+            (await GetAccessibleBatchesAsync())
+                .FirstOrDefault(x => x.ProductBatchId == lines.FirstOrDefault()?.ProductBatchId)?.WarehouseId ?? 0;
+        if (!accessibleWarehouses.Any(x => x.WarehouseId == selectedWarehouseId))
+            return Forbid();
+
         await LoadAdjustmentFormData();
+        ViewBag.IsCountSession = string.Equals(change.ChangeKind, "CountAdjustment", StringComparison.OrdinalIgnoreCase);
         return View(new StockAdjustmentViewModel
         {
             DocumentId = id,
+            WarehouseId = selectedWarehouseId,
             ChangeKind = change.ChangeKind,
             Reason = change.Reason,
             EvidenceReference = change.EvidenceReference,
@@ -283,7 +341,8 @@ public class StockController : Controller
                 ProductId = x.ProductId,
                 ProductBatchId = x.ProductBatchId,
                 Bucket = x.Bucket,
-                QuantityDelta = x.QuantityDelta
+                QuantityDelta = x.QuantityDelta,
+                CountedQuantity = x.CountedQuantity ?? ((x.ExpectedQuantity ?? 0m) + x.QuantityDelta)
             }).ToList()
         });
     }
@@ -301,6 +360,10 @@ public class StockController : Controller
         var change = await _changeFacade.GetStockChangeByIdAsync(id);
         if (document == null || change == null || !IsAdjustmentDraft(document))
             return NotFound();
+        if ((string.Equals(change.ChangeKind, "OpeningStock", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(model.ChangeKind, "OpeningStock", StringComparison.OrdinalIgnoreCase)) &&
+            !User.IsInRole("Owner"))
+            return Forbid();
 
         var existingLines = (await _changeLineFacade.GetStockChangeLinesAsync())
             .Where(x => x.DocumentId == id)
@@ -312,11 +375,13 @@ public class StockController : Controller
         var products = await _productFacade.GetProductsAsync();
         var activeProducts = products.Where(x => x.IsActive).ToDictionary(x => x.ProductId);
         var batches = await GetAccessibleBatchesAsync();
+        await ApplyPhysicalCountDeltasAsync(model, batches);
         await ValidateAdjustmentAsync(model, activeProducts, batches);
 
         if (!ModelState.IsValid)
         {
             await LoadAdjustmentFormData();
+            ViewBag.IsCountSession = string.Equals(change.ChangeKind, "CountAdjustment", StringComparison.OrdinalIgnoreCase);
             return View(model);
         }
 
@@ -328,6 +393,7 @@ public class StockController : Controller
             change.EvidenceReference = string.IsNullOrWhiteSpace(model.EvidenceReference)
                 ? null
                 : model.EvidenceReference.Trim();
+            change.WarehouseId = model.WarehouseId;
             await _changeFacade.UpdateStockChangeAsync(change);
 
             await DeleteAdjustmentLines(id);
@@ -342,8 +408,111 @@ public class StockController : Controller
             await transaction.RollbackAsync();
             ModelState.AddModelError(string.Empty, "The adjustment draft could not be updated.");
             await LoadAdjustmentFormData();
+            ViewBag.IsCountSession = string.Equals(change.ChangeKind, "CountAdjustment", StringComparison.OrdinalIgnoreCase);
             return View(model);
         }
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> SubmitAdjustment(long id)
+    {
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+        var document = await _db.Documents
+            .FromSqlInterpolated($"SELECT * FROM [ss].[Document] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {id}")
+            .SingleOrDefaultAsync();
+        var change = await _db.StockChanges
+            .FromSqlInterpolated($"SELECT * FROM [ss].[StockChange] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {id}")
+            .SingleOrDefaultAsync();
+        if (document == null || change == null || !IsAdjustmentDraft(document))
+        {
+            await transaction.RollbackAsync();
+            return NotFound();
+        }
+
+        var actorId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var parsedActor)
+            ? parsedActor : Guid.Empty;
+        if (actorId == Guid.Empty ||
+            (string.Equals(change.ChangeKind, "OpeningStock", StringComparison.OrdinalIgnoreCase) &&
+             !User.IsInRole("Owner")))
+            return Forbid();
+
+        var lines = await _db.StockChangeLines.AsNoTracking()
+            .Where(x => x.DocumentId == id)
+            .OrderBy(x => x.LineId)
+            .ToListAsync();
+        if (lines.Count == 0)
+        {
+            TempData["ErrorMessage"] = "Add at least one adjustment line before submitting.";
+            return RedirectToAction(nameof(Adjustments));
+        }
+
+        if (lines.Any(x => !x.ExpectedQuantity.HasValue ||
+                           !x.CountedQuantity.HasValue ||
+                           !x.CapturedProductMovementVersion.HasValue ||
+                           !x.CapturedBucketMovementVersion.HasValue))
+        {
+            TempData["ErrorMessage"] = "This draft has no inventory snapshot. Reopen and save it again before submitting.";
+            return RedirectToAction(nameof(Adjustments));
+        }
+
+        var batches = await _db.ProductBatches.AsNoTracking()
+            .Where(x => lines.Select(line => line.ProductBatchId).Contains(x.ProductBatchId))
+            .ToListAsync();
+        var allowedWarehouseIds = (await GetAccessibleWarehousesAsync()).Select(x => x.WarehouseId).ToHashSet();
+        if (batches.Count != lines.Select(x => x.ProductBatchId).Distinct().Count() ||
+            !change.WarehouseId.HasValue ||
+            batches.Any(x => !allowedWarehouseIds.Contains(x.WarehouseId) ||
+                             x.WarehouseId != change.WarehouseId.Value))
+            return Forbid();
+
+        try
+        {
+            var versionExists = await _db.DocumentVersions.AnyAsync(x =>
+                x.DocumentId == id && x.VersionNo == document.CurrentVersionNo);
+            if (versionExists)
+            {
+                TempData["ErrorMessage"] = "This adjustment version already has a snapshot and cannot be resubmitted.";
+                await transaction.RollbackAsync();
+                return RedirectToAction(nameof(Adjustments));
+            }
+
+            var payload = JsonSerializer.Serialize(new
+            {
+                document.DocumentId,
+                document.DocumentKind,
+                document.CurrentVersionNo,
+                document.CurrencyCode,
+                change.ChangeKind,
+                change.Reason,
+                change.EvidenceReference,
+                change.WarehouseId,
+                Lines = lines
+            });
+            _db.DocumentVersions.Add(new DocumentVersion
+            {
+                DocumentId = id,
+                VersionNo = document.CurrentVersionNo,
+                PayloadHash = SHA256.HashData(Encoding.UTF8.GetBytes(payload)),
+                SnapshotJson = payload,
+                CapturedByUserId = actorId,
+                CapturedUtc = DateTime.UtcNow
+            });
+
+            document.Status = "Submitted";
+            await _db.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            TempData["SuccessMessage"] = "Adjustment submitted for Owner/Manager approval. Stock has not changed.";
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            _db.ChangeTracker.Clear();
+            TempData["ErrorMessage"] = "The adjustment could not be submitted. No stock changes were committed.";
+        }
+
+        return RedirectToAction(nameof(Adjustments));
     }
 
     [HttpPost]
@@ -357,6 +526,10 @@ public class StockController : Controller
             TempData["ErrorMessage"] = "Only unposted adjustment drafts can be deleted.";
             return RedirectToAction(nameof(Adjustments));
         }
+
+        if (string.Equals(change?.ChangeKind, "OpeningStock", StringComparison.OrdinalIgnoreCase) &&
+            !User.IsInRole("Owner"))
+            return Forbid();
 
         var accessibleBatchIds = (await GetAccessibleBatchesAsync()).Select(x => x.ProductBatchId).ToHashSet();
         var existingLines = (await _changeLineFacade.GetStockChangeLinesAsync())
@@ -396,6 +569,9 @@ public class StockController : Controller
             ModelState.AddModelError(nameof(model.ChangeKind), "Change type is required.");
         else if (string.Equals(model.ChangeKind.Trim(), "Transfer", StringComparison.OrdinalIgnoreCase))
             ModelState.AddModelError(nameof(model.ChangeKind), "Use warehouse transfers for moving stock between warehouses.");
+        else if (!new[] { "CountAdjustment", "Damage", "Loss", "Expiry", "Found", "Correction", "OpeningStock" }
+            .Contains(model.ChangeKind.Trim(), StringComparer.OrdinalIgnoreCase))
+            ModelState.AddModelError(nameof(model.ChangeKind), "Select a supported stock adjustment type.");
 
         if (string.IsNullOrWhiteSpace(model.Reason))
             ModelState.AddModelError(nameof(model.Reason), "Reason is required.");
@@ -406,6 +582,22 @@ public class StockController : Controller
             return;
         }
 
+        var isPhysicalCount = string.Equals(
+            model.ChangeKind?.Trim(), "CountAdjustment", StringComparison.OrdinalIgnoreCase);
+
+        var isOpeningStock = string.Equals(
+            model.ChangeKind?.Trim(), "OpeningStock", StringComparison.OrdinalIgnoreCase);
+        if (isOpeningStock && !User.IsInRole("Owner"))
+            ModelState.AddModelError(nameof(model.ChangeKind), "Only the Owner can prepare opening stock.");
+        if (isOpeningStock && isPhysicalCount)
+            ModelState.AddModelError(nameof(model.ChangeKind), "Opening stock is a baseline quantity, not a physical-count variance.");
+
+        var accessibleWarehouseIds = (await GetAccessibleWarehousesAsync())
+            .Select(x => x.WarehouseId)
+            .ToHashSet();
+        if (model.WarehouseId <= 0 || !accessibleWarehouseIds.Contains(model.WarehouseId))
+            ModelState.AddModelError(nameof(model.WarehouseId), "Select a warehouse assigned to your account.");
+
         var lineWarehouseIds = model.Lines
             .Select(line => batches.FirstOrDefault(batch => batch.ProductBatchId == line.ProductBatchId))
             .Where(batch => batch != null)
@@ -413,8 +605,9 @@ public class StockController : Controller
             .Distinct()
             .ToList();
 
-        if (lineWarehouseIds.Count > 1)
-            ModelState.AddModelError(nameof(model.Lines), "A single stock adjustment must contain batches from one warehouse only.");
+        if (lineWarehouseIds.Count > 1 ||
+            (lineWarehouseIds.Count == 1 && lineWarehouseIds[0] != model.WarehouseId))
+            ModelState.AddModelError(nameof(model.Lines), "Every selected batch must belong to the selected warehouse.");
 
         var duplicateKeys = model.Lines
             .Where(x => x.ProductBatchId > 0 && !string.IsNullOrWhiteSpace(x.Bucket))
@@ -423,55 +616,258 @@ public class StockController : Controller
         if (duplicateKeys)
             ModelState.AddModelError(nameof(model.Lines), "Each batch and stock bucket can only appear once per adjustment.");
 
-        var negativeBatchIds = model.Lines
-            .Where(x => x.QuantityDelta < 0 && x.ProductBatchId > 0)
+        var batchIds = model.Lines
+            .Where(x => x.ProductBatchId > 0)
             .Select(x => x.ProductBatchId)
             .Distinct()
             .ToArray();
 
-        var existingBalances = negativeBatchIds.Length == 0
-            ? new Dictionary<(long, string), decimal>()
-            : (await _db.StockBalances.AsNoTracking()
-                .Where(x => negativeBatchIds.Contains(x.ProductBatchId))
-                .ToListAsync())
-                .ToDictionary(x => (x.ProductBatchId, x.Bucket.ToUpperInvariant()), x => x.Quantity);
+        var balanceRows = batchIds.Length == 0
+            ? new List<StockBalance>()
+            : await _db.StockBalances.AsNoTracking()
+                .Where(x => batchIds.Contains(x.ProductBatchId))
+                .ToListAsync();
 
-        foreach (var line in model.Lines)
+        var existingBalances = balanceRows
+            .GroupBy(x => (x.ProductBatchId, Bucket: x.Bucket.Trim().ToUpperInvariant()))
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity));
+
+        if (isOpeningStock && lineWarehouseIds.Count == 1)
         {
-            if (line.QuantityDelta == 0)
-                ModelState.AddModelError(nameof(model.Lines), "Each adjustment quantity must be non-zero.");
-            else if (Math.Abs(line.QuantityDelta) > ValidationRules.MaxDecimalValue)
-                ModelState.AddModelError(nameof(model.Lines), $"Adjustment quantity cannot exceed ±{ValidationRules.MaxDecimalValue:N0}.");
-
-            if (!products.TryGetValue(line.ProductId, out var product))
-                ModelState.AddModelError(nameof(model.Lines), $"Product {line.ProductId} is unavailable.");
-            else if (!ValidationRules.HasValidScale(line.QuantityDelta, product.QuantityScale))
-                ModelState.AddModelError(
-                    nameof(model.Lines),
-                    product.QuantityScale == 0
-                        ? $"Adjustment quantity for {product.Name} must be a whole number ({product.BaseUnit})."
-                        : $"Adjustment quantity for {product.Name} allows at most {product.QuantityScale} decimal place(s).");
-
-            var batch = batches.FirstOrDefault(x => x.ProductBatchId == line.ProductBatchId);
-            if (batch == null || batch.ProductId != line.ProductId)
-                ModelState.AddModelError(nameof(model.Lines), "Each selected batch must belong to its selected product.");
-
-            if (string.IsNullOrWhiteSpace(line.Bucket))
+            var openingWarehouseId = lineWarehouseIds[0];
+            foreach (var productId in model.Lines.Select(x => x.ProductId).Where(x => x > 0).Distinct())
             {
-                ModelState.AddModelError(nameof(model.Lines), "Enter the stock bucket for every adjustment line.");
-            }
-            else if (line.QuantityDelta < 0 && batch != null && product != null)
-            {
-                var bucketKey = (batch.ProductBatchId, line.Bucket.Trim().ToUpperInvariant());
-                var currentQty = existingBalances.GetValueOrDefault(bucketKey, 0m);
-                if (currentQty + line.QuantityDelta < 0)
+                var productBalance = await _db.ProductStockBalances.AsNoTracking()
+                    .SingleOrDefaultAsync(x => x.WarehouseId == openingWarehouseId && x.ProductId == productId);
+                var hasNonZeroBucketOrVersion = await (
+                    from balance in _db.StockBalances.AsNoTracking()
+                    join batch in _db.ProductBatches.AsNoTracking()
+                        on balance.ProductBatchId equals batch.ProductBatchId
+                    where batch.WarehouseId == openingWarehouseId && batch.ProductId == productId &&
+                          (balance.Quantity != 0m || balance.MovementVersion != 0)
+                    select balance.ProductBatchId
+                ).AnyAsync();
+                var hasMovementHistory = await (
+                    from movement in _db.StockMovements.AsNoTracking()
+                    join batch in _db.ProductBatches.AsNoTracking()
+                        on movement.ProductBatchId equals batch.ProductBatchId
+                    where batch.WarehouseId == openingWarehouseId && movement.ProductId == productId
+                    select movement.StockMovementId
+                ).AnyAsync();
+
+                if ((productBalance != null &&
+                     (productBalance.Quantity != 0m || productBalance.InventoryValue != 0m ||
+                      productBalance.MovementVersion != 0)) ||
+                    hasNonZeroBucketOrVersion || hasMovementHistory)
                 {
-                    ModelState.AddModelError(
-                        nameof(model.Lines),
-                        $"Adjustment for {product.Name} [{line.Bucket.Trim()}] would make stock negative. Current balance: {currentQty:N2}, requested delta: {line.QuantityDelta:N2}.");
+                    ModelState.AddModelError(nameof(model.Lines),
+                        $"Opening stock for product {productId} is allowed only when the warehouse/product has no prior stock or movement history.");
                 }
             }
         }
+
+        foreach (var line in model.Lines)
+        {
+            var productFound = products.TryGetValue(line.ProductId, out var product);
+            if (!productFound)
+                ModelState.AddModelError(nameof(model.Lines), $"Product {line.ProductId} is unavailable.");
+
+            var batch = batches.FirstOrDefault(x => x.ProductBatchId == line.ProductBatchId);
+            if (batch == null || batch.ProductId != line.ProductId ||
+                batch.WarehouseId != model.WarehouseId)
+                ModelState.AddModelError(nameof(model.Lines), "Each selected batch must belong to its selected product and warehouse.");
+
+            if (string.IsNullOrWhiteSpace(line.Bucket))
+            {
+                ModelState.AddModelError(nameof(model.Lines), "Select a stock bucket for every adjustment line.");
+                continue;
+            }
+
+            var normalizedBucket = line.Bucket.Trim();
+            if (!new[] { "Available", "Damaged" }.Contains(normalizedBucket, StringComparer.OrdinalIgnoreCase))
+            {
+                ModelState.AddModelError(nameof(model.Lines), "Choose either the Available or Damaged stock bucket.");
+                continue;
+            }
+            line.Bucket = normalizedBucket.Equals("Available", StringComparison.OrdinalIgnoreCase)
+                ? "Available"
+                : "Damaged";
+
+            var bucketKey = (line.ProductBatchId, line.Bucket.Trim().ToUpperInvariant());
+            var currentQuantity = existingBalances.GetValueOrDefault(bucketKey, 0m);
+            decimal effectiveDelta;
+
+            if (isOpeningStock)
+            {
+                if (!string.Equals(line.Bucket.Trim(), "Available", StringComparison.OrdinalIgnoreCase))
+                    ModelState.AddModelError(nameof(model.Lines), "Opening stock must enter the Available bucket.");
+                if (line.QuantityDelta <= 0m)
+                    ModelState.AddModelError(nameof(model.Lines), "Opening stock quantity must be greater than zero.");
+                if (currentQuantity != 0m)
+                    ModelState.AddModelError(nameof(model.Lines), "Opening stock can only be applied to an empty batch bucket.");
+            }
+
+            if (isPhysicalCount)
+            {
+                if (!line.CountedQuantity.HasValue)
+                {
+                    ModelState.AddModelError(nameof(model.Lines), "Enter the physically counted quantity for every count line.");
+                    continue;
+                }
+
+                if (line.CountedQuantity.Value < 0m ||
+                    line.CountedQuantity.Value > ValidationRules.MaxDecimalValue)
+                {
+                    ModelState.AddModelError(nameof(model.Lines), "Physical count must be between 0 and the supported maximum quantity.");
+                    continue;
+                }
+
+                if (productFound && !ValidationRules.HasValidScale(line.CountedQuantity.Value, product!.QuantityScale))
+                {
+                    ModelState.AddModelError(
+                        nameof(model.Lines),
+                        product!.QuantityScale == 0
+                            ? $"Physical count for {product.Name} must be a whole number ({product.BaseUnit})."
+                            : $"Physical count for {product.Name} allows at most {product.QuantityScale} decimal place(s).");
+                }
+
+                effectiveDelta = line.CountedQuantity.Value - currentQuantity;
+                line.QuantityDelta = effectiveDelta;
+                if (effectiveDelta == 0m)
+                    ModelState.AddModelError(nameof(model.Lines), "The physical count matches current stock. Remove unchanged lines from this adjustment.");
+            }
+            else
+            {
+                effectiveDelta = line.QuantityDelta;
+                if (effectiveDelta == 0m)
+                    ModelState.AddModelError(nameof(model.Lines), "Each adjustment quantity must be non-zero.");
+            }
+
+            if (Math.Abs(effectiveDelta) > ValidationRules.MaxDecimalValue)
+                ModelState.AddModelError(nameof(model.Lines), $"Adjustment quantity cannot exceed ±{ValidationRules.MaxDecimalValue:N0}.");
+
+            if (productFound && !ValidationRules.HasValidScale(effectiveDelta, product!.QuantityScale))
+            {
+                ModelState.AddModelError(
+                    nameof(model.Lines),
+                    product!.QuantityScale == 0
+                        ? $"Adjustment quantity for {product.Name} must be a whole number ({product.BaseUnit})."
+                        : $"Adjustment quantity for {product.Name} allows at most {product.QuantityScale} decimal place(s).");
+            }
+
+            if (currentQuantity + effectiveDelta < 0m)
+            {
+                ModelState.AddModelError(
+                    nameof(model.Lines),
+                    $"Adjustment for {product?.Name ?? $"product {line.ProductId}"} [{line.Bucket.Trim()}] would make stock negative. Current balance: {currentQuantity:N2}, requested delta: {effectiveDelta:N2}.");
+            }
+        }
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> GetAdjustmentBatches(long productId, long warehouseId)
+    {
+        if (productId <= 0 || warehouseId <= 0)
+            return BadRequest(new { message = "Select a product and warehouse." });
+
+        var allowedWarehouseIds = (await GetAccessibleWarehousesAsync())
+            .Select(x => x.WarehouseId)
+            .ToHashSet();
+        if (!allowedWarehouseIds.Contains(warehouseId))
+            return Forbid();
+
+        var product = await _db.Products.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.ProductId == productId && x.IsActive);
+        if (product == null)
+            return NotFound();
+
+        var batches = await _db.ProductBatches.AsNoTracking()
+            .Where(x => x.ProductId == productId && x.WarehouseId == warehouseId)
+            .ToListAsync();
+
+        var batchIds = batches.Select(x => x.ProductBatchId).ToArray();
+        var balances = batchIds.Length == 0
+            ? new List<StockBalance>()
+            : await _db.StockBalances.AsNoTracking()
+                .Where(x => batchIds.Contains(x.ProductBatchId))
+                .ToListAsync();
+
+        var availableByBatch = balances
+            .Where(x => x.Bucket.Equals("Available", StringComparison.OrdinalIgnoreCase))
+            .GroupBy(x => x.ProductBatchId)
+            .ToDictionary(group => group.Key, group => group.Sum(x => x.Quantity));
+        var candidates = batches.Select(batch => new BatchAllocationCandidate(
+            batch,
+            availableByBatch.GetValueOrDefault(batch.ProductBatchId))).ToList();
+
+        var today = DateTime.UtcNow.Date;
+        var orderedRecommendedBatches = BatchAllocationPlanner.OrderBatches(
+                candidates.Where(candidate =>
+                        candidate.AvailableQuantity > 0m &&
+                        (!product.ExpiryTracked || candidate.Batch.ExpiryDate.HasValue) &&
+                        (!candidate.Batch.ExpiryDate.HasValue ||
+                         candidate.Batch.ExpiryDate.Value.Date >= today))
+                    .Select(candidate => candidate.Batch),
+                product.ExpiryTracked)
+            .ToList();
+        var recommendedBatchIds = orderedRecommendedBatches
+            .Select(batch => batch.ProductBatchId)
+            .ToHashSet();
+        var recommendedBatchId = orderedRecommendedBatches.FirstOrDefault()?.ProductBatchId;
+
+        // Keep every batch available for adjustment/count operations, but place
+        // the current FEFO/FIFO issue recommendations at the top of the selector.
+        var orderedBatches = orderedRecommendedBatches
+            .Concat(batches.Where(batch => !recommendedBatchIds.Contains(batch.ProductBatchId))
+                .OrderBy(batch => batch.ExpiryDate.HasValue ? 0 : 1)
+                .ThenBy(batch => batch.ExpiryDate ?? DateTime.MaxValue)
+                .ThenBy(batch => batch.FirstReceivedUtc ?? DateTime.MaxValue)
+                .ThenBy(batch => batch.ProductBatchId))
+            .ToList();
+
+        var options = orderedBatches.Select(batch =>
+        {
+            var rows = balances.Where(x => x.ProductBatchId == batch.ProductBatchId).ToList();
+            var available = rows
+                .Where(x => x.Bucket.Equals("Available", StringComparison.OrdinalIgnoreCase))
+                .Sum(x => x.Quantity);
+            var damaged = rows
+                .Where(x => x.Bucket.Equals("Damaged", StringComparison.OrdinalIgnoreCase))
+                .Sum(x => x.Quantity);
+            var identity = batch.IsUnbatched
+                ? "Unbatched stock"
+                : $"Batch {batch.BatchNumber ?? "Unnumbered"}";
+            var expiry = batch.ExpiryDate.HasValue
+                ? $" · Expires {batch.ExpiryDate.Value:dd MMM yyyy}"
+                : string.Empty;
+            var isExpired = batch.ExpiryDate.HasValue && batch.ExpiryDate.Value.Date < today;
+            var missingRequiredExpiry = product.ExpiryTracked && !batch.ExpiryDate.HasValue;
+            var isRecommended = batch.ProductBatchId == recommendedBatchId;
+            var status = isRecommended
+                ? "★ Recommended for issue · "
+                : isExpired
+                    ? "Expired · "
+                    : missingRequiredExpiry
+                        ? "Expiry date missing · "
+                        : string.Empty;
+
+            return new
+            {
+                batch.ProductBatchId,
+                batch.ProductId,
+                batch.WarehouseId,
+                label = $"{status}{identity}{expiry} · Available {available:N2} · Damaged {damaged:N2}",
+                isRecommendedForIssue = isRecommended,
+                isExpired,
+                missingRequiredExpiry,
+                availableQuantity = available,
+                damagedQuantity = damaged,
+                totalQuantity = rows.Sum(x => x.Quantity),
+                expiryDate = batch.ExpiryDate?.ToString("yyyy-MM-dd")
+            };
+        }).ToList();
+
+        return Json(options);
     }
 
     private async Task<List<Warehouse>> GetAccessibleWarehousesAsync()
@@ -518,6 +914,57 @@ public class StockController : Controller
         ViewBag.Warehouses = await GetAccessibleWarehousesAsync();
     }
 
+    private async Task ApplyPhysicalCountDeltasAsync(
+        StockAdjustmentViewModel model,
+        IReadOnlyCollection<ProductBatch> accessibleBatches)
+    {
+        if (!string.Equals(model.ChangeKind?.Trim(), "CountAdjustment", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        var varianceLines = new List<StockAdjustmentLineViewModel>();
+        var hasInvalidSelection = false;
+
+        foreach (var line in model.Lines)
+        {
+            var batch = accessibleBatches.SingleOrDefault(x =>
+                x.ProductBatchId == line.ProductBatchId && x.ProductId == line.ProductId);
+            if (batch == null || string.IsNullOrWhiteSpace(line.Bucket))
+            {
+                hasInvalidSelection = true;
+                continue;
+            }
+
+            var expectedQuantity = await _db.StockBalances.AsNoTracking()
+                .Where(x => x.ProductBatchId == batch.ProductBatchId &&
+                            x.Bucket == line.Bucket.Trim())
+                .Select(x => (decimal?)x.Quantity)
+                .SingleOrDefaultAsync() ?? 0m;
+
+            // A missing physical count is a validation error, not a zero count.
+            if (!line.CountedQuantity.HasValue)
+            {
+                ModelState.AddModelError(nameof(model.Lines), "Enter the physical count for every selected batch and bucket.");
+                hasInvalidSelection = true;
+                continue;
+            }
+
+            // Never trust a browser-computed delta. Calculate it from the current
+            // server-side ledger quantity and the physical count entered by staff.
+            line.QuantityDelta = line.CountedQuantity.Value - expectedQuantity;
+            if (line.QuantityDelta != 0m)
+                varianceLines.Add(line);
+        }
+
+        // Keep invalid rows in the model so the regular validation path can report
+        // their product/batch/bucket errors instead of silently dropping them.
+        if (hasInvalidSelection)
+            return;
+
+        model.Lines = varianceLines;
+        if (model.Lines.Count == 0)
+            ModelState.AddModelError(nameof(model.Lines), "The physical count has no variances to post.");
+    }
+
     private async Task ReplaceAdjustmentLines(long documentId, StockAdjustmentViewModel model)
     {
         short lineNo = 1;
@@ -531,6 +978,16 @@ public class StockController : Controller
             };
             await _documentLineFacade.AddDocumentLineAsync(documentLine);
 
+            var batch = await _db.ProductBatches.AsNoTracking()
+                .SingleAsync(x => x.ProductBatchId == line.ProductBatchId);
+            var bucketBalance = await _db.StockBalances.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.ProductBatchId == line.ProductBatchId &&
+                                           x.Bucket == line.Bucket.Trim());
+            var productBalance = await _db.ProductStockBalances.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.WarehouseId == batch.WarehouseId &&
+                                           x.ProductId == line.ProductId);
+            var expectedQuantity = bucketBalance?.Quantity ?? 0m;
+
             var changeLine = new StockChangeLine
             {
                 LineId = documentLine.LineId,
@@ -538,7 +995,13 @@ public class StockController : Controller
                 ProductId = line.ProductId,
                 ProductBatchId = line.ProductBatchId,
                 Bucket = line.Bucket.Trim(),
-                QuantityDelta = line.QuantityDelta
+                QuantityDelta = line.QuantityDelta,
+                ExpectedQuantity = expectedQuantity,
+                CountedQuantity = model.ChangeKind.Equals("CountAdjustment", StringComparison.OrdinalIgnoreCase)
+                    ? line.CountedQuantity
+                    : expectedQuantity + line.QuantityDelta,
+                CapturedProductMovementVersion = productBalance?.MovementVersion ?? 0,
+                CapturedBucketMovementVersion = bucketBalance?.MovementVersion ?? 0
             };
             await _changeLineFacade.AddStockChangeLineAsync(changeLine);
         }

@@ -32,6 +32,15 @@ namespace AIMS.Facade.Implementation
             await _productRepository.AddAsync(product);
         }
 
+        public async Task AddProductsAsync(IReadOnlyCollection<Product> products)
+        {
+            ArgumentNullException.ThrowIfNull(products);
+            if (products.Count == 0)
+                return;
+
+            await _productRepository.AddRangeAsync(products);
+        }
+
         public async Task<bool> UpdateProductAsync(Product product)
         {
             ArgumentNullException.ThrowIfNull(product);

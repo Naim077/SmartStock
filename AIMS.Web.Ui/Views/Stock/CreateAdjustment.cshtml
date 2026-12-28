@@ -1,10 +1,10 @@
 @model AIMS.Web.Ui.Models.StockAdjustmentViewModel
 @{
-    ViewData["Title"] = "Create stock adjustment";
+    ViewData["Title"] = ViewBag.IsCountSession == true ? "Create physical stock count" : "Create stock adjustment";
     Layout = "_PrivateLayout";
     ViewBag.FormAction = "CreateAdjustment";
 }
 <main class="main-content" id="main-content">
-    <section class="page-heading"><div><span class="eyebrow">INVENTORY CONTROL</span><h1>Create adjustment</h1><p class="page-description">Create a draft stock change for review.</p></div></section>
+    <section class="page-heading"><div><span class="eyebrow">INVENTORY CONTROL</span><h1>@(ViewBag.IsCountSession == true ? "Create physical stock count" : "Create adjustment")</h1><p class="page-description">@(ViewBag.IsCountSession == true ? "Capture counted quantities for one warehouse. Posting requires approval and a current movement snapshot." : "Create a draft stock change for review.")</p></div></section>
     <partial name="_AdjustmentForm" model="Model" />
 </main>

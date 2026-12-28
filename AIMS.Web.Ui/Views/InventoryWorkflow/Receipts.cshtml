@@ -1,5 +1,100 @@
 @using System.Text.Json
 @using AIMS.Entities
 @model List<GoodsReceipt>
-@{ViewData["Title"]="Goods receipts";Layout="_PrivateLayout";var docs=(Dictionary<long,Document>)ViewBag.Documents;}
-<main class="main-content" id="main-content"><section class="page-heading"><div><h1>Goods receipts</h1><p class="page-description">Posting a GRN increases stock in the purchase order warehouse.</p></div></section>@if(TempData["SuccessMessage"]!=null){<div class="notice notice-success">@TempData["SuccessMessage"]</div>}@if(TempData["ErrorMessage"]!=null){<div class="notice notice-warning">@TempData["ErrorMessage"]</div>}<section class="card"><div class="table-wrap"><table class="data-table"><thead><tr><th>GRN</th><th>PO</th><th>Delivery reference</th><th>Status</th><th>Action</th></tr></thead><tbody>@foreach(var r in Model){var d=docs[r.DocumentId];var qvPayload=JsonSerializer.Serialize(new[]{new{label="Goods receipt",value=$"GRN-{r.DocumentId}"},new{label="Purchase order",value=$"PO-{r.PurchaseOrderId}"},new{label="Supplier delivery reference",value=r.SupplierDeliveryReference??"—"},new{label="Status",value=d.Status},new{label="Currency",value=d.CurrencyCode},new{label="Version",value=d.CurrentVersionNo.ToString()},new{label="Created",value=d.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")}});<tr><td>GRN-@r.DocumentId</td><td>PO-@r.PurchaseOrderId</td><td>@r.SupplierDeliveryReference</td><td>@d.Status</td><td><button type="button" class="icon-button" title="View goods receipt" aria-label="View GRN-@r.DocumentId" data-quick-view data-qv-title="GRN-@r.DocumentId" data-qv-items="@qvPayload"><svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg></button> @if(d.Status=="Draft"){<form asp-action="PostReceipt" asp-route-id="@r.DocumentId" method="post">@Html.AntiForgeryToken()<button class="button button-primary">Post receipt</button></form>}else{<span>Posted</span>}</td></tr>}</tbody></table></div></section></main>
+@{
+    ViewData["Title"] = "Goods receipts";
+    Layout = "_PrivateLayout";
+    var documents = (Dictionary<long, Document>)ViewBag.Documents;
+    var canReverse = User.IsInRole("Owner") || User.IsInRole("Manager");
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div>
+            <span class="eyebrow">PURCHASE WORKFLOW</span>
+            <h1>Goods receipts</h1>
+            <p class="page-description">Receive approved purchase orders into their assigned warehouses. Owners and Managers can reverse a complete receipt only when no subsequent stock movement or supplier settlement prevents it.</p>
+        </div>
+    </section>
+    @if (TempData["SuccessMessage"] != null)
+    {
+        <div class="notice notice-success" role="status">@TempData["SuccessMessage"]</div>
+    }
+    @if (TempData["ErrorMessage"] != null)
+    {
+        <div class="notice notice-warning" role="alert">@TempData["ErrorMessage"]</div>
+    }
+    <section class="card">
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Goods receipt</th>
+                        <th>Purchase order</th>
+                        <th>Delivery reference</th>
+                        <th>Created</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                @if (!Model.Any())
+                {
+                    <tr><td colspan="6"><div class="empty-state"><strong>No goods receipts</strong><p>Goods receipts will appear here when a storekeeper records delivery against an approved purchase order.</p></div></td></tr>
+                }
+                @foreach (var receipt in Model)
+                {
+                    var document = documents[receipt.DocumentId];
+                    var quickView = JsonSerializer.Serialize(new[]
+                    {
+                        new { label = "Goods receipt", value = document.DocumentNo ?? $"GRN-{receipt.DocumentId}" },
+                        new { label = "Purchase order", value = $"PO-{receipt.PurchaseOrderId}" },
+                        new { label = "Supplier delivery reference", value = receipt.SupplierDeliveryReference ?? "—" },
+                        new { label = "Status", value = document.Status },
+                        new { label = "Currency", value = document.CurrencyCode },
+                        new { label = "Version", value = document.CurrentVersionNo.ToString() },
+                        new { label = "Created", value = document.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt") }
+                    });
+                    <tr>
+                        <td><strong>@(document.DocumentNo ?? $"GRN-{receipt.DocumentId}")</strong></td>
+                        <td>PO-@receipt.PurchaseOrderId</td>
+                        <td>@(receipt.SupplierDeliveryReference ?? "—")</td>
+                        <td>@document.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
+                        <td><span class="status">@document.Status</span></td>
+                        <td>
+                            <div class="page-actions">
+                                <button type="button" class="icon-button" title="View goods receipt"
+                                        aria-label="View GRN-@receipt.DocumentId"
+                                        data-quick-view data-qv-title="GRN-@receipt.DocumentId"
+                                        data-qv-items="@quickView">
+                                    <svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg>
+                                </button>
+                                @if (document.Status == "Draft")
+                                {
+                                    <form asp-action="PostReceipt" asp-route-id="@receipt.DocumentId" method="post">
+                                        @Html.AntiForgeryToken()
+                                        <button type="submit" class="button button-primary button-sm">Post receipt</button>
+                                    </form>
+                                }
+                                else if (document.Status == "Posted" && canReverse)
+                                {
+                                    <a asp-action="ReverseReceipt" asp-route-id="@receipt.DocumentId"
+                                       class="button button-secondary button-sm">Reverse receipt</a>
+                                }
+                                else if (document.Status == "Reversed" && canReverse)
+                                {
+                                    <a asp-action="ReverseReceipt" asp-route-id="@receipt.DocumentId"
+                                       class="button button-secondary button-sm">View reversal</a>
+                                }
+                                else if (document.Status == "Reversed")
+                                {
+                                    <span class="text-muted">Reversed</span>
+                                }
+                            </div>
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </section>
+</main>

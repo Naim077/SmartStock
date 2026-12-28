@@ -1,50 +1,27 @@
 using AIMS.DataAccess.Interface;
 using AIMS.Entities;
 using Microsoft.EntityFrameworkCore;
-using System.Collections.Generic;
-using System.Threading.Tasks;
 
-namespace AIMS.DataAccess.Implementation
+namespace AIMS.DataAccess.Implementation;
+
+public sealed class AuditLogRepository : IAuditLogRepository
 {
-    public class AuditLogRepository : IAuditLogRepository
+    private readonly ApplicationDbContext _dbContext;
+    public AuditLogRepository(ApplicationDbContext dbContext) => _dbContext = dbContext;
+
+    public Task<List<AuditLog>> GetAllAsync() =>
+        _dbContext.AuditLogs.AsNoTracking()
+            .OrderByDescending(x => x.OccurredUtc)
+            .ThenByDescending(x => x.AuditLogId)
+            .ToListAsync();
+
+    public Task<AuditLog?> GetByIdAsync(long auditLogId) =>
+        _dbContext.AuditLogs.AsNoTracking().SingleOrDefaultAsync(x => x.AuditLogId == auditLogId);
+
+    public async Task AddAsync(AuditLog auditLog)
     {
-        private readonly ApplicationDbContext _dbContext;
-
-        public AuditLogRepository(ApplicationDbContext dbContext)
-        {
-            _dbContext = dbContext;
-        }
-
-        public async Task<List<AuditLog>> GetAllAsync()
-        {
-            return await _dbContext.AuditLogs.ToListAsync();
-        }
-
-        public async Task<AuditLog?> GetByIdAsync(long auditLogId)
-        {
-            return await _dbContext.AuditLogs.FindAsync(new object[] { auditLogId });
-        }
-
-        public async Task AddAsync(AuditLog auditLog)
-        {
-            await _dbContext.AuditLogs.AddAsync(auditLog);
-            await _dbContext.SaveChangesAsync();
-        }
-
-        public async Task UpdateAsync(AuditLog auditLog)
-        {
-            _dbContext.AuditLogs.Update(auditLog);
-            await _dbContext.SaveChangesAsync();
-        }
-
-        public async Task DeleteAsync(long auditLogId)
-        {
-            var auditLog = await _dbContext.AuditLogs.FindAsync(new object[] { auditLogId });
-            if (auditLog == null)
-                return;
-
-            _dbContext.AuditLogs.Remove(auditLog);
-            await _dbContext.SaveChangesAsync();
-        }
+        ArgumentNullException.ThrowIfNull(auditLog);
+        await _dbContext.AuditLogs.AddAsync(auditLog);
+        await _dbContext.SaveChangesAsync();
     }
 }

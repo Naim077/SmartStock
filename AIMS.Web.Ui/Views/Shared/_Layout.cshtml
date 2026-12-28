@@ -1,20 +1,44 @@
-﻿<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>@ViewData["Title"] - AIMS.Web.Ui</title>
-    <script type="importmap"></script>
-    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
-    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
-    <link rel="stylesheet" href="~/AIMS.Web.Ui.styles.css" asp-append-version="true" />
+    <meta name="description" content="SmartStock inventory and operations workspace." />
+    <meta name="color-scheme" content="light dark" />
+    <title>@(ViewData["Title"] ?? "SmartStock") | SmartStock</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2032%2032%27%3E%3Crect%20width%3D%2732%27%20height%3D%2732%27%20rx%3D%278%27%20fill%3D%27%230f172a%27%2F%3E%3Cpath%20d%3D%27m16%206%2010%206-10%206-10-6Zm-10%2011%2010%206%2010-6%27%20stroke%3D%27%23c5dba9%27%20fill%3D%27none%27%20stroke-width%3D%272%27%2F%3E%3C%2Fsvg%3E" />
+    <link rel="stylesheet" href="~/css/styles.css" asp-append-version="true" />
+    @await RenderSectionAsync("Styles", required: false)
 </head>
-<body>
-    
-            @RenderBody()
-        
+<body class="public-layout">
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+    <header class="public-header">
+        <div class="public-header-inner">
+            <a asp-controller="Home" asp-action="Index" class="public-brand" aria-label="SmartStock home">
+                <span class="brand-mark" aria-hidden="true">
+                    <svg viewBox="0 0 34 36">
+                        <path d="M17 2 31 10 17 18 3 10Z" fill="#c5dba9" />
+                        <path d="m3 16 14 8 14-8M3 23l14 8 14-8" fill="none" stroke="#c5dba9" stroke-width="3" stroke-linejoin="round" />
+                    </svg>
+                </span>
+                <span class="brand-word">smartstock<span>.</span></span>
+            </a>
+            <nav class="public-nav" aria-label="Main navigation">
+                <a asp-controller="Home" asp-action="Privacy">Privacy</a>
+                <a asp-controller="Account" asp-action="Login" class="button button-secondary">Sign in</a>
+            </nav>
+        </div>
+    </header>
+    <div class="public-content">
+        @RenderBody()
+    </div>
+    <footer class="public-footer">
+        <div class="public-footer-inner">
+            <span><strong>SmartStock</strong> · Inventory and operations workspace</span>
+            <span>© @DateTime.UtcNow.Year SmartStock</span>
+        </div>
+    </footer>
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
-    <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="~/js/site.js" asp-append-version="true"></script>
     @await RenderSectionAsync("Scripts", required: false)
 </body>

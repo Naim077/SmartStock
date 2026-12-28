@@ -7,6 +7,7 @@
     var search = ViewBag.Search as string ?? "";
     var selectedStatus = ViewBag.SelectedStatus as string ?? "All";
     var selectedType = ViewBag.SelectedType as string ?? "All";
+    var pendingInvitationUserIds = ViewBag.PendingInvitationUserIds as HashSet<Guid> ?? new HashSet<Guid>();
 }
 
 <link rel="stylesheet" href="~/css/Customer/Customer.css" asp-append-version="true" />
@@ -29,6 +30,14 @@
             <svg class="icon" aria-hidden="true"><use href="#i-check-circle"></use></svg>
             @TempData["SuccessMessage"]
         </div>
+    }
+    @if (TempData["InfoMessage"] != null)
+    {
+        <div class="customer-alert" role="status">@TempData["InfoMessage"]</div>
+    }
+    @if (TempData["ErrorMessage"] != null)
+    {
+        <div class="customer-alert" role="alert">@TempData["ErrorMessage"]</div>
     }
 
     <section class="customer-stats">
@@ -162,6 +171,32 @@
                                         <a asp-controller="Customer" asp-action="Edit" asp-route-id="@customer.CustomerId" title="Edit customer" aria-label="Edit @customer.Name">
                                             <svg class="icon" aria-hidden="true"><use href="#i-edit"></use></svg>
                                         </a>
+                                        @if (!customer.IsWalkIn && customer.IsActive && !string.IsNullOrWhiteSpace(customer.Email) && !customer.UserId.HasValue)
+                                        {
+                                            <a asp-controller="Customer" asp-action="Invite" asp-route-id="@customer.CustomerId" title="Invite to customer portal" aria-label="Invite @customer.Name to customer portal">
+                                                <svg class="icon" aria-hidden="true"><use href="#i-mail"></use></svg>
+                                            </a>
+                                        }
+                                        else if (customer.UserId.HasValue)
+                                        {
+                                            if (pendingInvitationUserIds.Contains(customer.UserId.Value))
+                                            {
+                                                <span class="customer-status inactive" title="Invitation generated; customer has not accepted it">Invitation pending</span>
+                                                @if (customer.IsActive)
+                                                {
+                                                    <form asp-controller="Customer" asp-action="ResendInvitation" asp-route-id="@customer.CustomerId" method="post">
+                                                        @Html.AntiForgeryToken()
+                                                        <button type="submit" title="Generate a fresh invitation link" aria-label="Resend invitation to @customer.Name">
+                                                            <svg class="icon" aria-hidden="true"><use href="#i-mail"></use></svg>
+                                                        </button>
+                                                    </form>
+                                                }
+                                            }
+                                            else
+                                            {
+                                                <span class="customer-status active" title="Customer portal account linked">Portal linked</span>
+                                            }
+                                        }
                                         <form asp-controller="Customer" asp-action="ToggleStatus" asp-route-id="@customer.CustomerId" method="post">
                                             @Html.AntiForgeryToken()
                                             <button type="submit"
@@ -182,8 +217,9 @@
             </table>
         </div>
         <div class="customer-table-footer">
-            <span>Showing <strong>@Model.Count</strong> customer(s)</span>
+            <span>Showing <strong>@(ViewBag.FilteredCustomers ?? Model.Count)</strong> matching customer(s)</span>
             <span>Credit amounts in BDT (৳)</span>
         </div>
+        @await Html.PartialAsync("_Pagination", (AIMS.Web.Ui.Models.PaginationViewModel)ViewBag.Pagination)
     </section>
 </div>

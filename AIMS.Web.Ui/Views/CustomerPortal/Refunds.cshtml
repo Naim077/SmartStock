@@ -1,0 +1,41 @@
+@model List<AIMS.Web.Ui.Models.CustomerPortalRefundViewModel>
+@{
+    ViewData["Title"] = "My refunds";
+    Layout = "_PrivateLayout";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div><span class="eyebrow">MY INVOICES</span><h1>My refunds</h1><p class="page-description">Refunds due to you from verified payments and return credits.</p></div>
+        <div class="page-actions">
+            <a asp-action="Invoices" class="button button-secondary">Back to invoices</a>
+            <a asp-action="Payments" class="button button-secondary">My payments</a>
+        </div>
+    </section>
+    <section class="card">
+        @if (!Model.Any())
+        {
+            <div class="empty-state"><strong>No refund obligations</strong><p>Any refund due to your account will appear here.</p></div>
+        }
+        else
+        {
+            <div class="table-wrap" role="region" aria-label="My refunds" tabindex="0">
+                <table class="data-table">
+                    <thead><tr><th>Reference</th><th>Date</th><th>Reason</th><th>Status</th><th class="text-right">Amount</th></tr></thead>
+                    <tbody>
+                    @foreach (var refund in Model)
+                    {
+                        <tr>
+                            <td>@refund.Reference</td>
+                            <td>@refund.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
+                            <td>@refund.Reason</td>
+                            <td>@refund.Status</td>
+                            <td class="text-right tnum">@refund.CurrencyCode @refund.Amount.ToString("N2")</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+    @await Html.PartialAsync("_Pagination", (AIMS.Web.Ui.Models.PaginationViewModel)ViewBag.Pagination)
+</main>

@@ -1,0 +1,53 @@
+@model AIMS.Web.Ui.Models.SalesInvoiceViewModel
+@{
+    ViewData["Title"] = Model.InvoiceNumber;
+    Layout = "_PrivateLayout";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div>
+            <span class="eyebrow">POSTED SALES INVOICE</span>
+            <h1>@Model.InvoiceNumber</h1>
+            <p class="page-description">Issued @Model.IssuedUtc.ToLocalTime().ToString("dd MMMM yyyy, HH:mm")</p>
+        </div>
+        <div class="page-actions no-print">
+            <a asp-action="Index" class="button button-secondary">Back to sales</a>
+            <button type="button" class="button button-primary" onclick="window.print()">Print invoice</button>
+        </div>
+    </section>
+    <section class="card invoice-paper" style="padding:28px">
+        <div class="grid grid-2">
+            <div><div class="stat-label">Bill to</div><h2>@Model.CustomerName</h2></div>
+            <div><div class="stat-label">Warehouse</div><p>@Model.WarehouseName</p><div class="stat-label">Invoice date</div><p>@Model.IssuedUtc.ToLocalTime().ToString("dd MMM yyyy")</p></div>
+        </div>
+        <div class="table-wrap" style="margin-top:24px">
+            <table class="data-table">
+                <thead><tr><th>Product</th><th>Quantity</th><th>Unit price</th><th>Discount</th><th class="text-right">Net amount</th></tr></thead>
+                <tbody>
+                @foreach (var line in Model.Lines)
+                {
+                    <tr>
+                        <td>@line.ProductName</td>
+                        <td>@line.Quantity.ToString("N2") @line.Unit</td>
+                        <td>@Model.CurrencyCode @line.UnitPrice.ToString("N2")</td>
+                        <td>@Model.CurrencyCode @line.DiscountAmount.ToString("N2")</td>
+                        <td class="text-right">@Model.CurrencyCode @line.NetAmount.ToString("N2")</td>
+                    </tr>
+                }
+                </tbody>
+                <tfoot><tr><th colspan="4" class="text-right">Invoice total</th><th class="text-right">@Model.CurrencyCode @Model.TotalAmount.ToString("N2")</th></tr></tfoot>
+            </table>
+        </div>
+        <section class="stats-grid" style="margin-top:24px">
+            <article class="stat-card"><div class="stat-label">Paid / allocated</div><div class="stat-value">@Model.CurrencyCode @Model.PaidAmount.ToString("N2")</div></article>
+            <article class="stat-card"><div class="stat-label">Outstanding due</div><div class="stat-value">@Model.CurrencyCode @Model.DueAmount.ToString("N2")</div></article>
+        </section>
+        <p class="page-description" style="margin-top:24px">This invoice reflects the posted sale and its recorded ledger allocations.</p>
+    </section>
+</main>
+<style media="print">
+    .sidebar,.topbar,.workspace-footer,.skip-link,.no-print { display:none!important; }
+    .workspace { margin:0!important; }
+    .main-content { padding:0!important; }
+    .invoice-paper { box-shadow:none!important; border:0!important; }
+</style>

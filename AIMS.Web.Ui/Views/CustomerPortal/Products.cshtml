@@ -1,0 +1,60 @@
+@model List<AIMS.Web.Ui.Models.CustomerPortalProductViewModel>
+@{
+    ViewData["Title"] = "Products";
+    Layout = "_PrivateLayout";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div><span class="eyebrow">CUSTOMER PORTAL</span><h1>Product catalogue</h1><p class="page-description">Browse products and customer selling prices. Availability is shown without exposing stock quantities.</p></div>
+    </section>
+    <div class="page-actions" style="margin-bottom:16px">
+        @if (ViewBag.IsReadOnly != true)
+        {
+            <a asp-action="NewOrderRequest" class="button button-primary">Request an order</a>
+        }
+        <a asp-action="OrderRequests" class="button button-secondary">My order requests</a>
+    </div>
+    <section class="card">
+        <form method="get" asp-action="Products" class="toolbar">
+            <div class="toolbar-left">
+                <label class="sr-only" for="customer-product-search">Search products</label>
+                <div class="search-field"><svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg><input id="customer-product-search" name="search" value="@Context.Request.Query["search"]" placeholder="Search products" /></div>
+            </div>
+            <div class="toolbar-right"><button class="button button-secondary" type="submit">Search</button></div>
+        </form>
+        @if (!Model.Any())
+        {
+            <div class="empty-state"><strong>No products available</strong><p>There are no active products to display at this time.</p></div>
+        }
+        else
+        {
+            <div class="table-wrap" role="region" aria-label="Customer product catalogue" tabindex="0">
+                <table class="data-table">
+                    <thead><tr><th scope="col">Product</th><th scope="col">Category</th><th scope="col">Unit</th><th scope="col">Your price</th><th scope="col">Availability</th></tr></thead>
+                    <tbody>
+                    @foreach (var product in Model)
+                    {
+                        <tr>
+                            <td><strong class="cell-title">@product.Name</strong></td>
+                            <td>@product.CategoryName</td>
+                            <td>@product.Unit</td>
+                            <td class="tnum">৳ @product.SellingPrice.ToString("N2")</td>
+                            <td>
+                                @if (product.IsInStock)
+                                {
+                                    <span class="status status-success">In stock</span>
+                                }
+                                else
+                                {
+                                    <span class="status status-danger">Out of stock</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+    @await Html.PartialAsync("_Pagination", (AIMS.Web.Ui.Models.PaginationViewModel)ViewBag.Pagination)
+</main>

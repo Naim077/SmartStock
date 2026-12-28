@@ -3,6 +3,7 @@ using AIMS.Web.Ui.Models;
 using AIMS.Web.Ui.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace AIMS.Web.Ui.Controllers;
 
@@ -80,6 +81,7 @@ public class AiAssistantController : Controller
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    [EnableRateLimiting("AiAssistant")]
     public async Task<IActionResult> Ask(
         [FromBody] AiAskRequestViewModel? request,
         CancellationToken cancellationToken)

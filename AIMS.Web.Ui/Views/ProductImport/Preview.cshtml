@@ -1,0 +1,130 @@
+@model AIMS.Web.Ui.Models.ProductImportPreviewViewModel
+@{
+    ViewData["Title"] = "Review product import";
+    Layout = "_PrivateLayout";
+    var validRows = Model.Rows.Count(x => x.Errors.Count == 0);
+    var errorRows = Model.Rows.Count - validRows;
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div>
+            <span class="eyebrow">CATALOG IMPORT / VALIDATION</span>
+            <h1>Review import batch #@Model.ImportBatchId</h1>
+            <p class="page-description">@Model.SourceName · Uploaded @Model.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy HH:mm")</p>
+        </div>
+        <div class="page-actions">
+            <a asp-action="Index" class="button button-secondary">Back to imports</a>
+            <a asp-controller="Product" asp-action="Index" class="button button-secondary">Product catalog</a>
+        </div>
+    </section>
+
+    @if (TempData["SuccessMessage"] is string success)
+    {
+        <div class="notice notice-success" role="status">@success</div>
+    }
+    @if (TempData["ErrorMessage"] is string error)
+    {
+        <div class="notice notice-warning" role="alert">@error</div>
+    }
+
+    <section class="stats-grid">
+        <article class="stat-card"><div class="stat-label">Rows in file</div><div class="stat-value">@Model.SourceRowCount</div></article>
+        <article class="stat-card"><div class="stat-label">Valid rows</div><div class="stat-value">@validRows</div></article>
+        <article class="stat-card"><div class="stat-label">Rows with errors</div><div class="stat-value">@errorRows</div></article>
+        <article class="stat-card"><div class="stat-label">Batch status</div><div class="stat-value" style="font-size:1.1rem">@Model.ValidationStatus</div></article>
+    </section>
+
+    @if (!string.IsNullOrWhiteSpace(Model.ValidationSummary))
+    {
+        <div class="notice @(Model.ValidationStatus == "Ready" || Model.ValidationStatus == "Confirmed" ? "notice-success" : "notice-warning")" role="status">
+            @Model.ValidationSummary
+        </div>
+    }
+
+    @if (Model.ValidationStatus == "Confirmed")
+    {
+        <section class="card">
+            <div class="card-body">
+                <div class="notice notice-success">
+                    This import was confirmed on @(Model.ConfirmedUtc?.ToLocalTime().ToString("dd MMM yyyy HH:mm") ?? "the recorded confirmation date"). Existing stock was not changed.
+                </div>
+                <a asp-controller="Product" asp-action="Index" class="button button-primary">View product catalog</a>
+            </div>
+        </section>
+    }
+    else if (Model.ValidationStatus == "Ready")
+    {
+        <section class="card">
+            <div class="card-body">
+                <div class="notice notice-warning" role="alert">
+                    Confirming will create all @Model.Rows.Count products in one transaction. This action cannot be undone by deleting the import batch; archive incorrect products through the catalog workflow.
+                </div>
+                <form asp-action="Confirm" asp-route-id="@Model.ImportBatchId" method="post">
+                    @Html.AntiForgeryToken()
+                    <button type="submit" class="button button-primary">Confirm and import @Model.Rows.Count products</button>
+                </form>
+            </div>
+        </section>
+    }
+    else
+    {
+        <section class="card">
+            <div class="card-body">
+                <div class="notice notice-warning">
+                    This batch cannot be committed. Correct the CSV or resolve the catalog conflicts, then upload a new preview. No products were created from this batch.
+                </div>
+            </div>
+        </section>
+    }
+
+    <section class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">Row validation</h2>
+                <p class="card-subtitle">Every row is shown. Rows with errors are not eligible for import.</p>
+            </div>
+        </div>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>CSV row</th><th>SKU</th><th>Product</th><th>Category</th><th>Unit</th><th class="text-right">Selling price</th><th>Validation</th>
+                    </tr>
+                </thead>
+                <tbody>
+                @if (!Model.Rows.Any())
+                {
+                    <tr><td colspan="7"><div class="empty-state"><strong>No product rows</strong><p>Check the CSV headers and upload a file with at least one product row.</p></div></td></tr>
+                }
+                @foreach (var row in Model.Rows)
+                {
+                    <tr>
+                        <td>@row.RowNumber</td>
+                        <td><strong>@row.Sku</strong></td>
+                        <td>@row.Name</td>
+                        <td>@row.CategoryId</td>
+                        <td>@row.BaseUnit</td>
+                        <td class="text-right tnum">@row.SellingUnitPrice.ToString("N2")</td>
+                        <td>
+                            @if (row.Errors.Count == 0)
+                            {
+                                <span class="status status-success">Valid</span>
+                            }
+                            else
+                            {
+                                <span class="status status-danger">@(row.Errors.Count) error(s)</span>
+                                <ul style="margin:6px 0 0;padding-left:18px">
+                                @foreach (var message in row.Errors)
+                                {
+                                    <li>@message</li>
+                                }
+                                </ul>
+                            }
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </section>
+</main>

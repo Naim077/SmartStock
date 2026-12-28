@@ -1,7 +1,10 @@
 ﻿@model AIMS.Web.Ui.Models.RegisterViewModel
 @{
     Layout = null;
-    ViewData["Title"] = "Create account | SmartStock";
+    var isInitialOwnerBootstrap = ViewBag.IsInitialOwnerBootstrap == true;
+    ViewData["Title"] = isInitialOwnerBootstrap
+        ? "Create Owner account | SmartStock"
+        : "Create customer account | SmartStock";
 }
 <!DOCTYPE html>
 <html lang="en">
@@ -19,8 +22,8 @@
         <a asp-controller="Home" asp-action="Index" class="brand" aria-label="SmartStock home">
             <span class="brand-mark" aria-hidden="true">
                 <svg viewBox="0 0 34 36">
-                    <path d="M17 2 31 10 17 18 3 10Z" fill="#c5dba9" />
-                    <path d="m3 16 14 8 14-8M3 23l14 8 14-8" fill="none" stroke="#c5dba9" stroke-width="3" stroke-linejoin="round" />
+                    <path d="M17 2 31 10 17 18 3 10Z" fill="#BFDBFE" />
+                    <path d="m3 16 14 8 14-8M3 23l14 8 14-8" fill="none" stroke="#BFDBFE" stroke-width="3" stroke-linejoin="round" />
                 </svg>
             </span>
             <span class="brand-word">smartstock<span>.</span></span>
@@ -32,11 +35,11 @@
             <p>Bring your products, people and daily operations together in one thoughtful inventory workspace.</p>
 
             <svg class="login-illustration" viewBox="0 0 280 170" role="img" aria-label="Illustration of connected inventory boxes">
-                <path d="m20 91 57-32 57 32-57 32Zm57 32v39m-57-71v39l57 32 57-32V91m2-39 54-31 54 31-54 31Zm54 31v39m-54-70v39l54 31 54-31V52" stroke="#8ba57c" fill="none" stroke-width="1.3" />
-                <path d="m77 59 57 32-57 32-57-32Z" fill="#c5dba9" fill-opacity=".07" />
-                <path d="m136 52 54-31 54 31-54 31Z" fill="#c5dba9" fill-opacity=".13" />
-                <circle cx="243" cy="130" r="17" fill="#c5dba9" />
-                <path d="m236 130 5 5 9-10" stroke="#23452d" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="m20 91 57-32 57 32-57 32Zm57 32v39m-57-71v39l57 32 57-32V91m2-39 54-31 54 31-54 31Zm54 31v39m-54-70v39l54 31 54-31V52" stroke="#739BC7" fill="none" stroke-width="1.3" />
+                <path d="m77 59 57 32-57 32-57-32Z" fill="#BFDBFE" fill-opacity=".07" />
+                <path d="m136 52 54-31 54 31-54 31Z" fill="#BFDBFE" fill-opacity=".13" />
+                <circle cx="243" cy="130" r="17" fill="#BFDBFE" />
+                <path d="m236 130 5 5 9-10" stroke="#15396E" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
         </div>
 
@@ -47,9 +50,18 @@
 
     <main class="login-panel register-panel" id="register-main">
         <div class="login-form register-form">
-            <span class="eyebrow form-eyebrow">Get started with SmartStock</span>
-            <h2>Create your account.</h2>
-            <p>Set up your workspace and take control of your inventory.</p>
+            @if (isInitialOwnerBootstrap)
+            {
+                <span class="eyebrow form-eyebrow">Initial administrator setup</span>
+                <h2>Create the Owner account.</h2>
+                <p>This is the first account in your empty SmartStock database. Enter the server's one-time setup key to receive Owner access.</p>
+            }
+            else
+            {
+                <span class="eyebrow form-eyebrow">Join SmartStock</span>
+                <h2>Create your customer account.</h2>
+                <p>Register to browse products and access the customer portal. An Owner can change your role later.</p>
+            }
 
             <form asp-controller="Account" asp-action="Register" method="post">
                 @Html.AntiForgeryToken()
@@ -73,6 +85,19 @@
                     <span asp-validation-for="Email" class="field-error"></span>
                 </div>
 
+                @if (isInitialOwnerBootstrap)
+                {
+                    <div class="field">
+                        <label asp-for="InitialOwnerSetupKey">Initial Owner setup key</label>
+                        <div class="input-wrap">
+                            <svg class="field-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>
+                            <input asp-for="InitialOwnerSetupKey" type="password" autocomplete="off" placeholder="Enter the one-time server setup key" required />
+                        </div>
+                        <span asp-validation-for="InitialOwnerSetupKey" class="field-error"></span>
+                        <span class="field-hint">This one-time key is provided by the person deploying SmartStock.</span>
+                    </div>
+                }
+
                 <div class="field">
                     <label asp-for="Password">Password</label>
                     <div class="input-wrap">
@@ -83,7 +108,7 @@
                         </button>
                     </div>
                     <span asp-validation-for="Password" class="field-error"></span>
-                    <span class="field-hint">Use at least 8 characters.</span>
+                    <span class="field-hint">Use at least 12 characters.</span>
                 </div>
 
                 <div class="field">
@@ -99,7 +124,7 @@
                 </div>
 
                 <button class="sign-in-button register-button" type="submit">
-                    <span>Create account</span>
+                    <span>@(isInitialOwnerBootstrap ? "Create Owner account" : "Create customer account")</span>
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6" /></svg>
                 </button>
             </form>

@@ -1,21 +1,394 @@
 @model AIMS.Web.Ui.Models.DashboardViewModel
-@{ViewData["Title"]="Dashboard";Layout="_PrivateLayout";}
-<main class="main-content" id="main-content"><section class="page-heading"><div><span class="eyebrow">WORKSPACE OVERVIEW</span><h1>@Model.BusinessName</h1><p class="page-description">Live database summary for @Model.BusinessDate.ToString("dddd, dd MMMM yyyy").</p></div><div class="page-actions"><a asp-controller="Purchase" asp-action="Create" class="button button-secondary">Create purchase</a><a asp-controller="Sales" asp-action="Create" class="button button-primary">Record sale</a></div></section>
-<section class="stats-grid">
-<article class="stat-card"><div class="stat-label">Inventory value</div><div class="stat-value">@Model.CurrencyCode @Model.InventoryValue.ToString("N2")</div><p class="stat-meta">Accessible warehouses</p></article>
-<article class="stat-card"><div class="stat-label">Active products</div><div class="stat-value">@Model.ActiveProducts</div><p class="stat-meta">@Model.UnitsOnHand.ToString("N2") units on hand</p></article>
-<article class="stat-card"><div class="stat-label">Today's sales</div><div class="stat-value">@Model.CurrencyCode @Model.TodaySales.ToString("N2")</div><p class="stat-meta">@Model.TodayInvoices invoice(s)</p></article>
-<article class="stat-card"><div class="stat-label">Open purchase orders</div><div class="stat-value">@Model.OpenPurchaseOrders</div><p class="stat-meta">@Model.DraftPurchaseOrders draft(s)</p></article>
-<article class="stat-card"><div class="stat-label">Low stock</div><div class="stat-value">@Model.LowStockProducts</div><p class="stat-meta">At or below reorder point</p></article>
-<article class="stat-card"><div class="stat-label">Out of stock</div><div class="stat-value">@Model.OutOfStockProducts</div><p class="stat-meta">No stock available</p></article></section>
-<div class="content-grid"><section class="card"><div class="card-header"><div><h2 class="card-title">Stock requiring attention</h2><p class="card-subtitle">Live warehouse quantities</p></div><a asp-controller="Stock" asp-action="Index" class="button button-secondary">Stock overview</a></div>
-<div class="table-wrap"><table class="data-table"><thead><tr><th>Product</th><th>On hand</th><th>Reorder point</th><th>Status</th></tr></thead><tbody>
-@if(Model.StockAlerts.Count==0){<tr><td colspan="4">No active products require replenishment.</td></tr>}
-@foreach(var p in Model.StockAlerts){<tr><td><strong>@p.Name</strong><small class="d-block text-muted">@p.Sku</small></td><td>@p.Quantity.ToString("N2") @p.Unit</td><td>@p.ReorderPoint.ToString("N2")</td><td><span class="status @(p.IsOutOfStock?"status-danger":"status-warning")">@(p.IsOutOfStock?"Out of stock":"Low stock")</span></td></tr>}
-</tbody></table></div></section>
-<section class="card"><div class="card-header"><div><h2 class="card-title">Recent documents</h2><p class="card-subtitle">Latest transactions available to your account</p></div><a asp-controller="AuditLog" asp-action="Index" class="button button-secondary">Audit log</a></div>
-<div class="table-wrap"><table class="data-table"><thead><tr><th>Reference</th><th>Type</th><th>Status</th><th>Created</th></tr></thead><tbody>
-@if(Model.RecentActivity.Count==0){<tr><td colspan="4">No documents recorded yet.</td></tr>}
-@foreach(var x in Model.RecentActivity){<tr><td>@x.Reference</td><td>@x.Type</td><td>@x.Status</td><td>@x.CreatedLocal.ToString("dd MMM yyyy HH:mm")</td></tr>}
-</tbody></table></div></section></div>
-<nav class="quick-links" aria-label="Quick actions"><a class="quick-link" asp-controller="Product" asp-action="Index">Manage products →</a><a class="quick-link" asp-controller="Category" asp-action="Index">Manage categories →</a><a class="quick-link" asp-controller="InventoryWorkflow" asp-action="Index">Inventory workflows →</a><a class="quick-link" asp-controller="Reports" asp-action="Index">Reports →</a></nav></main>
+@{
+    ViewData["Title"] = "Dashboard";
+    Layout = "_PrivateLayout";
+
+    var canManagePurchases = User.IsInRole("Owner") || User.IsInRole("Manager");
+    var canRecordSales = canManagePurchases || User.IsInRole("Sales Staff");
+    var canViewReports = canManagePurchases;
+    var canViewFinancials = canManagePurchases;
+    var canViewSalesSummary = canManagePurchases || User.IsInRole("Sales Staff");
+    var canViewStock = canManagePurchases || User.IsInRole("Storekeeper");
+}
+<main class="main-content dashboard-page" id="main-content">
+    <section class="page-heading">
+        <div class="dashboard-heading-copy">
+            <span class="eyebrow">BUSINESS OVERVIEW</span>
+            <h1>@Model.BusinessName</h1>
+            <p class="page-description">
+                Your live inventory and operations snapshot for
+                <time datetime="@Model.BusinessDate.ToString("yyyy-MM-dd")">@Model.BusinessDate.ToString("dddd, dd MMMM yyyy")</time>.
+                Values are limited to the locations available to your account.
+            </p>
+        </div>
+        <div class="dashboard-heading-actions" aria-label="Primary actions">
+            @if (canManagePurchases)
+            {
+                <a asp-controller="Purchase" asp-action="Create" class="button button-secondary">
+                    <svg class="icon" aria-hidden="true"><use href="#i-truck"></use></svg>
+                    Create purchase
+                </a>
+            }
+            @if (canRecordSales)
+            {
+                <a asp-controller="Sales" asp-action="Create" class="button button-primary">
+                    <svg class="icon" aria-hidden="true"><use href="#i-cart"></use></svg>
+                    Record sale
+                </a>
+            }
+        </div>
+    </section>
+
+    <section class="stats-grid dashboard-stats" aria-label="Business metrics">
+        @if (canViewFinancials)
+        {
+            <article class="stat-card dashboard-stat-card">
+                <div class="stat-label">Inventory value</div>
+                <div class="stat-value"><span class="currency">@Model.CurrencyCode</span>@Model.InventoryValue.ToString("N2")</div>
+                <p class="stat-meta">Across accessible locations</p>
+                <span class="stat-icon" aria-hidden="true"><svg class="icon"><use href="#i-stock"></use></svg></span>
+            </article>
+        }
+        <article class="stat-card dashboard-stat-card">
+            <div class="stat-label">Active products</div>
+            <div class="stat-value">@Model.ActiveProducts.ToString("N0")</div>
+            <p class="stat-meta">@Model.UnitsOnHand.ToString("N2") units on hand</p>
+            <span class="stat-icon" aria-hidden="true"><svg class="icon"><use href="#i-box"></use></svg></span>
+        </article>
+        @if (canViewSalesSummary)
+        {
+            <article class="stat-card dashboard-stat-card">
+                <div class="stat-label">Today's sales</div>
+                <div class="stat-value"><span class="currency">@Model.CurrencyCode</span>@Model.TodaySales.ToString("N2")</div>
+                <p class="stat-meta">Your posted invoice(s): @Model.TodayInvoices.ToString("N0")</p>
+                <span class="stat-icon" aria-hidden="true"><svg class="icon"><use href="#i-cart"></use></svg></span>
+            </article>
+        }
+        @if (canViewFinancials)
+        {
+            <article class="stat-card dashboard-stat-card">
+                <div class="stat-label">30-day gross margin</div>
+                <div class="stat-value"><span class="currency">@Model.CurrencyCode</span>@Model.GrossMarginLast30Days.ToString("N2")</div>
+                <p class="stat-meta">@Model.GrossMarginPercentLast30Days.ToString("N1")% margin · Net sales @Model.CurrencyCode @Model.NetSalesLast30Days.ToString("N2")</p>
+                <span class="stat-icon" aria-hidden="true"><svg class="icon"><use href="#i-chart"></use></svg></span>
+            </article>
+            <article class="stat-card dashboard-stat-card">
+                <div class="stat-label">Open purchase orders</div>
+                <div class="stat-value">@Model.OpenPurchaseOrders.ToString("N0")</div>
+                <p class="stat-meta">@Model.DraftPurchaseOrders.ToString("N0") draft(s)</p>
+                <span class="stat-icon" aria-hidden="true"><svg class="icon"><use href="#i-truck"></use></svg></span>
+            </article>
+        }
+        <article class="stat-card dashboard-stat-card">
+            <div class="stat-label">Low stock</div>
+            <div class="stat-value">@Model.LowStockProducts.ToString("N0")</div>
+            <p class="stat-meta">At or below the saved reorder point</p>
+            <span class="stat-icon is-warning" aria-hidden="true"><svg class="icon"><use href="#i-alert"></use></svg></span>
+        </article>
+        <article class="stat-card dashboard-stat-card">
+            <div class="stat-label">Out of stock</div>
+            <div class="stat-value">@Model.OutOfStockProducts.ToString("N0")</div>
+            <p class="stat-meta">No available quantity</p>
+            <span class="stat-icon is-danger" aria-hidden="true"><svg class="icon"><use href="#i-alert"></use></svg></span>
+        </article>
+    </section>
+
+    @if (canViewSalesSummary && Model.SalesTrend30Days.Count > 0)
+    {
+        var maxTrend = Model.SalesTrend30Days.Max(p => p.NetSales);
+        var scaleMax = maxTrend > 0m ? maxTrend : 1m;
+        var totalTrendSales = Model.SalesTrend30Days.Sum(p => p.NetSales);
+        var totalTrendInvoices = Model.SalesTrend30Days.Sum(p => p.InvoiceCount);
+        var avgDailySales = totalTrendSales / Model.SalesTrend30Days.Count;
+
+        <div class="content-grid dashboard-content-grid @(canViewFinancials ? "" : "dashboard-content-single")">
+            <section class="card dashboard-panel" aria-labelledby="sales-trend-heading">
+                <header class="card-header">
+                    <div>
+                        <h2 class="card-title" id="sales-trend-heading">30-day sales trend</h2>
+                        <p class="card-subtitle">
+                            Posted sales from
+                            <time datetime="@Model.SalesTrend30Days.First().Date.ToString("yyyy-MM-dd")">@Model.SalesTrend30Days.First().Date.ToString("dd MMM")</time>
+                            to
+                            <time datetime="@Model.SalesTrend30Days.Last().Date.ToString("yyyy-MM-dd")">@Model.SalesTrend30Days.Last().Date.ToString("dd MMM yyyy")</time>
+                        </p>
+                    </div>
+                    @if (canViewReports)
+                    {
+                        <a asp-controller="Reports" asp-action="Sales" class="button button-secondary button-sm">Sales report</a>
+                    }
+                </header>
+                <div class="dashboard-trend-summary">
+                    <span><strong>Total:</strong> @Model.CurrencyCode @totalTrendSales.ToString("N2")</span>
+                    <span><strong>Daily avg:</strong> @Model.CurrencyCode @avgDailySales.ToString("N2")</span>
+                    <span><strong>Invoices:</strong> @totalTrendInvoices.ToString("N0")</span>
+                </div>
+                <div class="dashboard-trend-chart" role="img" aria-label="30-day posted sales bar chart totaling @Model.CurrencyCode @totalTrendSales.ToString("N2") across @totalTrendInvoices invoice(s).">
+                    <div class="trend-bars">
+                        @foreach (var point in Model.SalesTrend30Days)
+                        {
+                            var heightPct = maxTrend > 0m ? (double)Math.Max(2m, Math.Round(point.NetSales / scaleMax * 100m, 1)) : 2d;
+                            var isToday = point.Date.Date == Model.BusinessDate.Date;
+                            var barClass = point.NetSales > 0m
+                                ? (isToday ? "trend-bar is-active is-today" : "trend-bar is-active")
+                                : "trend-bar is-zero";
+                            <div class="@barClass" style="height:@heightPct.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)%"
+                                 title="@point.Date.ToString("dd MMM yyyy"): @Model.CurrencyCode @point.NetSales.ToString("N2") (@point.InvoiceCount invoice(s))"></div>
+                        }
+                    </div>
+                    <div class="trend-axis" aria-hidden="true">
+                        <span>@Model.SalesTrend30Days.First().Date.ToString("dd MMM")</span>
+                        <span>@Model.SalesTrend30Days[Model.SalesTrend30Days.Count / 2].Date.ToString("dd MMM")</span>
+                        <span>@Model.SalesTrend30Days.Last().Date.ToString("dd MMM")</span>
+                    </div>
+                </div>
+                @if (maxTrend == 0m)
+                {
+                    <p class="trend-empty-note">No posted sales were recorded in the last 30 days for your accessible locations.</p>
+                }
+                <details class="trend-data-details">
+                    <summary>View daily figures table</summary>
+                    <div class="table-wrap" role="region" aria-label="Daily sales totals for the last 30 days" tabindex="0">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Date</th>
+                                    <th scope="col" class="text-right">Invoices</th>
+                                    <th scope="col" class="text-right">Posted sales (@Model.CurrencyCode)</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var point in Model.SalesTrend30Days.OrderByDescending(p => p.Date))
+                                {
+                                    <tr>
+                                        <td class="nowrap">@point.Date.ToString("dd MMM yyyy")</td>
+                                        <td class="text-right tnum">@point.InvoiceCount.ToString("N0")</td>
+                                        <td class="text-right tnum">@point.NetSales.ToString("N2")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </details>
+            </section>
+
+            @if (canViewFinancials)
+            {
+                <section class="card dashboard-panel" aria-labelledby="top-products-heading">
+                    <header class="card-header">
+                        <div>
+                            <h2 class="card-title" id="top-products-heading">Top 5 products (30 days)</h2>
+                            <p class="card-subtitle">Ranked by net revenue from posted sales</p>
+                        </div>
+                        <a asp-controller="Product" asp-action="Index" class="button button-secondary button-sm">Products</a>
+                    </header>
+
+                    @if (Model.TopProductsLast30Days.Count == 0)
+                    {
+                        <div class="dashboard-empty">
+                            <svg class="icon" aria-hidden="true"><use href="#i-box"></use></svg>
+                            <strong>No product sales yet</strong>
+                            <p>Posted sales from the last 30 days will populate the top products ranking.</p>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="table-wrap" role="region" aria-label="Top five products in the last 30 days" tabindex="0">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Product</th>
+                                        <th scope="col" class="text-right">Qty sold</th>
+                                        <th scope="col" class="text-right">Revenue</th>
+                                        <th scope="col" class="text-right">Margin</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var item in Model.TopProductsLast30Days)
+                                    {
+                                        <tr>
+                                            <td>
+                                                <strong class="cell-title">@item.Name</strong>
+                                                <span class="cell-subtitle">@item.Sku</span>
+                                            </td>
+                                            <td class="text-right tnum nowrap">@item.QuantitySold.ToString("N2") @item.Unit</td>
+                                            <td class="text-right tnum nowrap">@Model.CurrencyCode @item.NetRevenue.ToString("N2")</td>
+                                            <td class="text-right tnum nowrap">@Model.CurrencyCode @item.GrossMargin.ToString("N2")</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </section>
+            }
+        </div>
+    }
+
+    <div class="content-grid dashboard-content-grid @(canViewFinancials ? "" : "dashboard-content-single")">
+        <section class="card dashboard-panel" aria-labelledby="stock-attention-heading">
+            <header class="card-header">
+                <div>
+                    <h2 class="card-title" id="stock-attention-heading">Stock requiring attention</h2>
+                    <p class="card-subtitle">Products at or below their saved reorder point</p>
+                </div>
+                @if (canViewStock)
+                {
+                    <a asp-controller="Stock" asp-action="Index" class="button button-secondary button-sm">View stock</a>
+                }
+            </header>
+
+            @if (Model.StockAlerts.Count == 0)
+            {
+                <div class="dashboard-empty">
+                    <svg class="icon" aria-hidden="true"><use href="#i-check-circle"></use></svg>
+                    <strong>No active stock alerts</strong>
+                    <p>There are no active products at or below the saved reorder point in the locations available to your account.</p>
+                </div>
+            }
+            else
+            {
+                <div class="table-wrap" role="region" aria-label="Stock requiring attention" tabindex="0">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Product</th>
+                                <th scope="col">On hand</th>
+                                <th scope="col">Reorder point</th>
+                                <th scope="col">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var product in Model.StockAlerts)
+                            {
+                                <tr>
+                                    <td>
+                                        <strong class="cell-title">@product.Name</strong>
+                                        <span class="cell-subtitle">@product.Sku</span>
+                                    </td>
+                                    <td class="tnum">@product.Quantity.ToString("N2") @product.Unit</td>
+                                    <td class="tnum">@product.ReorderPoint.ToString("N2")</td>
+                                    <td>
+                                        @if (product.IsOutOfStock)
+                                        {
+                                            <span class="status status-danger">
+                                                <svg class="icon dashboard-status-icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+                                                Out of stock
+                                            </span>
+                                        }
+                                        else
+                                        {
+                                            <span class="status status-warning">
+                                                <svg class="icon dashboard-status-icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+                                                Low stock
+                                            </span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+
+        @if (canViewSalesSummary)
+        {
+            <section class="card dashboard-panel" aria-labelledby="recent-documents-heading">
+                <header class="card-header">
+                    <div>
+                        <h2 class="card-title" id="recent-documents-heading">Recent documents</h2>
+                        <p class="card-subtitle">Latest sales and purchase records available to your account</p>
+                    </div>
+                    @if (User.IsInRole("Owner"))
+                    {
+                        <a asp-controller="AuditLog" asp-action="Index" class="button button-secondary button-sm">Audit log</a>
+                    }
+                </header>
+    
+                @if (Model.RecentActivity.Count == 0)
+                {
+                    <div class="dashboard-empty">
+                        <svg class="icon" aria-hidden="true"><use href="#i-receipt"></use></svg>
+                        <strong>No documents yet</strong>
+                        <p>When sales or purchase orders are created, the latest records will appear here.</p>
+                    </div>
+                }
+                else
+                {
+                    <div class="table-wrap" role="region" aria-label="Recent documents" tabindex="0">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Reference</th>
+                                    <th scope="col">Type</th>
+                                    <th scope="col">Status</th>
+                                    <th scope="col">Created</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var item in Model.RecentActivity)
+                                {
+                                    var statusClass = item.Status.ToLowerInvariant() switch
+                                    {
+                                        "draft" => "status-neutral",
+                                        "approved" or "received" or "posted" => "status-success",
+                                        "cancelled" or "void" or "rejected" => "status-danger",
+                                        _ => "status-info"
+                                    };
+                                    <tr>
+                                        <td><strong class="cell-title">@item.Reference</strong></td>
+                                        <td>@item.Type</td>
+                                        <td><span class="status @statusClass">@item.Status</span></td>
+                                        <td class="nowrap">@item.CreatedLocal.ToString("dd MMM yyyy, HH:mm")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </section>
+        }
+
+    </div>
+
+    <nav class="dashboard-quick-actions" aria-label="Quick access">
+        <a class="quick-link" asp-controller="Product" asp-action="Index">
+            <svg class="icon" aria-hidden="true"><use href="#i-box"></use></svg>
+            Products
+        </a>
+        <a class="quick-link" asp-controller="InventoryWorkflow" asp-action="Index">
+            <svg class="icon" aria-hidden="true"><use href="#i-sliders"></use></svg>
+            Inventory workflows
+        </a>
+        @if (canViewStock)
+        {
+            <a class="quick-link" asp-controller="Stock" asp-action="Index">
+                <svg class="icon" aria-hidden="true"><use href="#i-stock"></use></svg>
+                Stock overview
+            </a>
+        }
+        @if (User.IsInRole("Storekeeper"))
+        {
+            <a class="quick-link" asp-controller="InventoryWorkflow" asp-action="Receipts">
+                <svg class="icon" aria-hidden="true"><use href="#i-truck"></use></svg>
+                Goods receipts
+            </a>
+            <a class="quick-link" asp-controller="Stock" asp-action="Adjustments">
+                <svg class="icon" aria-hidden="true"><use href="#i-sliders"></use></svg>
+                Stock adjustments
+            </a>
+        }
+        @if (canViewReports)
+        {
+            <a class="quick-link" asp-controller="Reports" asp-action="Index">
+                <svg class="icon" aria-hidden="true"><use href="#i-chart"></use></svg>
+                Reports
+            </a>
+            <a class="quick-link" asp-controller="SmartReorder" asp-action="Index">
+                <svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg>
+                Smart reorder
+            </a>
+        }
+    </nav>
+</main>

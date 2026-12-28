@@ -12,6 +12,7 @@ public sealed record InventoryPostingResult(bool Succeeded, bool AlreadyPosted, 
 public interface IInventoryPostingService
 {
     Task<InventoryPostingResult> PostGoodsReceiptAsync(long documentId, Guid actorUserId);
+    Task<InventoryPostingResult> PostGoodsReceiptReversalAsync(long documentId, Guid actorUserId);
     Task<InventoryPostingResult> PostSaleAsync(long documentId, Guid actorUserId);
     Task<InventoryPostingResult> PostSalesReturnAsync(long documentId, Guid actorUserId);
     Task<InventoryPostingResult> PostStockTransferAsync(long documentId, Guid actorUserId);

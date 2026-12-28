@@ -35,14 +35,17 @@ public class UsersController : Controller
         var identities = _userManager.Users.ToDictionary(x => x.Id);
         var roles = new Dictionary<Guid, string>();
         var emails = new Dictionary<Guid, string>();
+        var employeeProfiles = new List<UserProfile>();
 
         foreach (var profile in profiles)
         {
-            if (identities.TryGetValue(profile.UserId, out var identity))
-            {
-                emails[profile.UserId] = identity.Email ?? string.Empty;
-                roles[profile.UserId] = string.Join(", ", await _userManager.GetRolesAsync(identity));
-            }
+            if (!identities.TryGetValue(profile.UserId, out var identity))
+                continue;
+
+            var assignedRoles = await _userManager.GetRolesAsync(identity);
+            employeeProfiles.Add(profile);
+            emails[profile.UserId] = identity.Email ?? string.Empty;
+            roles[profile.UserId] = string.Join(", ", assignedRoles);
         }
 
         ViewBag.Emails = emails;
@@ -52,7 +55,7 @@ public class UsersController : Controller
         var warehouseNames = warehouses.ToDictionary(x => x.WarehouseId, x => x.Name);
         var warehouseAssignments = new Dictionary<Guid, string>();
 
-        foreach (var profile in profiles)
+        foreach (var profile in employeeProfiles)
         {
             var assignmentIds = await _warehouseFacade.GetAssignedWarehouseIdsAsync(profile.UserId);
             warehouseAssignments[profile.UserId] = string.Join(
@@ -61,7 +64,7 @@ public class UsersController : Controller
         }
 
         ViewBag.WarehouseAssignments = warehouseAssignments;
-        return View(profiles.OrderBy(x => x.DisplayName).ToList());
+        return View(employeeProfiles.OrderBy(x => x.DisplayName).ToList());
     }
 
     [HttpGet]
@@ -77,8 +80,8 @@ public class UsersController : Controller
     {
         model.WarehouseIds ??= new List<long>();
 
-        if (string.IsNullOrWhiteSpace(model.Password) || model.Password.Length < 8)
-            ModelState.AddModelError(nameof(model.Password), "A password with at least 8 characters is required.");
+        if (string.IsNullOrWhiteSpace(model.Password) || model.Password.Length < 12)
+            ModelState.AddModelError(nameof(model.Password), "A password with at least 12 characters is required.");
 
         if (!string.IsNullOrWhiteSpace(model.Email) &&
             await _userManager.FindByEmailAsync(model.Email.Trim()) != null)
@@ -86,7 +89,7 @@ public class UsersController : Controller
             ModelState.AddModelError(nameof(model.Email), "This email is already registered.");
         }
 
-        if (!string.IsNullOrWhiteSpace(model.Role) && !await _roleManager.RoleExistsAsync(model.Role))
+        if (string.IsNullOrWhiteSpace(model.Role) || !await _roleManager.RoleExistsAsync(model.Role))
             ModelState.AddModelError(nameof(model.Role), "Select a role that exists in the system.");
 
         await ValidateWarehouseSelectionAsync(model);
@@ -163,7 +166,6 @@ public class UsersController : Controller
         var identity = await _userManager.FindByIdAsync(id.ToString());
         if (profile == null || identity == null)
             return NotFound();
-
         await LoadRolesAsync();
         var currentRoles = await _userManager.GetRolesAsync(identity);
 
@@ -191,7 +193,6 @@ public class UsersController : Controller
         var identity = await _userManager.FindByIdAsync(id.ToString());
         if (profile == null || identity == null)
             return NotFound();
-
         var currentRoles = await _userManager.GetRolesAsync(identity);
         var requestedRoleIsOwner = string.Equals(model.Role, "Owner", StringComparison.OrdinalIgnoreCase);
 
@@ -205,13 +206,13 @@ public class UsersController : Controller
                 "At least one other active Owner must exist before this account can be deactivated or demoted.");
         }
 
-        if (!string.IsNullOrWhiteSpace(model.Role) && !await _roleManager.RoleExistsAsync(model.Role))
+        if (string.IsNullOrWhiteSpace(model.Role) || !await _roleManager.RoleExistsAsync(model.Role))
             ModelState.AddModelError(nameof(model.Role), "Select a role that exists in the system.");
 
         await ValidateWarehouseSelectionAsync(model);
 
         if (!string.IsNullOrWhiteSpace(model.Password) && model.Password.Length < 8)
-            ModelState.AddModelError(nameof(model.Password), "A new password must contain at least 8 characters.");
+            ModelState.AddModelError(nameof(model.Password), "A new password must contain at least 12 characters.");
 
         if (!model.IsActive && User.FindFirstValue(ClaimTypes.NameIdentifier) == id.ToString())
             ModelState.AddModelError(nameof(model.IsActive), "You cannot deactivate your own signed-in account.");
@@ -289,6 +290,7 @@ public class UsersController : Controller
         await _userManager.SetLockoutEndDateAsync(
             identity,
             model.IsActive ? null : DateTimeOffset.MaxValue);
+        await _userManager.UpdateSecurityStampAsync(identity);
 
         if (!await _warehouseFacade.ReplaceAssignmentsForUserAsync(id, model.WarehouseIds))
         {
@@ -310,7 +312,6 @@ public class UsersController : Controller
         var identity = await _userManager.FindByIdAsync(id.ToString());
         if (profile == null || identity == null)
             return NotFound();
-
         if (User.FindFirstValue(ClaimTypes.NameIdentifier) == id.ToString())
         {
             TempData["ErrorMessage"] = "You cannot deactivate your own signed-in account.";
@@ -331,6 +332,7 @@ public class UsersController : Controller
         await _profileFacade.UpdateUserProfileAsync(profile);
         await _userManager.SetLockoutEnabledAsync(identity, true);
         await _userManager.SetLockoutEndDateAsync(identity, DateTimeOffset.MaxValue);
+        await _userManager.UpdateSecurityStampAsync(identity);
 
         TempData["SuccessMessage"] = "User deactivated. Historical records have been preserved.";
         return RedirectToAction(nameof(Index));
@@ -344,11 +346,11 @@ public class UsersController : Controller
         var identity = await _userManager.FindByIdAsync(id.ToString());
         if (profile == null || identity == null)
             return NotFound();
-
         profile.IsActive = true;
         profile.DeactivatedUtc = null;
         await _profileFacade.UpdateUserProfileAsync(profile);
         await _userManager.SetLockoutEndDateAsync(identity, null);
+        await _userManager.UpdateSecurityStampAsync(identity);
 
         TempData["SuccessMessage"] = "User activated successfully.";
         return RedirectToAction(nameof(Index));
@@ -357,6 +359,7 @@ public class UsersController : Controller
     private async Task ValidateWarehouseSelectionAsync(UserFormViewModel model)
     {
         if (!string.Equals(model.Role, "Owner", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(model.Role, "Customer", StringComparison.OrdinalIgnoreCase) &&
             !string.IsNullOrWhiteSpace(model.Role) &&
             model.WarehouseIds.Count == 0)
         {
@@ -393,6 +396,8 @@ public class UsersController : Controller
 
     private async Task LoadRolesAsync()
     {
+        // Owners may promote a customer after reviewing the account. The normal public
+        // registration endpoint always assigns Customer and never accepts a role input.
         ViewBag.RoleList = _roleManager.Roles
             .Where(x => x.Name != null)
             .Select(x => x.Name!)

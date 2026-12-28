@@ -1,0 +1,31 @@
+@model AIMS.Web.Ui.Models.SupplierPayableReportViewModel
+@{
+    ViewData["Title"] = "Supplier payables";
+    Layout = "_PrivateLayout";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div><span class="eyebrow">FINANCIAL REPORT</span><h1>Supplier payables</h1><p class="page-description">Outstanding posted goods-receipt and approved opening payable balances after supplier settlement allocations.</p></div>
+        <div class="page-actions"><a asp-action="ExportSupplierPayablesCsv" asp-route-asOfDate="@Model.AsOfDate.ToString("yyyy-MM-dd")" class="button button-secondary">CSV</a><a asp-action="ExportSupplierPayablesExcel" asp-route-asOfDate="@Model.AsOfDate.ToString("yyyy-MM-dd")" class="button button-secondary">Excel</a><a asp-action="ExportSupplierPayablesPdf" asp-route-asOfDate="@Model.AsOfDate.ToString("yyyy-MM-dd")" class="button button-primary">PDF</a></div>
+    </section>
+    <section class="card" style="padding:20px">
+        <form method="get" asp-action="SupplierPayables" class="page-actions">
+            <label>As of date <input type="date" name="asOfDate" value="@Model.AsOfDate.ToString("yyyy-MM-dd")" /></label>
+            <button type="submit" class="button button-primary">Apply</button>
+        </form>
+    </section>
+    <section class="stats-grid"><article class="stat-card"><div class="stat-label">Outstanding supplier payables</div><div class="stat-value">BDT @Model.TotalOutstanding.ToString("N2")</div></article><article class="stat-card"><div class="stat-label">Open payable entries</div><div class="stat-value">@Model.Rows.Count</div></article></section>
+    <section class="card">
+        <div class="card-header"><h2 class="card-title">Open supplier payables</h2><span class="text-muted">As of @Model.AsOfDate.ToString("dd MMM yyyy")</span></div>
+        <div class="table-wrap"><table class="data-table">
+            <thead><tr><th>Supplier</th><th>Goods receipt / opening source</th><th>Date</th><th class="text-right">Payable</th><th class="text-right">Paid / allocated</th><th class="text-right">Outstanding</th></tr></thead>
+            <tbody>
+            @if (!Model.Rows.Any()) { <tr><td colspan="6">No outstanding supplier payables were found.</td></tr> }
+            @foreach (var row in Model.Rows)
+            {
+                <tr><td>@row.SupplierName</td><td>@row.ReceiptNumber</td><td>@row.BusinessDate.ToLocalTime().ToString("dd MMM yyyy")</td><td class="text-right tnum">@row.CurrencyCode @row.ReceiptAmount.ToString("N2")</td><td class="text-right tnum">@row.CurrencyCode @row.AppliedAmount.ToString("N2")</td><td class="text-right tnum">@row.CurrencyCode @row.OutstandingAmount.ToString("N2")</td></tr>
+            }
+            </tbody>
+        </table></div>
+    </section>
+</main>

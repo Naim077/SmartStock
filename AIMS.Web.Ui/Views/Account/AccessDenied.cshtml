@@ -1,18 +1,30 @@
 @{
     ViewData["Title"] = "Access denied";
-    Layout = "_Layout";
+    Layout = "_PrivateLayout";
+    var destinationController = User.IsInRole("Customer") ? "CustomerPortal" : "Dashboard";
 }
-
-<main class="container py-5" style="max-width: 720px;">
-    <section class="card shadow-sm border-0">
-        <div class="card-body p-4 p-md-5">
-            <p class="text-uppercase text-muted small fw-semibold mb-2">403 · Access denied</p>
-            <h1 class="h3 mb-3">You do not have permission to open this page.</h1>
-            <p class="text-muted mb-4">
-                Your account is signed in, but it does not have a role authorized for this operation.
-                Contact the system Owner if you believe this is incorrect.
-            </p>
-            <a class="btn btn-primary" asp-controller="Account" asp-action="Login">Return to sign in</a>
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div>
+            <span class="eyebrow">403 · ACCESS CONTROL</span>
+            <h1>You don't have access to this page.</h1>
+            <p class="page-description">Your account is signed in, but its assigned role does not permit this action.</p>
+        </div>
+    </section>
+    <section class="card access-denied-card">
+        <div class="card-body-padded">
+            @if (TempData["ErrorMessage"] is string accessMessage)
+            {
+                <div class="notice notice-warning" role="alert">@accessMessage</div>
+            }
+            else
+            {
+                <p>This workspace limits pages and operations according to role and warehouse permissions. Return to an area available to your account, or contact your business Owner if you believe access is incorrect.</p>
+            }
+            <div class="page-actions">
+                <a class="button button-primary" asp-controller="@destinationController" asp-action="Index">Return to my workspace</a>
+                <a class="button button-secondary" asp-controller="Home" asp-action="Index">Help and information</a>
+            </div>
         </div>
     </section>
 </main>

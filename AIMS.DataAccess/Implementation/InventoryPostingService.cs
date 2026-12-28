@@ -19,6 +19,9 @@ public sealed class InventoryPostingService : IInventoryPostingService
     public Task<InventoryPostingResult> PostGoodsReceiptAsync(long id, Guid actor) =>
         ExecuteAsync(id, actor, "GoodsReceipt", "goods-receipt.post", ApplyGoodsReceiptAsync);
 
+    public Task<InventoryPostingResult> PostGoodsReceiptReversalAsync(long id, Guid actor) =>
+        ExecuteAsync(id, actor, "GoodsReceiptReversal", "goods-receipt.reverse", ApplyGoodsReceiptReversalAsync);
+
     public Task<InventoryPostingResult> PostSaleAsync(long id, Guid actor) =>
         ExecuteAsync(id, actor, "Sale", "sale.fulfill", ApplySaleAsync);
 
@@ -52,8 +55,49 @@ public sealed class InventoryPostingService : IInventoryPostingService
                 return InventoryPostingResult.Success(existing.PostingId, true);
             }
 
-            if (!document.Status.Equals("Draft", StringComparison.OrdinalIgnoreCase))
-                return await FailAsync(tx, "Only draft documents can be posted.");
+            var expectedStatus = kind.Equals("StockChange", StringComparison.OrdinalIgnoreCase)
+                ? "Submitted"
+                : "Draft";
+
+            if (kind.Equals("Sale", StringComparison.OrdinalIgnoreCase) &&
+                string.IsNullOrWhiteSpace(document.DocumentNo))
+                await AssignSequentialInvoiceNumberAsync(document);
+            if (!document.Status.Equals(expectedStatus, StringComparison.OrdinalIgnoreCase))
+                return await FailAsync(tx, kind.Equals("StockChange", StringComparison.OrdinalIgnoreCase)
+                    ? "Only submitted stock adjustments can be approved and posted."
+                    : "Only draft documents can be posted.");
+
+            if (kind.Equals("StockChange", StringComparison.OrdinalIgnoreCase))
+            {
+                var submittedChange = await _db.StockChanges.AsNoTracking()
+                    .SingleOrDefaultAsync(x => x.DocumentId == documentId);
+                var submittedLines = await _db.StockChangeLines.AsNoTracking()
+                    .Where(x => x.DocumentId == documentId)
+                    .OrderBy(x => x.LineId)
+                    .ToListAsync();
+                var submittedSnapshot = await _db.DocumentVersions.AsNoTracking()
+                    .SingleOrDefaultAsync(x => x.DocumentId == documentId &&
+                                               x.VersionNo == document.CurrentVersionNo);
+
+                if (submittedChange == null || submittedLines.Count == 0 || submittedSnapshot == null)
+                    return await FailAsync(tx, "The submitted adjustment snapshot is missing. Reopen and submit the draft again.");
+
+                var submittedPayload = JsonSerializer.Serialize(new
+                {
+                    document.DocumentId,
+                    document.DocumentKind,
+                    document.CurrentVersionNo,
+                    document.CurrencyCode,
+                    submittedChange.ChangeKind,
+                    submittedChange.Reason,
+                    submittedChange.EvidenceReference,
+                    submittedChange.WarehouseId,
+                    Lines = submittedLines
+                });
+                var submittedHash = SHA256.HashData(Encoding.UTF8.GetBytes(submittedPayload));
+                if (!CryptographicOperations.FixedTimeEquals(submittedHash, submittedSnapshot.PayloadHash))
+                    return await FailAsync(tx, "The submitted adjustment was changed after submission. Reopen it, review the current stock, and submit a new version.");
+            }
 
             var key = RequestKey(actorId, operation, documentId, document.CurrentVersionNo);
             var request = await _db.IdempotencyRequests.SingleOrDefaultAsync(x =>
@@ -148,6 +192,40 @@ public sealed class InventoryPostingService : IInventoryPostingService
         }
     }
 
+    private async Task AssignSequentialInvoiceNumberAsync(Document document)
+    {
+        // The posting transaction is serializable. Locking the singleton settings
+        // row serializes invoice-number allocation across concurrent sale postings.
+        var settings = await _db.BusinessSettingses
+            .FromSqlInterpolated($"SELECT * FROM [ss].[BusinessSettings] WITH (UPDLOCK, HOLDLOCK) WHERE [SettingsId] = 1")
+            .AsNoTracking()
+            .SingleOrDefaultAsync();
+
+        var prefix = new string((settings?.InvoicePrefix ?? "INV")
+            .Trim()
+            .Where(character => char.IsLetterOrDigit(character) || character is '-' or '_')
+            .Take(20)
+            .ToArray());
+        if (string.IsNullOrWhiteSpace(prefix))
+            prefix = "INV";
+
+        var seriesPrefix = $"{prefix}-{DateTime.UtcNow:yyyy}-";
+        var latestNumber = await _db.Documents.AsNoTracking()
+            .Where(x => x.DocumentKind == "Sale" && x.DocumentNo != null &&
+                        x.DocumentNo.StartsWith(seriesPrefix))
+            .OrderByDescending(x => x.DocumentId)
+            .Select(x => x.DocumentNo)
+            .FirstOrDefaultAsync();
+
+        long currentSequence = 0;
+        if (!string.IsNullOrWhiteSpace(latestNumber) &&
+            latestNumber.StartsWith(seriesPrefix, StringComparison.Ordinal) &&
+            long.TryParse(latestNumber[seriesPrefix.Length..], out var parsedSequence))
+            currentSequence = parsedSequence;
+
+        document.DocumentNo = $"{seriesPrefix}{checked(currentSequence + 1):D6}";
+    }
+
     private async Task<string?> ApplyGoodsReceiptAsync(Document document, Posting posting)
     {
         var receipt = await _db.GoodsReceipts.SingleOrDefaultAsync(x => x.DocumentId == document.DocumentId);
@@ -238,6 +316,21 @@ public sealed class InventoryPostingService : IInventoryPostingService
             });
         }
 
+        var totalPayable = Money(lines.Sum(x => x.PayableAmount));
+        if (totalPayable > 0m)
+        {
+            // A posted goods receipt creates supplier payable on its own posting.
+            // Supplier payments later debit and allocate against this credit entry.
+            _db.AccountEntries.Add(new AccountEntry
+            {
+                PostingId = posting.PostingId,
+                SupplierId = po.SupplierId,
+                EntryKind = "SupplierReceipt",
+                Side = "Credit",
+                Amount = totalPayable
+            });
+        }
+
         var complete = poLineMap.Values.All(x => x.NetReceivedQuantity + x.ClosedQuantity >= x.OrderedQuantity);
         poDocument.Status = complete ? "Received" : "PartiallyReceived";
         po.FinalReceiptUtc = complete ? posting.PostedUtc : null;
@@ -245,47 +338,411 @@ public sealed class InventoryPostingService : IInventoryPostingService
         return null;
     }
 
+    private async Task<string?> ApplyGoodsReceiptReversalAsync(Document document, Posting posting)
+    {
+        var reversal = await _db.GoodsReceiptReversals
+            .SingleOrDefaultAsync(x => x.DocumentId == document.DocumentId);
+        if (reversal != null)
+            return "This reversal document has already been posted or linked.";
+
+        var snapshot = await _db.DocumentVersions.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.DocumentId == document.DocumentId &&
+                                       x.VersionNo == document.CurrentVersionNo);
+        if (snapshot == null)
+            return "The reversal request snapshot is missing. Reopen the reversal request and try again.";
+
+        var snapshotHash = SHA256.HashData(Encoding.UTF8.GetBytes(snapshot.SnapshotJson));
+        if (!CryptographicOperations.FixedTimeEquals(snapshotHash, snapshot.PayloadHash))
+            return "The reversal request snapshot failed its integrity check. Reopen it and ask the Owner to review the request.";
+
+        using var snapshotJson = JsonDocument.Parse(snapshot.SnapshotJson);
+        if (!snapshotJson.RootElement.TryGetProperty("OriginalGoodsReceiptId", out var originalIdValue) ||
+            !originalIdValue.TryGetInt64(out var originalReceiptId) ||
+            originalReceiptId <= 0 ||
+            !snapshotJson.RootElement.TryGetProperty("Reason", out var reasonValue))
+            return "The reversal request does not contain a valid original receipt and reason.";
+
+        var reason = reasonValue.GetString()?.Trim();
+        if (string.IsNullOrWhiteSpace(reason) || reason.Length < 3 || reason.Length > 500)
+            return "Enter a reversal reason between 3 and 500 characters.";
+        if (!string.Equals(document.DocumentNo, $"GRN-REV-{originalReceiptId}", StringComparison.Ordinal))
+            return "The reversal document reference does not match the original goods receipt.";
+
+        var originalDocument = await _db.Documents.FromSqlInterpolated(
+            $"SELECT * FROM [ss].[Document] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {originalReceiptId}")
+            .SingleOrDefaultAsync();
+        var originalReceipt = await _db.GoodsReceipts
+            .SingleOrDefaultAsync(x => x.DocumentId == originalReceiptId);
+        if (originalDocument == null || originalReceipt == null ||
+            originalDocument.DocumentKind != "GoodsReceipt" ||
+            !originalDocument.Status.Equals("Posted", StringComparison.OrdinalIgnoreCase))
+            return "Only a posted goods receipt can be reversed.";
+
+        if (await _db.GoodsReceiptReversals.AnyAsync(x => x.OriginalGoodsReceiptId == originalReceiptId))
+            return "This goods receipt already has a reversal. A receipt can be reversed only once.";
+
+        var originalPosting = await _db.Postings.SingleOrDefaultAsync(x =>
+            x.DocumentId == originalReceiptId && x.VersionNo == originalDocument.CurrentVersionNo);
+        if (originalPosting == null)
+            return "The original goods receipt posting could not be found.";
+
+        var lines = await _db.GoodsReceiptLines
+            .Where(x => x.DocumentId == originalReceiptId)
+            .OrderBy(x => x.LineId)
+            .ToListAsync();
+        if (lines.Count == 0)
+            return "The original goods receipt has no lines to reverse.";
+
+        var po = await _db.PurchaseOrders.FromSqlInterpolated(
+            $"SELECT * FROM [ss].[PurchaseOrder] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {originalReceipt.PurchaseOrderId}")
+            .SingleOrDefaultAsync();
+        var poDocument = po == null ? null : await _db.Documents.FromSqlInterpolated(
+            $"SELECT * FROM [ss].[Document] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {originalReceipt.PurchaseOrderId}")
+            .SingleOrDefaultAsync();
+        if (po == null || poDocument == null ||
+            poDocument.Status.Equals("Cancelled", StringComparison.OrdinalIgnoreCase))
+            return "The linked purchase order is missing or cancelled; this receipt cannot be reversed.";
+
+        var poLines = await _db.PurchaseOrderLines.FromSqlInterpolated(
+            $"SELECT * FROM [ss].[PurchaseOrderLine] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {po.DocumentId}")
+            .ToListAsync();
+        var poLineMap = poLines.ToDictionary(x => x.LineId);
+        if (lines.Any(x => !poLineMap.ContainsKey(x.PurchaseOrderLineId) ||
+                           poLineMap[x.PurchaseOrderLineId].ProductId != x.ProductId ||
+                           poLineMap[x.PurchaseOrderLineId].NetReceivedQuantity < x.Quantity))
+            return "The purchase order's received quantities no longer match this goods receipt.";
+
+        var originalLineIds = lines.Select(line => line.LineId).ToArray();
+        var originalMovements = await _db.StockMovements.AsNoTracking()
+            .Where(x => x.PostingId == originalPosting.PostingId &&
+                        originalLineIds.Contains(x.SourceLineId))
+            .ToListAsync();
+        if (originalMovements.Count != lines.Count ||
+            lines.Any(line => !originalMovements.Any(movement =>
+                movement.SourceLineId == line.LineId &&
+                movement.ProductBatchId == line.ProductBatchId &&
+                movement.ProductId == line.ProductId &&
+                movement.MovementKind == "GoodsReceipt" &&
+                movement.Bucket == Available &&
+                movement.QuantityDelta == line.Quantity &&
+                movement.ValueDelta == line.InventoryValue)))
+            return "The original receipt movement history is incomplete or does not match its source lines.";
+
+        var batchIds = lines.Select(x => x.ProductBatchId).Distinct().ToArray();
+        var laterMovementExists = await _db.StockMovements.AsNoTracking()
+            .AnyAsync(x => batchIds.Contains(x.ProductBatchId) && x.PostingId != originalPosting.PostingId);
+        if (laterMovementExists)
+            return "This receipt's batches have subsequent stock movements. Return or reconcile those quantities through a separate authorized workflow; the original receipt cannot be erased.";
+
+        var batches = await _db.ProductBatches
+            .Where(x => batchIds.Contains(x.ProductBatchId))
+            .ToDictionaryAsync(x => x.ProductBatchId);
+        if (batches.Count != batchIds.Length ||
+            lines.Any(line => !batches.TryGetValue(line.ProductBatchId, out var batch) ||
+                              batch.ProductId != line.ProductId ||
+                              batch.WarehouseId != po.WarehouseId ||
+                              !line.Bucket.Equals(Available, StringComparison.OrdinalIgnoreCase)))
+            return "The receipt batches no longer match the original purchase-order warehouse.";
+
+        var bucketBalances = new Dictionary<(long, string), StockBalance>();
+        var productBalances = new Dictionary<(long, long), ProductStockBalance>();
+        var quantitiesByProduct = lines.GroupBy(x => x.ProductId)
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity));
+        var valuesByProduct = lines.GroupBy(x => x.ProductId)
+            .ToDictionary(g => g.Key, g => Money(g.Sum(x => x.InventoryValue)));
+
+        foreach (var line in lines)
+        {
+            if (line.Quantity <= 0m || line.UnitCost < 0m ||
+                line.InventoryValue != Money(line.Quantity * line.UnitCost) ||
+                line.PayableAmount != line.InventoryValue)
+                return "A receipt line has invalid quantity, cost, inventory value or payable value.";
+
+            var bucket = await GetBucketAsync(bucketBalances, line.ProductBatchId, Available, line.ProductId);
+            if (bucket.Quantity != line.Quantity)
+                return $"The full available quantity for batch {batches[line.ProductBatchId].BatchNumber ?? line.ProductBatchId.ToString()} is no longer present. No reversal was committed.";
+        }
+
+        foreach (var pair in quantitiesByProduct)
+        {
+            var product = await GetProductAsync(productBalances, po.WarehouseId, pair.Key);
+            var newQuantity = Qty(product.Quantity - pair.Value);
+            var newValue = Money(product.InventoryValue - valuesByProduct[pair.Key]);
+            if (newQuantity < 0m || newValue < 0m)
+                return "Reversal would make the warehouse quantity or inventory value negative.";
+            if (newQuantity == 0m && newValue != 0m)
+                return "Reversal would leave a non-zero inventory value with zero stock. Reconcile the product valuation before retrying.";
+        }
+
+        var totalPayable = Money(lines.Sum(x => x.PayableAmount));
+        AccountEntry? originalPayable = null;
+        if (totalPayable > 0m)
+        {
+            originalPayable = await _db.AccountEntries.FromSqlInterpolated(
+                $"SELECT * FROM [ss].[AccountEntry] WITH (UPDLOCK, HOLDLOCK) WHERE [PostingId] = {originalPosting.PostingId} AND [SupplierId] = {po.SupplierId} AND [EntryKind] = {"SupplierReceipt"} AND [Side] = {"Credit"}")
+                .SingleOrDefaultAsync();
+            if (originalPayable == null || originalPayable.Amount != totalPayable)
+                return "The original supplier payable entry is missing or does not match the receipt value.";
+
+            var allocated = await _db.AccountAllocations
+                .Where(x => x.CreditEntryId == originalPayable.AccountEntryId &&
+                            x.ReversesAllocationId == null &&
+                            !_db.AccountAllocations.Any(reversal => reversal.ReversesAllocationId == x.AllocationId))
+                .SumAsync(x => (decimal?)x.Amount) ?? 0m;
+            if (allocated > 0m)
+                return "This goods receipt has already been settled or allocated. Reverse the supplier payment first, then retry the goods receipt reversal.";
+        }
+
+        foreach (var line in lines)
+        {
+            var batch = batches[line.ProductBatchId];
+            var bucket = bucketBalances[(line.ProductBatchId, Available)];
+            bucket.Quantity = Qty(bucket.Quantity - line.Quantity);
+            bucket.MovementVersion++;
+            bucket.LastPostingId = posting.PostingId;
+
+            _db.StockMovements.Add(new StockMovement
+            {
+                PostingId = posting.PostingId,
+                SourceLineId = line.LineId,
+                ProductId = line.ProductId,
+                ProductBatchId = batch.ProductBatchId,
+                Bucket = Available,
+                MovementKind = "GoodsReceiptReversal",
+                QuantityDelta = -line.Quantity,
+                ValueDelta = -line.InventoryValue,
+                Reason = reason
+            });
+        }
+
+        foreach (var pair in quantitiesByProduct)
+        {
+            var product = productBalances[(po.WarehouseId, pair.Key)];
+            product.Quantity = Qty(product.Quantity - pair.Value);
+            product.InventoryValue = Money(product.InventoryValue - valuesByProduct[pair.Key]);
+            if (product.Quantity == 0m)
+                product.InventoryValue = 0m;
+            product.MovementVersion++;
+            product.LastPostingId = posting.PostingId;
+        }
+
+        foreach (var lineGroup in lines.GroupBy(x => x.PurchaseOrderLineId))
+        {
+            var poLine = poLineMap[lineGroup.Key];
+            var reversedQuantity = lineGroup.Sum(x => x.Quantity);
+            poLine.NetReceivedQuantity = Qty(poLine.NetReceivedQuantity - reversedQuantity);
+        }
+
+        if (poDocument.Status.Equals("Closed", StringComparison.OrdinalIgnoreCase))
+        {
+            // A closed purchase order remains closed; its receipt history is still reversed.
+        }
+        else
+        {
+            var fullyReceived = poLines.All(x =>
+                x.NetReceivedQuantity + x.ClosedQuantity >= x.OrderedQuantity);
+            var anyReceived = poLines.Any(x => x.NetReceivedQuantity > 0m);
+            poDocument.Status = fullyReceived ? "Received" :
+                anyReceived ? "PartiallyReceived" : "Approved";
+            po.FinalReceiptUtc = fullyReceived ? po.FinalReceiptUtc : null;
+        }
+
+        if (originalPayable != null)
+        {
+            var reversalEntry = new AccountEntry
+            {
+                PostingId = posting.PostingId,
+                SupplierId = po.SupplierId,
+                EntryKind = "SupplierReceiptReversal",
+                Side = "Debit",
+                Amount = totalPayable
+            };
+            _db.AccountEntries.Add(reversalEntry);
+            await _db.SaveChangesAsync();
+
+            _db.AccountAllocations.Add(new AccountAllocation
+            {
+                CreditEntryId = originalPayable.AccountEntryId,
+                DebitEntryId = reversalEntry.AccountEntryId,
+                Amount = totalPayable,
+                AllocationKind = "SupplierReceiptReversal",
+                RequestId = posting.RequestId,
+                ActorUserId = posting.ActorUserId,
+                AllocatedUtc = posting.PostedUtc,
+                Reason = reason
+            });
+        }
+
+        _db.GoodsReceiptReversals.Add(new GoodsReceiptReversal
+        {
+            DocumentId = document.DocumentId,
+            OriginalGoodsReceiptId = originalReceiptId,
+            PostingId = posting.PostingId,
+            Reason = reason
+        });
+        originalDocument.Status = "Reversed";
+        await _db.SaveChangesAsync();
+        return null;
+    }
+
     private async Task<string?> ApplySaleAsync(Document document, Posting posting)
     {
         var sale = await _db.Sales.SingleOrDefaultAsync(x => x.DocumentId == document.DocumentId);
-        if (sale == null) return "Sale header not found.";
-        var lines = await _db.SaleLines.Where(x => x.DocumentId == sale.DocumentId)
-            .OrderBy(x => x.LineId).ToListAsync();
-        if (lines.Count == 0) return "Add at least one sale line.";
+        if (sale == null)
+            return "Sale header not found.";
+
+        var customer = await _db.Customers
+            .FromSqlInterpolated($"SELECT * FROM [ss].[Customer] WITH (UPDLOCK,HOLDLOCK) WHERE [CustomerId]={sale.CustomerId}")
+            .SingleOrDefaultAsync();
+        if (customer == null)
+            return "The sale customer no longer exists.";
+
+        var lines = await _db.SaleLines
+            .Where(x => x.DocumentId == sale.DocumentId)
+            .OrderBy(x => x.LineId)
+            .ToListAsync();
+        if (lines.Count == 0)
+            return "Add at least one sale line.";
+        if (sale.TotalAmount <= 0m)
+            return "The sale total must be greater than zero.";
+
+        var checkoutAmount = Money(sale.CheckoutPaymentAmount ?? 0m);
+        if (checkoutAmount < 0m || checkoutAmount > Money(sale.TotalAmount))
+            return "The checkout payment amount is invalid.";
+        if (customer.IsWalkIn && checkoutAmount != Money(sale.TotalAmount))
+            return "Walk-in sales must be paid in full before stock can be issued.";
+        if (checkoutAmount > 0m)
+        {
+            if (sale.CheckoutPaymentMethod is not ("Cash" or "BankTransfer" or "Cheque"))
+                return "Select a valid checkout payment method.";
+            if (sale.CheckoutPaymentMethod == "Cash" &&
+                (!sale.CheckoutCashTenderedAmount.HasValue ||
+                 sale.CheckoutCashTenderedAmount.Value < checkoutAmount))
+                return "Cash received must cover the complete checkout payment.";
+            if (sale.CheckoutPaymentMethod is "BankTransfer" or "Cheque" &&
+                string.IsNullOrWhiteSpace(sale.CheckoutPaymentReference))
+                return "A bank-transfer or cheque reference is required.";
+        }
+        else if (customer.IsWalkIn)
+        {
+            return "Walk-in sales must have a full checkout payment.";
+        }
+
+        // Enforce the credit limit against the posted net customer ledger balance,
+        // including opening balances, receipts, returns and reversal postings.
+        // Checkout receipts reduce this sale's new exposure before the limit check.
+        if (customer.CreditLimit < 0m)
+            return "The customer's configured credit limit is invalid.";
+
+        var currentCustomerDue = await CustomerLedgerBalance.GetOutstandingAsync(_db, customer.CustomerId);
+        CustomerCreditLimitAssessment creditAssessment;
+        try
+        {
+            creditAssessment = CustomerCreditLimitRules.Assess(
+                currentCustomerDue, sale.TotalAmount, checkoutAmount, customer.CreditLimit);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return "The customer credit settings or checkout payment amount is invalid.";
+        }
+
+        if (!creditAssessment.IsWithinLimit)
+        {
+            return $"Credit limit exceeded for {customer.Name}. Current balance due: {creditAssessment.CurrentDue:N2} BDT; " +
+                   $"this sale's unpaid amount: {Money(creditAssessment.SaleAmount - creditAssessment.CheckoutPaymentAmount):N2} BDT; " +
+                   $"projected balance: {creditAssessment.ProjectedDue:N2} BDT; credit limit: {creditAssessment.CreditLimit:N2} BDT.";
+        }
 
         var productIds = lines.Select(x => x.ProductId).Distinct().ToArray();
-        var today = DateTime.UtcNow.Date;
-        var batches = await _db.ProductBatches.Where(x =>
-            x.WarehouseId == sale.WarehouseId && productIds.Contains(x.ProductId) &&
-            (!x.ExpiryDate.HasValue || x.ExpiryDate.Value >= today)).ToListAsync();
+        var products = await _db.Products.AsNoTracking()
+            .Where(x => productIds.Contains(x.ProductId) && x.IsActive)
+            .ToDictionaryAsync(x => x.ProductId);
+        if (products.Count != productIds.Length)
+            return "A sale product no longer exists or is inactive.";
+
         var bucketBalances = new Dictionary<(long, string), StockBalance>();
         var productBalances = new Dictionary<(long, long), ProductStockBalance>();
-        var byProduct = batches.GroupBy(x => x.ProductId).ToDictionary(g => g.Key, g => g
-            .OrderBy(x => x.ExpiryDate == null).ThenBy(x => x.ExpiryDate)
-            .ThenBy(x => x.FirstReceivedUtc).ThenBy(x => x.ProductBatchId).ToList());
+        var unitCosts = new Dictionary<long, decimal>();
+
+        // Lock and read each aggregate product balance before approving the
+        // pricing snapshot. The same locked WAC values are then used for COGS.
         foreach (var productId in productIds)
         {
-            if (!byProduct.ContainsKey(productId)) byProduct[productId] = new List<ProductBatch>();
+            var productBalance = await GetProductAsync(productBalances, sale.WarehouseId, productId);
+            unitCosts[productId] = productBalance.Quantity > 0m
+                ? Money(productBalance.InventoryValue / productBalance.Quantity)
+                : Money(products[productId].DefaultPurchaseUnitCost);
+        }
+
+        var pricingAssessment = SalePricingApprovalRules.Assess(
+            sale, document.CurrentVersionNo, lines, unitCosts);
+        if (pricingAssessment.RequiresApproval)
+        {
+            var approvedSnapshot = await _db.DocumentVersions.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.DocumentId == document.DocumentId &&
+                                           x.VersionNo == document.CurrentVersionNo);
+            if (approvedSnapshot == null ||
+                !CryptographicOperations.FixedTimeEquals(
+                    approvedSnapshot.PayloadHash, pricingAssessment.PayloadHash))
+                return "Sale pricing or inventory cost changed after review. Reopen the draft and request pricing approval again.";
+
+            if (pricingAssessment.HasDiscount &&
+                !await _db.Approvals.AnyAsync(x =>
+                    x.DocumentId == document.DocumentId &&
+                    x.VersionNo == document.CurrentVersionNo &&
+                    x.Purpose == "SalesDiscount" &&
+                    x.Decision == "Approved"))
+                return "This sale contains a discount and requires Owner/Manager approval before fulfilment.";
+
+            if (pricingAssessment.HasBelowCostLine &&
+                !await _db.Approvals.AnyAsync(x =>
+                    x.DocumentId == document.DocumentId &&
+                    x.VersionNo == document.CurrentVersionNo &&
+                    x.Purpose == "BelowCostSale" &&
+                    x.Decision == "Approved"))
+                return "This sale contains a below-cost line and requires Owner approval before fulfilment.";
+        }
+
+        var today = DateTime.UtcNow.Date;
+        var batches = await _db.ProductBatches
+            .Where(x => x.WarehouseId == sale.WarehouseId &&
+                        productIds.Contains(x.ProductId) &&
+                        (!x.ExpiryDate.HasValue || x.ExpiryDate.Value.Date >= today))
+            .ToListAsync();
+        var byProduct = products.Keys.ToDictionary(
+            productId => productId,
+            productId => BatchAllocationPlanner.OrderBatches(
+                    batches.Where(batch => batch.ProductId == productId),
+                    products[productId].ExpiryTracked)
+                .ToList());
+
+        foreach (var productId in productIds)
+        {
+            if (!byProduct.ContainsKey(productId))
+                byProduct[productId] = new List<ProductBatch>();
             foreach (var batch in byProduct[productId])
                 await GetBucketAsync(bucketBalances, batch.ProductBatchId, Available, productId);
         }
 
         foreach (var line in lines)
         {
-            if (line.Quantity <= 0) return "Sale quantity must be positive.";
-            var pb = await GetProductAsync(productBalances, sale.WarehouseId, line.ProductId);
-            var defaultCost = await _db.Products.Where(x => x.ProductId == line.ProductId)
-                .Select(x => (decimal?)x.DefaultPurchaseUnitCost).SingleOrDefaultAsync();
-            if (defaultCost == null) return "A sale product no longer exists.";
-            var unitCost = pb.Quantity > 0 ? Money(pb.InventoryValue / pb.Quantity) : defaultCost.Value;
-            var available = byProduct[line.ProductId].Sum(b => Math.Max(0, bucketBalances[(b.ProductBatchId, Available)].Quantity));
+            if (line.Quantity <= 0m)
+                return "Sale quantity must be positive.";
+
+            var pb = productBalances[(sale.WarehouseId, line.ProductId)];
+            var unitCost = unitCosts[line.ProductId];
+            var available = byProduct[line.ProductId]
+                .Sum(batch => Math.Max(0m, bucketBalances[(batch.ProductBatchId, Available)].Quantity));
             if (available < line.Quantity || pb.Quantity < line.Quantity)
                 return $"Insufficient Available stock in the selected warehouse for {line.ProductNameSnapshot}.";
 
             var remaining = line.Quantity;
             var lineValue = 0m;
-            var candidates = byProduct[line.ProductId].Where(b => bucketBalances[(b.ProductBatchId, Available)].Quantity > 0).ToList();
-            for (var i = 0; i < candidates.Count && remaining > 0; i++)
+            var candidates = byProduct[line.ProductId]
+                .Where(batch => bucketBalances[(batch.ProductBatchId, Available)].Quantity > 0m)
+                .ToList();
+
+            for (var i = 0; i < candidates.Count && remaining > 0m; i++)
             {
                 var batch = candidates[i];
                 var balance = bucketBalances[(batch.ProductBatchId, Available)];
@@ -293,11 +750,13 @@ public sealed class InventoryPostingService : IInventoryPostingService
                 var value = i == candidates.Count - 1 || take == remaining
                     ? Money(line.Quantity * unitCost - lineValue)
                     : Money(take * unitCost);
+
                 balance.Quantity = Qty(balance.Quantity - take);
                 balance.MovementVersion++;
                 balance.LastPostingId = posting.PostingId;
                 lineValue = Money(lineValue + value);
                 remaining = Qty(remaining - take);
+
                 _db.SaleBatchAllocations.Add(new SaleBatchAllocation
                 {
                     SaleLineId = line.LineId,
@@ -320,16 +779,199 @@ public sealed class InventoryPostingService : IInventoryPostingService
                     Reason = $"Sale {sale.DocumentId}"
                 });
             }
-            if (remaining > 0) return "Insufficient available stock after batch allocation.";
+
+            if (remaining > 0m)
+                return "Insufficient available stock after batch allocation.";
+
             pb.Quantity = Qty(pb.Quantity - line.Quantity);
             pb.InventoryValue = Money(pb.InventoryValue - lineValue);
-            if (pb.Quantity < 0 || pb.InventoryValue < 0) return "Sale would make the warehouse balance negative.";
-            if (pb.Quantity == 0) pb.InventoryValue = 0;
+            if (pb.Quantity < 0m || pb.InventoryValue < 0m)
+                return "Sale would make the warehouse balance negative.";
+            if (pb.Quantity == 0m)
+                pb.InventoryValue = 0m;
             pb.MovementVersion++;
             pb.LastPostingId = posting.PostingId;
             line.WacAtPosting = unitCost;
             line.CogsValue = lineValue;
         }
+
+        // Record the invoice receivable first, then allocate any checkout tender
+        // to it. Both entries, the payment document and the stock issue share the
+        // enclosing serializable transaction: none can commit independently.
+        var invoiceEntry = new AccountEntry
+        {
+            PostingId = posting.PostingId,
+            CustomerId = sale.CustomerId,
+            EntryKind = "CustomerInvoice",
+            Side = "Debit",
+            Amount = Money(sale.TotalAmount)
+        };
+        _db.AccountEntries.Add(invoiceEntry);
+        await _db.SaveChangesAsync();
+
+        if (checkoutAmount > 0m)
+        {
+            var paymentError = await RecordSaleCheckoutReceiptAsync(
+                sale, document, posting, invoiceEntry, checkoutAmount);
+            if (!string.IsNullOrWhiteSpace(paymentError))
+                return paymentError;
+        }
+
+        await _db.SaveChangesAsync();
+        return null;
+    }
+
+    private async Task<string?> RecordSaleCheckoutReceiptAsync(
+        Sale sale,
+        Document saleDocument,
+        Posting salePosting,
+        AccountEntry invoiceEntry,
+        decimal amount)
+    {
+        var method = sale.CheckoutPaymentMethod!;
+        var now = salePosting.PostedUtc;
+        var tendered = method == "Cash"
+            ? Money(sale.CheckoutCashTenderedAmount!.Value)
+            : (decimal?)null;
+        var reference = string.IsNullOrWhiteSpace(sale.CheckoutPaymentReference)
+            ? null
+            : sale.CheckoutPaymentReference.Trim();
+
+        var checkoutPayload = string.Join("|",
+            "sale.checkout-payment",
+            sale.DocumentId,
+            salePosting.VersionNo,
+            amount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture),
+            method,
+            reference ?? string.Empty,
+            tendered?.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty);
+        var checkoutPayloadHash = SHA256.HashData(Encoding.UTF8.GetBytes(checkoutPayload));
+        var checkoutRequest = new IdempotencyRequest
+        {
+            ActorUserId = salePosting.ActorUserId,
+            Operation = "sale.checkout-payment",
+            RequestKey = new Guid(checkoutPayloadHash.AsSpan(0, 16)),
+            PayloadHash = checkoutPayloadHash,
+            RequestStatus = "InProgress",
+            CreatedUtc = now
+        };
+        _db.IdempotencyRequests.Add(checkoutRequest);
+        await _db.SaveChangesAsync();
+
+        var paymentDocumentNo = $"POS-{sale.DocumentId}-{Guid.NewGuid():N}";
+        var paymentDocument = new Document
+        {
+            DocumentKind = "Payment",
+            DocumentNo = paymentDocumentNo[..Math.Min(40, paymentDocumentNo.Length)],
+            Status = "Paid",
+            CurrentVersionNo = 1,
+            CurrencyCode = saleDocument.CurrencyCode,
+            CreatedByUserId = salePosting.ActorUserId,
+            CreatedUtc = now,
+            CreationRequestId = checkoutRequest.RequestId
+        };
+        _db.Documents.Add(paymentDocument);
+        await _db.SaveChangesAsync();
+
+        var payment = new Payment
+        {
+            DocumentId = paymentDocument.DocumentId,
+            PaymentKind = "CustomerReceipt",
+            CustomerId = sale.CustomerId,
+            AppliedToSaleId = sale.DocumentId,
+            Amount = amount,
+            Method = method,
+            ExternalReference = reference,
+            ExternalEffectiveDate = now.Date,
+            CashTenderedAmount = tendered,
+            CashChangeAmount = tendered.HasValue ? Money(tendered.Value - amount) : null
+        };
+        _db.Payments.Add(payment);
+
+        var paymentSnapshotJson = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            paymentDocument.DocumentId,
+            paymentDocument.DocumentKind,
+            paymentDocument.DocumentNo,
+            paymentDocument.CurrentVersionNo,
+            SaleDocumentId = sale.DocumentId,
+            payment.PaymentKind,
+            payment.CustomerId,
+            payment.AppliedToSaleId,
+            payment.Amount,
+            payment.Method,
+            payment.ExternalReference,
+            payment.ExternalEffectiveDate,
+            payment.CashTenderedAmount,
+            payment.CashChangeAmount
+        });
+        _db.DocumentVersions.Add(new DocumentVersion
+        {
+            DocumentId = paymentDocument.DocumentId,
+            VersionNo = paymentDocument.CurrentVersionNo,
+            PayloadHash = SHA256.HashData(Encoding.UTF8.GetBytes(paymentSnapshotJson)),
+            SnapshotJson = paymentSnapshotJson,
+            CapturedByUserId = salePosting.ActorUserId,
+            CapturedUtc = now
+        });
+
+        var paymentPosting = new Posting
+        {
+            DocumentId = paymentDocument.DocumentId,
+            VersionNo = paymentDocument.CurrentVersionNo,
+            RequestId = checkoutRequest.RequestId,
+            ActorUserId = salePosting.ActorUserId,
+            PostedUtc = now,
+            BusinessDate = now.Date,
+            CorrelationId = salePosting.CorrelationId
+        };
+        _db.Postings.Add(paymentPosting);
+        await _db.SaveChangesAsync();
+
+        var receiptEntry = new AccountEntry
+        {
+            PostingId = paymentPosting.PostingId,
+            CustomerId = sale.CustomerId,
+            EntryKind = "CustomerReceipt",
+            Side = "Credit",
+            Amount = amount
+        };
+        _db.AccountEntries.Add(receiptEntry);
+        await _db.SaveChangesAsync();
+
+        _db.AccountAllocations.Add(new AccountAllocation
+        {
+            CreditEntryId = receiptEntry.AccountEntryId,
+            DebitEntryId = invoiceEntry.AccountEntryId,
+            Amount = amount,
+            AllocationKind = "CustomerReceipt",
+            RequestId = checkoutRequest.RequestId,
+            ActorUserId = salePosting.ActorUserId,
+            AllocatedUtc = now,
+            Reason = $"Walk-in/customer checkout receipt for sale {sale.DocumentId}"
+        });
+
+        _db.PaymentSettlementEvents.Add(new PaymentSettlementEvent
+        {
+            PaymentId = paymentDocument.DocumentId,
+            EventNo = 1,
+            SettlementStatus = "Paid",
+            ExternalReference = reference ?? paymentDocument.DocumentNo,
+            EvidenceReference = method == "Cash"
+                ? "Cash received at sale checkout"
+                : $"{method} reference recorded at sale checkout",
+            RecordedByUserId = salePosting.ActorUserId,
+            RecordedUtc = now
+        });
+
+        checkoutRequest.RequestStatus = "Completed";
+        checkoutRequest.CompletedUtc = now;
+        checkoutRequest.ResultJson = JsonSerializer.Serialize(new
+        {
+            PaymentDocumentId = paymentDocument.DocumentId,
+            SaleDocumentId = sale.DocumentId,
+            Amount = amount
+        });
 
         await _db.SaveChangesAsync();
         return null;
@@ -406,6 +1048,85 @@ public sealed class InventoryPostingService : IInventoryPostingService
                 Reason = $"Return from sale {sale.DocumentId}"
             });
         }
+        var returnCredit = lines.Sum(x => x.CreditAmount);
+        if (lines.Any(x => x.CreditAmount < 0) || returnCredit < 0)
+            return "Return credit amounts cannot be negative.";
+
+        if (returnCredit > 0)
+        {
+            var invoicePosting = await _db.Postings.SingleOrDefaultAsync(x => x.DocumentId == sale.DocumentId);
+            if (invoicePosting == null)
+                return "The original invoice has no financial posting.";
+
+            var invoiceEntry = await _db.AccountEntries.SingleOrDefaultAsync(x =>
+                x.PostingId == invoicePosting.PostingId &&
+                x.CustomerId == sale.CustomerId &&
+                x.EntryKind == "CustomerInvoice" && x.Side == "Debit");
+            if (invoiceEntry == null)
+            {
+                invoiceEntry = new AccountEntry
+                {
+                    PostingId = invoicePosting.PostingId,
+                    CustomerId = sale.CustomerId,
+                    EntryKind = "CustomerInvoice",
+                    Side = "Debit",
+                    Amount = Money(sale.TotalAmount)
+                };
+                _db.AccountEntries.Add(invoiceEntry);
+                await _db.SaveChangesAsync();
+            }
+
+            var alreadyAllocated = await _db.AccountAllocations
+                .Where(x => x.DebitEntryId == invoiceEntry.AccountEntryId &&
+                            x.ReversesAllocationId == null &&
+                            !_db.AccountAllocations.Any(reversal => reversal.ReversesAllocationId == x.AllocationId))
+                .SumAsync(x => (decimal?)x.Amount) ?? 0m;
+            var remainingDue = Math.Max(0m, Money(invoiceEntry.Amount - alreadyAllocated));
+            var appliedCredit = Math.Min(remainingDue, Money(returnCredit));
+            var refundAmount = Money(returnCredit - appliedCredit);
+
+            if (appliedCredit > 0)
+            {
+                var creditEntry = new AccountEntry
+                {
+                    PostingId = posting.PostingId,
+                    CustomerId = sale.CustomerId,
+                    EntryKind = "CustomerReturnCredit",
+                    Side = "Credit",
+                    Amount = appliedCredit
+                };
+                _db.AccountEntries.Add(creditEntry);
+                await _db.SaveChangesAsync();
+
+                _db.AccountAllocations.Add(new AccountAllocation
+                {
+                    CreditEntryId = creditEntry.AccountEntryId,
+                    DebitEntryId = invoiceEntry.AccountEntryId,
+                    Amount = appliedCredit,
+                    AllocationKind = "SalesReturnCredit",
+                    RequestId = posting.RequestId,
+                    ActorUserId = posting.ActorUserId,
+                    AllocatedUtc = posting.PostedUtc,
+                    Reason = $"Return credit from document {document.DocumentId}"
+                });
+            }
+
+            if (refundAmount > 0)
+            {
+                _db.RefundObligations.Add(new RefundObligation
+                {
+                    SourceDocumentId = document.DocumentId,
+                    CustomerId = sale.CustomerId,
+                    Amount = refundAmount,
+                    CurrencyCode = document.CurrencyCode,
+                    Reason = $"Return credit exceeds remaining invoice due for sale {sale.DocumentId}.",
+                    Status = "Open",
+                    CreatedByUserId = posting.ActorUserId,
+                    CreatedUtc = posting.PostedUtc
+                });
+            }
+        }
+
         ret.PostingId = posting.PostingId;
         await _db.SaveChangesAsync();
         return null;
@@ -524,69 +1245,187 @@ public sealed class InventoryPostingService : IInventoryPostingService
         var change = await _db.StockChanges.SingleOrDefaultAsync(x => x.DocumentId == document.DocumentId);
         if (change == null || change.ChangeKind.Equals("Transfer", StringComparison.OrdinalIgnoreCase))
             return "Adjustment header missing or invalid.";
-        var lines = await _db.StockChangeLines.Where(x => x.DocumentId == document.DocumentId)
-            .OrderBy(x => x.LineId).ToListAsync();
-        if (lines.Count == 0) return "Add at least one adjustment line.";
+
+        var lines = await _db.StockChangeLines
+            .Where(x => x.DocumentId == document.DocumentId)
+            .OrderBy(x => x.LineId)
+            .ToListAsync();
+        if (lines.Count == 0)
+            return "Add at least one adjustment line.";
+
         var batchIds = lines.Select(x => x.ProductBatchId).Distinct().ToArray();
-        var batches = await _db.ProductBatches.Where(x => batchIds.Contains(x.ProductBatchId)).ToDictionaryAsync(x => x.ProductBatchId);
-        if (batches.Count != batchIds.Length) return "An adjustment batch does not exist.";
+        var batches = await _db.ProductBatches
+            .Where(x => batchIds.Contains(x.ProductBatchId))
+            .ToDictionaryAsync(x => x.ProductBatchId);
+        if (batches.Count != batchIds.Length)
+            return "An adjustment batch does not exist.";
+
         var warehouseIds = batches.Values.Select(x => x.WarehouseId).Distinct().ToArray();
-        if (warehouseIds.Length != 1 || (change.WarehouseId.HasValue && change.WarehouseId != warehouseIds[0]))
-            return "All adjustment lines must belong to one warehouse.";
+        if (warehouseIds.Length != 1 ||
+            (change.WarehouseId.HasValue && change.WarehouseId.Value != warehouseIds[0]))
+            return "All adjustment lines must belong to the selected warehouse.";
+
         var warehouseId = warehouseIds[0];
         var productIds = lines.Select(x => x.ProductId).Distinct().ToArray();
-        var productRecords = await _db.Products.Where(x => productIds.Contains(x.ProductId)).ToDictionaryAsync(x => x.ProductId);
-        if (productRecords.Count != productIds.Length) return "An adjustment product no longer exists.";
+        var productRecords = await _db.Products
+            .Where(x => productIds.Contains(x.ProductId))
+            .ToDictionaryAsync(x => x.ProductId);
+        if (productRecords.Count != productIds.Length)
+            return "An adjustment product no longer exists.";
+
+        var supportedBuckets = new[] { Available, Damaged };
+        if (lines.Any(x => string.IsNullOrWhiteSpace(x.Bucket) ||
+                           !supportedBuckets.Contains(x.Bucket.Trim(), StringComparer.OrdinalIgnoreCase)))
+            return "Stock adjustments can only affect the Available or Damaged bucket.";
+
+        if (lines.GroupBy(x => (x.ProductBatchId, Bucket: x.Bucket.Trim().ToUpperInvariant()))
+            .Any(group => group.Count() > 1))
+            return "A batch and bucket can appear only once in an adjustment.";
+
         var buckets = new Dictionary<(long, string), StockBalance>();
         var products = new Dictionary<(long, long), ProductStockBalance>();
+        var baselineBucketVersions = new Dictionary<(long, string), long>();
+        var baselineProductVersions = new Dictionary<(long, long), long>();
+        var isOpeningStock = change.ChangeKind.Equals("OpeningStock", StringComparison.OrdinalIgnoreCase);
+
+        if (isOpeningStock)
+        {
+            if (lines.Any(x => !x.Bucket.Equals(Available, StringComparison.OrdinalIgnoreCase) ||
+                               x.QuantityDelta <= 0m || x.ExpectedQuantity != 0m ||
+                               x.CapturedProductMovementVersion != 0 || x.CapturedBucketMovementVersion != 0))
+                return "Opening stock must add positive Available quantities to a zero-stock baseline.";
+
+            foreach (var productId in productIds)
+            {
+                var productBalance = await GetProductAsync(products, warehouseId, productId);
+                var hasNonZeroBucketOrVersion = await (
+                    from balance in _db.StockBalances.AsNoTracking()
+                    join batch in _db.ProductBatches.AsNoTracking()
+                        on balance.ProductBatchId equals batch.ProductBatchId
+                    where batch.WarehouseId == warehouseId && batch.ProductId == productId &&
+                          (balance.Quantity != 0m || balance.MovementVersion != 0)
+                    select balance.ProductBatchId
+                ).AnyAsync();
+                var hasMovementHistory = await (
+                    from movement in _db.StockMovements.AsNoTracking()
+                    join batch in _db.ProductBatches.AsNoTracking()
+                        on movement.ProductBatchId equals batch.ProductBatchId
+                    where batch.WarehouseId == warehouseId && movement.ProductId == productId
+                    select movement.StockMovementId
+                ).AnyAsync();
+
+                if (productBalance.Quantity != 0m || productBalance.InventoryValue != 0m ||
+                    productBalance.MovementVersion != 0 || hasNonZeroBucketOrVersion || hasMovementHistory)
+                    return $"Opening stock for {productRecords[productId].Name} is blocked because this warehouse/product already has stock or movement history.";
+            }
+        }
+
+        // Apply batch/bucket balances individually, while leaving the aggregate
+        // product balance untouched until every line has been validated. This is
+        // important when a document moves the same product between batches or
+        // buckets: interim lines must not distort the weighted-average cost.
         foreach (var line in lines)
         {
-            if (line.QuantityDelta == 0 || string.IsNullOrWhiteSpace(line.Bucket) ||
-                !batches.TryGetValue(line.ProductBatchId, out var batch) || batch.ProductId != line.ProductId)
-                return "Every adjustment line must have a valid batch, product, bucket and non-zero quantity.";
-            var bb = await GetBucketAsync(buckets, batch.ProductBatchId, line.Bucket, line.ProductId);
-            var pb = await GetProductAsync(products, warehouseId, line.ProductId);
-            var wac = pb.Quantity > 0 ? Money(pb.InventoryValue / pb.Quantity) : productRecords[line.ProductId].DefaultPurchaseUnitCost;
-            var unitCost = line.ApprovedUnitCost ?? wac;
-            if (unitCost < 0 || (line.QuantityDelta > 0 && unitCost <= 0))
-                return "A valid approved unit cost is required when adding stock.";
-            var newBucket = Qty(bb.Quantity + line.QuantityDelta);
-            var newQty = Qty(pb.Quantity + line.QuantityDelta);
-            var valueDelta = line.ExplicitValueDelta ?? Money(line.QuantityDelta * unitCost);
-            var newValue = Money(pb.InventoryValue + valueDelta);
-            if (newBucket < 0 || newQty < 0 || newValue < 0)
-                return "Adjustment would make a stock bucket, warehouse quantity or inventory value negative.";
-            line.ExpectedQuantity = bb.Quantity;
-            line.ApprovedUnitCost = unitCost;
-            line.ExplicitValueDelta = valueDelta;
-            line.CapturedProductMovementVersion = pb.MovementVersion;
-            line.CapturedBucketMovementVersion = bb.MovementVersion;
-            bb.Quantity = newBucket;
-            bb.MovementVersion++;
-            bb.LastPostingId = posting.PostingId;
-            pb.Quantity = newQty;
-            pb.InventoryValue = newQty == 0 ? 0 : newValue;
-            pb.MovementVersion++;
-            pb.LastPostingId = posting.PostingId;
-            _db.StockMovements.Add(new StockMovement
+            if (line.QuantityDelta == 0m ||
+                !batches.TryGetValue(line.ProductBatchId, out var batch) ||
+                batch.ProductId != line.ProductId ||
+                batch.WarehouseId != warehouseId)
+                return "Every adjustment line must have a valid product and batch in the selected warehouse, with a non-zero quantity.";
+
+            var bucket = line.Bucket.Trim();
+            line.Bucket = supportedBuckets.Single(x => x.Equals(bucket, StringComparison.OrdinalIgnoreCase));
+
+            var bucketBalance = await GetBucketAsync(buckets, batch.ProductBatchId, line.Bucket, line.ProductId);
+            var productBalance = await GetProductAsync(products, warehouseId, line.ProductId);
+
+            if (!line.ExpectedQuantity.HasValue || !line.CountedQuantity.HasValue ||
+                !line.CapturedBucketMovementVersion.HasValue || !line.CapturedProductMovementVersion.HasValue)
+                return "The adjustment is missing its original stock-count snapshot. Recreate and resubmit the adjustment.";
+
+            var bucketKey = (batch.ProductBatchId, line.Bucket);
+            var productKey = (warehouseId, line.ProductId);
+            if (!baselineBucketVersions.ContainsKey(bucketKey))
+                baselineBucketVersions[bucketKey] = bucketBalance.MovementVersion;
+            if (!baselineProductVersions.ContainsKey(productKey))
+                baselineProductVersions[productKey] = productBalance.MovementVersion;
+
+            if (line.CapturedBucketMovementVersion.Value != baselineBucketVersions[bucketKey] ||
+                line.CapturedProductMovementVersion.Value != baselineProductVersions[productKey] ||
+                line.ExpectedQuantity.Value != bucketBalance.Quantity ||
+                line.CountedQuantity.Value != line.ExpectedQuantity.Value + line.QuantityDelta)
+                return "Stock changed after this adjustment was prepared. Recount or recreate it before approval.";
+
+            var newBucketQuantity = Qty(bucketBalance.Quantity + line.QuantityDelta);
+            if (newBucketQuantity < 0m)
+                return $"Adjustment would make batch {batch.BatchNumber ?? batch.ProductBatchId.ToString()} negative in the {line.Bucket} bucket.";
+
+            bucketBalance.Quantity = newBucketQuantity;
+            bucketBalance.MovementVersion++;
+            bucketBalance.LastPostingId = posting.PostingId;
+        }
+
+        // Valuation is calculated exactly once per product for the complete
+        // document. A transfer between Available and Damaged (or between two
+        // batches) has a zero net quantity change and therefore preserves the
+        // product's carrying value, even if one line temporarily empties a batch.
+        foreach (var group in lines.GroupBy(x => x.ProductId))
+        {
+            var productId = group.Key;
+            var productBalance = await GetProductAsync(products, warehouseId, productId);
+            var valuationLines = group.Select(line => new StockAdjustmentValuationLine(
+                line.QuantityDelta,
+                line.ApprovedUnitCost,
+                line.ExplicitValueDelta)).ToList();
+
+            if (!StockAdjustmentValuationCalculator.TryCalculate(
+                    productBalance.Quantity,
+                    productBalance.InventoryValue,
+                    productRecords[productId].DefaultPurchaseUnitCost,
+                    valuationLines,
+                    out var valuation,
+                    out var valuationError) ||
+                valuation == null)
+                return $"{productRecords[productId].Name}: {valuationError ?? "The adjustment valuation is invalid."}";
+
+            productBalance.Quantity = valuation.EndingQuantity;
+            productBalance.InventoryValue = valuation.EndingInventoryValue;
+            productBalance.MovementVersion++;
+            productBalance.LastPostingId = posting.PostingId;
+
+            var groupLines = group.ToList();
+            for (var index = 0; index < groupLines.Count; index++)
             {
-                PostingId = posting.PostingId,
-                SourceLineId = line.LineId,
-                ProductId = line.ProductId,
-                ProductBatchId = line.ProductBatchId,
-                Bucket = line.Bucket,
-                MovementKind = "StockAdjustment",
-                QuantityDelta = line.QuantityDelta,
-                ValueDelta = valueDelta,
-                Reason = change.Reason
-            });
+                var line = groupLines[index];
+                line.ApprovedUnitCost = valuation.UnitCosts[index];
+                line.ExplicitValueDelta = valuation.LineValueDeltas[index];
+
+                _db.StockMovements.Add(new StockMovement
+                {
+                    PostingId = posting.PostingId,
+                    SourceLineId = line.LineId,
+                    ProductId = line.ProductId,
+                    ProductBatchId = line.ProductBatchId,
+                    Bucket = line.Bucket,
+                    MovementKind = "StockAdjustment",
+                    QuantityDelta = line.QuantityDelta,
+                    ValueDelta = line.ExplicitValueDelta.Value,
+                    Reason = change.Reason
+                });
+            }
         }
 
         var existingVersion = await _db.DocumentVersions.AnyAsync(x =>
             x.DocumentId == document.DocumentId && x.VersionNo == document.CurrentVersionNo);
         if (!existingVersion)
         {
-            var payload = JsonSerializer.Serialize(new { document.DocumentId, document.CurrentVersionNo, change.ChangeKind, change.Reason, lines });
+            var payload = JsonSerializer.Serialize(new
+            {
+                document.DocumentId,
+                document.CurrentVersionNo,
+                change.ChangeKind,
+                change.Reason,
+                lines
+            });
             _db.DocumentVersions.Add(new DocumentVersion
             {
                 DocumentId = document.DocumentId,
@@ -598,6 +1437,7 @@ public sealed class InventoryPostingService : IInventoryPostingService
             });
             await _db.SaveChangesAsync();
         }
+
         _db.Approvals.Add(new Approval
         {
             DocumentId = document.DocumentId,

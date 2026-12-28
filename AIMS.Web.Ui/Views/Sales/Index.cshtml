@@ -37,6 +37,10 @@
             @if (!Model.Any()) { <tr><td colspan="8">No sales records found.</td></tr> }
             @foreach (var sale in Model) {
                 var doc = docs[sale.DocumentId];
+                var pricingStatuses = ViewBag.PricingApprovalStatus as Dictionary<long, string> ?? new Dictionary<long, string>();
+                var pricingApprovers = ViewBag.CanApprovePricing as Dictionary<long, bool> ?? new Dictionary<long, bool>();
+                var pricingStatus = pricingStatuses.GetValueOrDefault(sale.DocumentId, "Not required");
+                var canApprovePricing = pricingApprovers.GetValueOrDefault(sale.DocumentId);
                 var qvPayload = JsonSerializer.Serialize(new[]
                 {
                     new { label = "Invoice", value = doc.DocumentNo ?? $"SALE-{sale.DocumentId}" },
@@ -58,6 +62,18 @@
                         @if (doc.Status.Equals("Draft", StringComparison.OrdinalIgnoreCase))
                         {
                             <a asp-controller="Sales" asp-action="Edit" asp-route-id="@sale.DocumentId" class="button button-secondary">Edit</a>
+                            @if (pricingStatus != "Not required")
+                            {
+                                <div class="page-description">Pricing approval: <strong>@pricingStatus</strong></div>
+                                @if (canApprovePricing)
+                                {
+                                    <form asp-controller="Sales" asp-action="ApprovePricing" asp-route-id="@sale.DocumentId" method="post" style="display:flex;gap:6px;align-items:center;margin:6px 0">
+                                        @Html.AntiForgeryToken()
+                                        <input name="reason" maxlength="1000" minlength="5" required placeholder="Approval reason" aria-label="Pricing approval reason" />
+                                        <button type="submit" class="button button-primary">Approve pricing</button>
+                                    </form>
+                                }
+                            }
                             <form asp-controller="Sales" asp-action="Delete" asp-route-id="@sale.DocumentId" method="post" style="display:inline">
                                 @Html.AntiForgeryToken()
                                 <button type="submit" class="button button-secondary" data-confirm="Delete this draft sale? This cannot be undone." data-confirm-title="Delete draft sale" data-confirm-action="Delete" data-confirm-danger="true">Delete</button>
@@ -65,6 +81,10 @@
                         }
                         else
                         {
+                            @if (doc.Status.Equals("Posted", StringComparison.OrdinalIgnoreCase))
+                            {
+                                <a asp-controller="Sales" asp-action="Invoice" asp-route-id="@sale.DocumentId" class="button button-secondary">View / Print</a>
+                            }
                             <a asp-controller="Payment" asp-action="Create" asp-route-saleId="@sale.DocumentId" class="button button-primary">Pay SSLCommerz</a>
                         }
                     </td></tr>

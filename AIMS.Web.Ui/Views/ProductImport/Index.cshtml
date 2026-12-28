@@ -1,0 +1,89 @@
+@model AIMS.Web.Ui.Models.ProductImportIndexViewModel
+@{
+    ViewData["Title"] = "Product catalog import";
+    Layout = "_PrivateLayout";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div>
+            <span class="eyebrow">CATALOG MANAGEMENT</span>
+            <h1>Import products</h1>
+            <p class="page-description">Upload a CSV, review all validation results, then confirm the batch. Preview never changes products or stock.</p>
+        </div>
+        <div class="page-actions">
+            <a asp-controller="Product" asp-action="Index" class="button button-secondary">Back to products</a>
+            <a asp-action="SampleCsv" class="button button-secondary">Download CSV template</a>
+        </div>
+    </section>
+
+    @if (TempData["SuccessMessage"] is string success)
+    {
+        <div class="notice notice-success" role="status">@success</div>
+    }
+    @if (TempData["ErrorMessage"] is string error)
+    {
+        <div class="notice notice-warning" role="alert">@error</div>
+    }
+    @if (TempData["InfoMessage"] is string info)
+    {
+        <div class="notice notice-info" role="status">@info</div>
+    }
+
+    <section class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">Upload catalog CSV</h2>
+                <p class="card-subtitle">Maximum 2 MB and 1,000 product rows per import.</p>
+            </div>
+        </div>
+        <div class="card-body">
+            <div class="notice notice-info">
+                Required columns: <strong>SKU, Name, CategoryId, BaseUnit, SellingUnitPrice, DefaultPurchaseUnitCost</strong>.
+                CategoryId must be an existing category ID. Prices use decimal point notation. Import does not create stock.
+            </div>
+            <form asp-action="Preview" method="post" enctype="multipart/form-data" class="form-stack">
+                @Html.AntiForgeryToken()
+                <label class="field-label" for="product-csv">CSV file</label>
+                <input id="product-csv" type="file" name="file" accept=".csv,text/csv" class="form-control" required />
+                <div class="page-actions" style="margin-top:16px">
+                    <button type="submit" class="button button-primary">Upload and validate preview</button>
+                </div>
+            </form>
+        </div>
+    </section>
+
+    <section class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">Recent import batches</h2>
+                <p class="card-subtitle">Review pending, invalid and confirmed product imports.</p>
+            </div>
+            <span class="status">@Model.Batches.Count batch(es)</span>
+        </div>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr><th>Batch</th><th>Source file</th><th>Rows</th><th>Created</th><th>Confirmed</th><th>Status</th><th>Action</th></tr>
+                </thead>
+                <tbody>
+                @if (!Model.Batches.Any())
+                {
+                    <tr><td colspan="7"><div class="empty-state"><strong>No import batches</strong><p>Upload a CSV to prepare your first product import.</p></div></td></tr>
+                }
+                @foreach (var batch in Model.Batches)
+                {
+                    <tr>
+                        <td>#@batch.ImportBatchId</td>
+                        <td>@batch.SourceName</td>
+                        <td>@batch.SourceRowCount</td>
+                        <td>@batch.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy HH:mm")</td>
+                        <td>@(batch.ConfirmedUtc?.ToLocalTime().ToString("dd MMM yyyy HH:mm") ?? "—")</td>
+                        <td><span class="status">@batch.ValidationStatus</span></td>
+                        <td><a asp-action="PreviewBatch" asp-route-id="@batch.ImportBatchId" class="button button-secondary button-sm">Review</a></td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </section>
+</main>

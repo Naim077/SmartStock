@@ -692,3 +692,28 @@
   .ai-message { max-width: 96%; }
   .ai-composer-row { flex-direction: column; align-items: stretch; }
 }
+
+
+/* SmartStock assistant palette alignment. */
+.ai-history-sidebar,.ai-chat-card { background:var(--surface); border-color:var(--border); }
+.ai-history-header strong,.ai-chat-header,.ai-active-title { color:var(--text); }
+.ai-session-item:hover,.ai-session-item.is-active { background:var(--primary-soft); }
+.ai-session-item.is-active { border-color:color-mix(in srgb,var(--primary) 30%,var(--border)); }
+.ai-session-item.is-active .ai-session-title { color:var(--primary); }
+.ai-history-search,.ai-composer textarea,.ai-chip { border-color:var(--border); background:var(--surface); color:var(--text); }
+.ai-history-search:focus-within,.ai-composer textarea:focus { border-color:var(--primary); box-shadow:0 0 0 3px color-mix(in srgb,var(--primary) 15%,transparent); }
+.ai-new-chat-side,.ai-chip:hover:not(:disabled) { background:var(--primary-soft); border-color:var(--primary); color:var(--primary); }
+.ai-welcome-icon { background:var(--primary-soft); color:var(--primary); }
+.ai-message-user .ai-bubble { background:#2563EB; color:#fff; }
+:root[data-theme="dark"] .ai-message-user .ai-bubble { background:#1D4ED8; color:#fff; }
+.ai-message-assistant .ai-bubble { background:var(--surface-soft); color:var(--text); border-color:var(--border); }
+.ai-message-error .ai-bubble { background:#FEF2F2; color:#991B1B; border-color:#FECACA; }
+.ai-composer { border-color:var(--border); background:var(--surface); }
+.ai-composer textarea { background:var(--surface); color:var(--text); }
+.ai-pill-ready { background:#DCFCE7; color:#166534; }
+.ai-pill-warn { background:#FEF3C7; color:#92400E; }
+:root[data-theme="dark"] .ai-pill-ready { background:#153B2A; color:#BBF7D0; }
+:root[data-theme="dark"] .ai-pill-warn { background:#42361B; color:#FDE68A; }
+@media (prefers-reduced-motion:reduce) {
+  .ai-history-sidebar,.ai-chip,.ai-message,.ai-typing span { animation:none !important; transition:none !important; }
+}

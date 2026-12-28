@@ -1,0 +1,65 @@
+@model List<AIMS.Web.Ui.Models.RefundObligationRowViewModel>
+@{
+    ViewData["Title"] = "Refund obligations";
+    Layout = "_PrivateLayout";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div><span class="eyebrow">PAYMENT RECONCILIATION</span><h1>Refund obligations</h1><p class="page-description">Review verified payments or return credits that must be refunded to customers.</p></div>
+        <div class="page-actions"><a asp-action="Index" class="button button-secondary">Back to payments</a></div>
+    </section>
+    @if (TempData["SuccessMessage"] != null) { <div class="notice notice-success" role="status">@TempData["SuccessMessage"]</div> }
+    @if (TempData["ErrorMessage"] != null) { <div class="notice notice-warning" role="alert">@TempData["ErrorMessage"]</div> }
+    <section class="card">
+        <div class="card-header">
+            <h2 class="card-title">Refund records</h2>
+            <form method="get" asp-action="Refunds" class="page-actions">
+                <input name="search" value="@ViewBag.Search" placeholder="Search customer, reference, or reason" />
+                <select name="status">
+                    <option value="Open" selected="@((string?)ViewBag.SelectedStatus == "Open")">Open</option>
+                    <option value="Settled" selected="@((string?)ViewBag.SelectedStatus == "Settled")">Settled</option>
+                    <option value="All" selected="@((string?)ViewBag.SelectedStatus == "All")">All statuses</option>
+                </select>
+                <button type="submit" class="button button-secondary">Filter</button>
+            </form>
+        </div>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead><tr><th>Customer</th><th>Source</th><th>Reason</th><th>Created</th><th>Status</th><th class="text-right">Amount</th><th>Resolution</th></tr></thead>
+                <tbody>
+                @if (!Model.Any())
+                {
+                    <tr><td colspan="7">No refund obligations found.</td></tr>
+                }
+                @foreach (var row in Model)
+                {
+                    <tr>
+                        <td>@row.CustomerName</td>
+                        <td>@row.SourceReference</td>
+                        <td>@row.Reason</td>
+                        <td>@row.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
+                        <td>@row.Status</td>
+                        <td class="text-right">@row.CurrencyCode @row.Amount.ToString("N2")</td>
+                        <td>
+                            @if (row.Status == "Open" && User.IsInRole("Owner"))
+                            {
+                                <form asp-action="ResolveRefund" method="post" class="page-actions">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="id" value="@row.RefundObligationId" />
+                                    <input name="resolutionReference" maxlength="200" required placeholder="Bank/cash refund reference" />
+                                    <button type="submit" class="button button-primary">Mark settled</button>
+                                </form>
+                            }
+                            else
+                            {
+                                <span>@(row.ResolutionReference ?? "—")</span>
+                                @if (row.ResolvedUtc.HasValue) { <small>@row.ResolvedUtc.Value.ToLocalTime().ToString("dd MMM yyyy")</small> }
+                            }
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </section>
+</main>

@@ -1,0 +1,45 @@
+@model AIMS.Web.Ui.Models.OpeningBalanceImportViewModel
+@{
+    ViewData["Title"] = "Import opening balances";
+    Layout = "_PrivateLayout";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div>
+            <span class="eyebrow">OWNER FINANCE SETUP</span>
+            <h1>Import opening balances</h1>
+            <p class="page-description">Use a UTF-8 CSV. The preview validates every line before any ledger posting occurs.</p>
+        </div>
+        <div class="page-actions">
+            <a asp-action="Index" class="button button-secondary">Back</a>
+        </div>
+    </section>
+
+    <section class="card">
+        <div class="card-body-padded">
+            <div class="notice notice-info" role="note">
+                <strong>CSV columns:</strong> Type,PartyId,Amount,SourceReference. Type is Customer or Supplier. Amount must be positive (2 decimal places). Each customer or supplier can have one opening balance. The Walk-in customer is excluded.
+            </div>
+            <p>
+                <a class="button button-secondary button-sm" href="data:text/csv;charset=utf-8,Type%2CPartyId%2CAmount%2CSourceReference%0ACustomer%2C12%2C1500.00%2COpening%20ledger%20as%20at%202026-12-01%0ASupplier%2C4%2C2300.00%2COpening%20statement%20as%20at%202026-12-01" download="opening-balances-template.csv">
+                    <svg class="icon" aria-hidden="true"><use href="#i-download"></use></svg>
+                    Download CSV template
+                </a>
+            </p>
+            <form asp-action="Import" method="post" enctype="multipart/form-data" class="form-stack">
+                @Html.AntiForgeryToken()
+                <div asp-validation-summary="ModelOnly" class="text-danger" role="alert"></div>
+                <div class="field">
+                    <label asp-for="File">CSV file</label>
+                    <input asp-for="File" type="file" accept=".csv,text/csv" class="form-control" required />
+                    <span asp-validation-for="File" class="text-danger"></span>
+                </div>
+                <div class="module-form-actions">
+                    <a asp-action="Index" class="button button-secondary">Cancel</a>
+                    <button type="submit" class="button button-primary">Validate and preview</button>
+                </div>
+            </form>
+        </div>
+    </section>
+</main>
+@section Scripts { <partial name="_ValidationScriptsPartial" /> }

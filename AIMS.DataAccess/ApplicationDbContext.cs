@@ -1,4 +1,9 @@
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using AIMS.Entities;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -7,7 +12,14 @@ namespace AIMS.DataAccess;
 
 public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, IdentityRole<Guid>, Guid>
 {
-    public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options) : base(options) { }
+    private readonly IHttpContextAccessor? _httpContextAccessor;
+
+    public ApplicationDbContext(
+        DbContextOptions<ApplicationDbContext> options,
+        IHttpContextAccessor? httpContextAccessor = null) : base(options)
+    {
+        _httpContextAccessor = httpContextAccessor;
+    }
 
     public DbSet<AccountAllocation> AccountAllocations { get; set; } = null!;
     public DbSet<AccountEntry> AccountEntries { get; set; } = null!;
@@ -19,6 +31,10 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, Identi
     public DbSet<BusinessSettings> BusinessSettingses { get; set; } = null!;
     public DbSet<Category> Categories { get; set; } = null!;
     public DbSet<Customer> Customers { get; set; } = null!;
+    public DbSet<CustomerOrderRequest> CustomerOrderRequests { get; set; } = null!;
+    public DbSet<CustomerOrderRequestLine> CustomerOrderRequestLines { get; set; } = null!;
+    public DbSet<CustomerReturnRequest> CustomerReturnRequests { get; set; } = null!;
+    public DbSet<CustomerReturnRequestLine> CustomerReturnRequestLines { get; set; } = null!;
     public DbSet<Document> Documents { get; set; } = null!;
     public DbSet<DocumentLine> DocumentLines { get; set; } = null!;
     public DbSet<DocumentVersion> DocumentVersions { get; set; } = null!;
@@ -35,6 +51,7 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, Identi
     public DbSet<NotificationDelivery> NotificationDeliveries { get; set; } = null!;
     public DbSet<OpeningAccountBalance> OpeningAccountBalances { get; set; } = null!;
     public DbSet<Payment> Payments { get; set; } = null!;
+    public DbSet<RefundObligation> RefundObligations { get; set; } = null!;
     public DbSet<PaymentReversal> PaymentReversals { get; set; } = null!;
     public DbSet<PaymentSettlementEvent> PaymentSettlementEvents { get; set; } = null!;
     public DbSet<Permission> Permissions { get; set; } = null!;
@@ -63,6 +80,208 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, Identi
     public DbSet<Warehouse> Warehouses { get; set; } = null!;
     public DbSet<WarehouseUserAssignment> WarehouseUserAssignments { get; set; } = null!;
 
+    private void EnsureAuditLogsAppendOnly()
+    {
+        if (ChangeTracker.Entries<AuditLog>().Any(entry =>
+            entry.State == EntityState.Modified || entry.State == EntityState.Deleted))
+            throw new InvalidOperationException("Audit log records are append-only and cannot be updated or deleted.");
+    }
+
+    // Every business mutation is audited in the same SaveChanges operation as
+    // the mutation. If the audit insert fails, EF does not commit the business
+    // changes. When a caller owns a wider transaction, the audit rows participate
+    // in that transaction as well.
+    private void AddAutomaticAuditRecords()
+    {
+        ChangeTracker.DetectChanges();
+
+        var changedEntries = ChangeTracker.Entries()
+            .Where(entry => entry.Entity is not AuditLog &&
+                            entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+            .Where(entry => ShouldAudit(entry.Metadata.ClrType.Name))
+            .ToList();
+
+        if (changedEntries.Count == 0)
+            return;
+
+        var httpContext = _httpContextAccessor?.HttpContext;
+        var principal = httpContext?.User;
+        var actorId = Guid.TryParse(
+            principal?.FindFirstValue(ClaimTypes.NameIdentifier), out var parsedActor)
+            ? parsedActor
+            : (Guid?)null;
+        var actorType = ResolveActorType(principal, httpContext);
+        var correlationId = ResolveCorrelationId(httpContext?.TraceIdentifier);
+
+        foreach (var entry in changedEntries)
+        {
+            var state = entry.State;
+            var entityType = entry.Metadata.ClrType.Name;
+            var key = ResolveEntityKey(entry);
+            var before = state == EntityState.Added ? null : CaptureValues(entry, current: false);
+            var after = state == EntityState.Deleted ? null : CaptureValues(entry, current: true);
+            var action = state switch
+            {
+                EntityState.Added => "Created",
+                EntityState.Modified => "Updated",
+                EntityState.Deleted => "Deleted",
+                _ => "Changed"
+            };
+
+            AuditLogs.Add(new AuditLog
+            {
+                ActorUserId = actorId,
+                ActorType = actorType,
+                OccurredUtc = DateTime.UtcNow,
+                CorrelationId = correlationId,
+                Action = $"{entityType}.{action}",
+                Outcome = "Succeeded",
+                EntityType = entityType,
+                EntityReference = key,
+                DocumentId = ReadLong(entry, "DocumentId"),
+                PostingId = ReadLong(entry, "PostingId"),
+                ProductId = ReadLong(entry, "ProductId"),
+                // TargetUserId references ss.UserProfile.UserId only. Do not fall back to a generic
+                // entity Id: IdentityUser/IdentityRole IDs are not guaranteed to exist in UserProfile.
+                TargetUserId = ReadGuid(entry, "UserId"),
+                ImportBatchId = ReadLong(entry, "ImportBatchId"),
+                JobRunId = ReadLong(entry, "JobRunId"),
+                BeforeRedactedJson = before,
+                AfterRedactedJson = after
+            });
+        }
+    }
+
+    private static bool ShouldAudit(string entityName)
+    {
+        // High-volume telemetry and authentication-token payloads have their own
+        // retention model and must never be copied into the general audit table.
+        return !entityName.Contains("AuditLog", StringComparison.OrdinalIgnoreCase) &&
+               !entityName.Contains("AiChatLog", StringComparison.OrdinalIgnoreCase) &&
+               !entityName.Contains("AiToolCallLog", StringComparison.OrdinalIgnoreCase) &&
+               !entityName.Contains("ForecastObservation", StringComparison.OrdinalIgnoreCase) &&
+               !entityName.Contains("ForecastPoint", StringComparison.OrdinalIgnoreCase) &&
+               !entityName.Contains("ForecastMetric", StringComparison.OrdinalIgnoreCase) &&
+               !entityName.Contains("JobRun", StringComparison.OrdinalIgnoreCase) &&
+               !entityName.Contains("NotificationDelivery", StringComparison.OrdinalIgnoreCase) &&
+               !entityName.Contains("IdentityUserToken", StringComparison.OrdinalIgnoreCase) &&
+               !entityName.Contains("IdentityUserLogin", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string ResolveActorType(ClaimsPrincipal? principal, HttpContext? httpContext)
+    {
+        if (principal?.Identity?.IsAuthenticated == true)
+            return principal.FindFirst(ClaimTypes.Role)?.Value ?? "AuthenticatedUser";
+        if (httpContext == null)
+            return "System";
+        if (httpContext.Request.Path.StartsWithSegments("/Payment", StringComparison.OrdinalIgnoreCase))
+            return "ExternalGateway";
+        return "Anonymous";
+    }
+
+    private static Guid ResolveCorrelationId(string? traceIdentifier)
+    {
+        if (Guid.TryParse(traceIdentifier, out var correlationId))
+            return correlationId;
+
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(
+            string.IsNullOrWhiteSpace(traceIdentifier) ? Guid.NewGuid().ToString("N") : traceIdentifier));
+        return new Guid(bytes.AsSpan(0, 16));
+    }
+
+    private static string? ResolveEntityKey(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry)
+    {
+        var key = entry.Metadata.FindPrimaryKey();
+        if (key == null)
+            return null;
+
+        return string.Join(",", key.Properties.Select(property =>
+            $"{property.Name}={entry.Property(property.Name).CurrentValue ?? entry.Property(property.Name).OriginalValue}"));
+    }
+
+    private static long? ReadLong(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry, string propertyName)
+    {
+        var value = entry.Properties.FirstOrDefault(property => property.Metadata.Name == propertyName)?.CurrentValue;
+        if (value == null)
+            value = entry.Properties.FirstOrDefault(property => property.Metadata.Name == propertyName)?.OriginalValue;
+        return value == null ? null : long.TryParse(value.ToString(), out var parsed) ? parsed : null;
+    }
+
+    private static Guid? ReadGuid(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry, string propertyName)
+    {
+        var property = entry.Properties.FirstOrDefault(item => item.Metadata.Name == propertyName);
+        var value = property?.CurrentValue ?? property?.OriginalValue;
+        return Guid.TryParse(value?.ToString(), out var parsed) ? parsed : null;
+    }
+
+    private static string? CaptureValues(
+        Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry, bool current)
+    {
+        var values = new SortedDictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var property in entry.Properties)
+        {
+            if (!current && entry.State == EntityState.Modified && !property.IsModified)
+                continue;
+            if (IsSensitiveProperty(property.Metadata.Name, entry.Metadata.ClrType.Name))
+                continue;
+
+            var value = current ? property.CurrentValue : property.OriginalValue;
+            if (value == null || value is byte[] || value.GetType().IsClass && value is not string)
+                continue;
+
+            if (value is string text)
+            {
+                if (text.Length > 256)
+                    continue;
+                values[property.Metadata.Name] = text;
+            }
+            else if (value is DateTime dateTime)
+                values[property.Metadata.Name] = dateTime.ToUniversalTime().ToString("O");
+            else if (value is DateTimeOffset dateTimeOffset)
+                values[property.Metadata.Name] = dateTimeOffset.ToUniversalTime().ToString("O");
+            else if (value is Guid or decimal or int or long or short or bool or double or float or byte)
+                values[property.Metadata.Name] = value;
+        }
+
+        return values.Count == 0 ? null : JsonSerializer.Serialize(values);
+    }
+
+    private static bool IsSensitiveProperty(string propertyName, string entityName)
+    {
+        var name = propertyName.ToLowerInvariant();
+        if (name.Contains("password") || name.Contains("token") || name.Contains("secret") ||
+            name.Contains("securitystamp") || name.Contains("email") || name.Contains("phone") ||
+            name.Contains("address") || name.Contains("normalized") || name.Contains("connection") ||
+            name.Contains("apikey") || name.Contains("credential") || name.Contains("twofactor"))
+            return true;
+
+        // Customer and user names are personal data; audit their stable IDs and
+        // business changes without copying those names into the audit payload.
+        return (entityName.Contains("Customer", StringComparison.OrdinalIgnoreCase) ||
+                entityName.Contains("User", StringComparison.OrdinalIgnoreCase))
+               && (name == "name" || name == "displayname" || name == "username");
+    }
+
+    public override int SaveChanges() => SaveChanges(acceptAllChangesOnSuccess: true);
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        AddAutomaticAuditRecords();
+        EnsureAuditLogsAppendOnly();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
+        SaveChangesAsync(acceptAllChangesOnSuccess: true, cancellationToken);
+
+    public override Task<int> SaveChangesAsync(
+        bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        AddAutomaticAuditRecords();
+        EnsureAuditLogsAppendOnly();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -75,6 +294,113 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, Identi
             .HasForeignKey<UserProfile>(x => x.UserId)
             .OnDelete(DeleteBehavior.NoAction);
 
+        // A customer login is optional and one-to-one; Walk-in records remain unlinked.
+        modelBuilder.Entity<Customer>()
+            .HasOne<IdentityUser<Guid>>()
+            .WithMany()
+            .HasForeignKey(x => x.UserId)
+            .OnDelete(DeleteBehavior.NoAction);
+        modelBuilder.Entity<Customer>()
+            .HasIndex(x => x.UserId)
+            .IsUnique()
+            .HasFilter("[UserId] IS NOT NULL");
+
+
+        modelBuilder.Entity<CustomerReturnRequest>()
+            .HasOne<Customer>()
+            .WithMany()
+            .HasForeignKey(x => x.CustomerId)
+            .OnDelete(DeleteBehavior.NoAction);
+        modelBuilder.Entity<CustomerReturnRequest>()
+            .HasOne<Sale>()
+            .WithMany()
+            .HasForeignKey(x => x.OriginalSaleId)
+            .OnDelete(DeleteBehavior.NoAction);
+        modelBuilder.Entity<CustomerReturnRequest>()
+            .HasOne<SalesReturn>()
+            .WithMany()
+            .HasForeignKey(x => x.ReturnDocumentId)
+            .OnDelete(DeleteBehavior.NoAction);
+        modelBuilder.Entity<CustomerReturnRequest>()
+            .HasOne<UserProfile>()
+            .WithMany()
+            .HasForeignKey(x => x.ReviewedByUserId)
+            .HasPrincipalKey(x => x.UserId)
+            .OnDelete(DeleteBehavior.NoAction);
+        modelBuilder.Entity<CustomerReturnRequest>()
+            .HasIndex(x => new { x.CustomerId, x.RequestKey })
+            .IsUnique();
+        modelBuilder.Entity<CustomerReturnRequestLine>()
+            .HasOne<CustomerReturnRequest>()
+            .WithMany()
+            .HasForeignKey(x => x.CustomerReturnRequestId)
+            .OnDelete(DeleteBehavior.NoAction);
+        modelBuilder.Entity<CustomerReturnRequestLine>()
+            .HasOne<SaleLine>()
+            .WithMany()
+            .HasForeignKey(x => x.OriginalSaleLineId)
+            .OnDelete(DeleteBehavior.NoAction);
+        modelBuilder.Entity<CustomerReturnRequestLine>()
+            .HasIndex(x => new { x.CustomerReturnRequestId, x.OriginalSaleLineId })
+            .IsUnique();
+
+        modelBuilder.Entity<CustomerOrderRequest>()
+            .HasOne<Customer>()
+            .WithMany()
+            .HasForeignKey(x => x.CustomerId)
+            .OnDelete(DeleteBehavior.NoAction);
+        modelBuilder.Entity<CustomerOrderRequest>()
+            .HasOne<Sale>()
+            .WithMany()
+            .HasForeignKey(x => x.ConvertedSaleId)
+            .OnDelete(DeleteBehavior.NoAction);
+        modelBuilder.Entity<CustomerOrderRequest>()
+            .HasOne<UserProfile>()
+            .WithMany()
+            .HasForeignKey(x => x.ReviewedByUserId)
+            .HasPrincipalKey(x => x.UserId)
+            .OnDelete(DeleteBehavior.NoAction);
+        modelBuilder.Entity<CustomerOrderRequest>()
+            .HasIndex(x => new { x.CustomerId, x.RequestKey })
+            .IsUnique();
+        modelBuilder.Entity<CustomerOrderRequestLine>()
+            .HasOne<CustomerOrderRequest>()
+            .WithMany()
+            .HasForeignKey(x => x.CustomerOrderRequestId)
+            .OnDelete(DeleteBehavior.NoAction);
+        modelBuilder.Entity<CustomerOrderRequestLine>()
+            .HasOne<Product>()
+            .WithMany()
+            .HasForeignKey(x => x.ProductId)
+            .OnDelete(DeleteBehavior.NoAction);
+        modelBuilder.Entity<CustomerOrderRequestLine>()
+            .HasIndex(x => new { x.CustomerOrderRequestId, x.ProductId })
+            .IsUnique();
+
+        modelBuilder.Entity<Payment>()
+            .HasOne<Sale>()
+            .WithMany()
+            .HasForeignKey(x => x.AppliedToSaleId)
+            .OnDelete(DeleteBehavior.NoAction);
+
+        modelBuilder.Entity<RefundObligation>()
+            .HasOne<Document>()
+            .WithMany()
+            .HasForeignKey(x => x.SourceDocumentId)
+            .OnDelete(DeleteBehavior.NoAction);
+        modelBuilder.Entity<RefundObligation>()
+            .HasOne<Customer>()
+            .WithMany()
+            .HasForeignKey(x => x.CustomerId)
+            .OnDelete(DeleteBehavior.NoAction);
+        modelBuilder.Entity<RefundObligation>()
+            .HasOne<UserProfile>()
+            .WithMany()
+            .HasForeignKey(x => x.CreatedByUserId)
+            .HasPrincipalKey(x => x.UserId)
+            .OnDelete(DeleteBehavior.NoAction);
+        modelBuilder.Entity<RefundObligation>()
+            .HasIndex(x => x.SourceDocumentId).IsUnique();
 
         // FK_AccountAllocation_Credit
         modelBuilder.Entity<AccountAllocation>()
@@ -444,6 +770,10 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, Identi
             .HasPrincipalKey("LineId", "DocumentId", "ProductId")
             .OnDelete(DeleteBehavior.NoAction);
 
+        modelBuilder.Entity<GoodsReceiptReversal>()
+            .HasIndex(x => x.OriginalGoodsReceiptId)
+            .IsUnique();
+
         // FK_GRNReversal_Document
         modelBuilder.Entity<GoodsReceiptReversal>()
             .HasOne<Document>()
@@ -593,6 +923,16 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, Identi
             .HasPrincipalKey("SupplierId")
             .OnDelete(DeleteBehavior.NoAction);
 
+        modelBuilder.Entity<OpeningAccountBalance>()
+            .HasIndex(x => x.CustomerId)
+            .IsUnique()
+            .HasFilter("[CustomerId] IS NOT NULL");
+
+        modelBuilder.Entity<OpeningAccountBalance>()
+            .HasIndex(x => x.SupplierId)
+            .IsUnique()
+            .HasFilter("[SupplierId] IS NOT NULL");
+
         // FK_Payment_Customer
         modelBuilder.Entity<Payment>()
             .HasOne<Customer>()
@@ -624,6 +964,10 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, Identi
             .HasForeignKey("SupplierId")
             .HasPrincipalKey("SupplierId")
             .OnDelete(DeleteBehavior.NoAction);
+
+        modelBuilder.Entity<PaymentReversal>()
+            .HasIndex(x => x.OriginalPaymentId)
+            .IsUnique();
 
         // FK_PaymentReversal_Document
         modelBuilder.Entity<PaymentReversal>()

@@ -1,0 +1,57 @@
+@model AIMS.Web.Ui.Models.PaginationViewModel
+@{
+    var startPage = Math.Max(1, Model.Page - 2);
+    var endPage = Math.Min(Model.TotalPages, startPage + 4);
+    startPage = Math.Max(1, endPage - 4);
+
+    string PageUrl(int page)
+    {
+        var routeValues = new Dictionary<string, string>(Model.RouteValues)
+        {
+            ["page"] = page.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        };
+        return Url.Action(Model.Action, Model.Controller, routeValues) ?? "#";
+    }
+}
+@if (Model.TotalItems > 0)
+{
+    <nav aria-label="Pagination" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:16px 0">
+        <span class="text-muted" style="font-size:.875rem">
+            Showing @Model.FirstItem–@Model.LastItem of @Model.TotalItems
+        </span>
+        @if (Model.TotalPages > 1)
+        {
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                @if (Model.Page > 1)
+                {
+                    <a class="button button-secondary button-sm" href="@PageUrl(Model.Page - 1)" rel="prev">Previous</a>
+                }
+                else
+                {
+                    <span class="button button-secondary button-sm" aria-disabled="true" style="opacity:.45">Previous</span>
+                }
+
+                @for (var page = startPage; page <= endPage; page++)
+                {
+                    if (page == Model.Page)
+                    {
+                        <span class="button button-primary button-sm" aria-current="page">@(page)</span>
+                    }
+                    else
+                    {
+                        <a class="button button-secondary button-sm" href="@PageUrl(page)" aria-label="Go to page @(page)">@(page)</a>
+                    }
+                }
+
+                @if (Model.Page < Model.TotalPages)
+                {
+                    <a class="button button-secondary button-sm" href="@PageUrl(Model.Page + 1)" rel="next">Next</a>
+                }
+                else
+                {
+                    <span class="button button-secondary button-sm" aria-disabled="true" style="opacity:.45">Next</span>
+                }
+            </div>
+        }
+    </nav>
+}

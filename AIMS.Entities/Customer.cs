@@ -23,6 +23,7 @@ public class Customer
     public decimal CreditLimit { get; set; }
     public bool IsWalkIn { get; set; }
     public bool IsActive { get; set; }
+    public Guid? UserId { get; set; }
     [Timestamp]
     public byte[] RowVersion { get; set; } = null!;
 }

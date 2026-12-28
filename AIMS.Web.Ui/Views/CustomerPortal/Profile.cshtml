@@ -1,0 +1,40 @@
+@model AIMS.Web.Ui.Models.CustomerPortalProfileViewModel
+@{
+    ViewData["Title"] = "My profile";
+    Layout = "_PrivateLayout";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading"><div><span class="eyebrow">CUSTOMER ACCOUNT</span><h1>My profile</h1><p class="page-description">Manage your contact details and review your account information.</p></div></section>
+    @if (TempData["SuccessMessage"] != null) { <div class="notice notice-success" role="status">@TempData["SuccessMessage"]</div> }
+    <section class="card">
+        <div class="card-header"><div><h2 class="card-title">Contact details</h2><p class="card-subtitle">Email, credit limit and account status are controlled by the business.</p></div></div>
+        <div class="card-body">
+            @if (Model.IsReadOnly)
+            {
+                <div class="notice notice-warning">Your customer record is archived. This portal is read-only.</div>
+                <p><strong>Name:</strong> @Model.Name</p><p><strong>Email:</strong> @Model.Email</p><p><strong>Phone:</strong> @Model.Phone</p><p><strong>Address:</strong> @Model.Address</p>
+            }
+            else
+            {
+                <form asp-action="Profile" method="post">
+                    @Html.AntiForgeryToken()
+                    <div asp-validation-summary="ModelOnly" class="validation-summary-errors" role="alert"></div>
+                    <div class="form-grid">
+                        <label>Name<input asp-for="Name" class="form-control" /></label>
+                        <span asp-validation-for="Name" class="text-danger"></span>
+                        <label>Login email<input value="@Model.Email" class="form-control" readonly /></label>
+                        <label>Phone<input asp-for="Phone" class="form-control" type="tel" inputmode="numeric" /></label>
+                        <span asp-validation-for="Phone" class="text-danger"></span>
+                        <label class="form-grid-full">Address<textarea asp-for="Address" class="form-control" rows="3"></textarea></label>
+                    </div>
+                    <div class="page-actions" style="margin-top:18px"><button type="submit" class="button button-primary">Save contact details</button></div>
+                </form>
+            }
+        </div>
+    </section>
+    <section class="stats-grid" style="margin-top:18px">
+        <article class="stat-card"><div class="stat-label">Credit limit</div><div class="stat-value">৳ @Model.CreditLimit.ToString("N2")</div></article>
+        <article class="stat-card"><div class="stat-label">Account balance due</div><div class="stat-value">৳ @Model.DueBalance.ToString("N2")</div><p class="stat-meta">From your customer ledger</p></article>
+    </section>
+    <section class="page-actions" style="margin-top:18px"><a asp-action="ChangePassword" class="button button-secondary">Change password</a></section>
+</main>

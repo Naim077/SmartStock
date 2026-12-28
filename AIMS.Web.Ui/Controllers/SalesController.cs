@@ -1,5 +1,7 @@
 using System.Security.Claims;
 using AIMS.DataAccess;
+using AIMS.DataAccess.Implementation;
+using System.Security.Cryptography;
 using AIMS.Entities;
 using AIMS.Facade.Interface;
 using AIMS.Web.Ui.Models;
@@ -62,6 +64,16 @@ public class SalesController : Controller
         var lines = await _saleLineFacade.GetSaleLinesAsync();
 
         sales = sales.Where(x => documents.ContainsKey(x.DocumentId)).ToList();
+        if (User.IsInRole("Sales Staff"))
+        {
+            var actorId = CurrentUserId();
+            if (actorId == Guid.Empty)
+                return Forbid();
+
+            sales = sales
+                .Where(x => documents[x.DocumentId].CreatedByUserId == actorId)
+                .ToList();
+        }
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -81,6 +93,8 @@ public class SalesController : Controller
         }
 
         var saleIds = sales.Select(x => x.DocumentId).ToHashSet();
+        documents = documents.Where(x => saleIds.Contains(x.Key))
+            .ToDictionary(x => x.Key, x => x.Value);
         ViewBag.Documents = documents;
         var saleLines = lines.Where(x => saleIds.Contains(x.DocumentId)).ToList();
         ViewBag.LineCounts = saleLines
@@ -97,6 +111,91 @@ public class SalesController : Controller
                     items.Add($"+{group.Count() - 8} more item(s)");
                 return string.Join("; ", items);
             });
+
+        var draftSales = sales
+            .Where(sale => documents[sale.DocumentId].Status.Equals("Draft", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var pricingStatuses = new Dictionary<long, string>();
+        var canApprovePricing = new Dictionary<long, bool>();
+        if (draftSales.Count > 0)
+        {
+            var draftIds = draftSales.Select(x => x.DocumentId).ToArray();
+            var draftLines = saleLines.Where(x => draftIds.Contains(x.DocumentId)).ToList();
+            var productIds = draftLines.Select(x => x.ProductId).Distinct().ToArray();
+            var productRows = await _db.Products.AsNoTracking()
+                .Where(x => productIds.Contains(x.ProductId))
+                .ToDictionaryAsync(x => x.ProductId);
+            var balanceRows = await _db.ProductStockBalances.AsNoTracking()
+                .Where(x => accessibleWarehouseIds.Contains(x.WarehouseId) && productIds.Contains(x.ProductId))
+                .ToListAsync();
+            var balancesByKey = balanceRows.ToDictionary(x => (x.WarehouseId, x.ProductId));
+            var versionRows = await _db.DocumentVersions.AsNoTracking()
+                .Where(x => draftIds.Contains(x.DocumentId))
+                .ToListAsync();
+            var versionsByKey = versionRows.ToDictionary(x => (x.DocumentId, x.VersionNo));
+            var approvalRows = await _db.Approvals.AsNoTracking()
+                .Where(x => draftIds.Contains(x.DocumentId) &&
+                            (x.Purpose == "SalesDiscount" || x.Purpose == "BelowCostSale"))
+                .ToListAsync();
+            var owner = User.IsInRole("Owner");
+            var manager = User.IsInRole("Manager");
+            var actor = CurrentUserId();
+
+            foreach (var draft in draftSales)
+            {
+                var currentLines = draftLines.Where(x => x.DocumentId == draft.DocumentId).ToList();
+                if (currentLines.Count == 0 || currentLines.Any(line => line.Quantity <= 0m))
+                {
+                    pricingStatuses[draft.DocumentId] = "Cannot assess pricing — edit this draft";
+                    canApprovePricing[draft.DocumentId] = false;
+                    continue;
+                }
+
+                var costs = productRows.ToDictionary(
+                    pair => pair.Key,
+                    pair =>
+                    {
+                        if (balancesByKey.TryGetValue((draft.WarehouseId, pair.Key), out var balance) &&
+                            balance.Quantity > 0m)
+                            return Money(balance.InventoryValue / balance.Quantity);
+                        return Money(pair.Value.DefaultPurchaseUnitCost);
+                    });
+                var assessment = SalePricingApprovalRules.Assess(
+                    draft, documents[draft.DocumentId].CurrentVersionNo, currentLines, costs);
+
+                if (!assessment.RequiresApproval)
+                {
+                    pricingStatuses[draft.DocumentId] = "Not required";
+                    canApprovePricing[draft.DocumentId] = false;
+                    continue;
+                }
+
+                var versionNo = documents[draft.DocumentId].CurrentVersionNo;
+                var hasValidSnapshot = versionsByKey.TryGetValue((draft.DocumentId, versionNo), out var version) &&
+                    CryptographicOperations.FixedTimeEquals(version.PayloadHash, assessment.PayloadHash);
+                var approvedPurposes = approvalRows
+                    .Where(x => x.DocumentId == draft.DocumentId && x.VersionNo == versionNo &&
+                                x.Decision == "Approved")
+                    .Select(x => x.Purpose)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var discountApproved = !assessment.HasDiscount || approvedPurposes.Contains("SalesDiscount");
+                var belowCostApproved = !assessment.HasBelowCostLine || approvedPurposes.Contains("BelowCostSale");
+                var fullyApproved = hasValidSnapshot && discountApproved && belowCostApproved;
+
+                pricingStatuses[draft.DocumentId] = fullyApproved
+                    ? "Approved"
+                    : assessment.HasBelowCostLine
+                        ? "Owner approval required (below cost)"
+                        : "Discount approval required";
+                canApprovePricing[draft.DocumentId] =
+                    !fullyApproved &&
+                    (owner || (manager && !assessment.HasBelowCostLine)) &&
+                    (owner || documents[draft.DocumentId].CreatedByUserId != actor);
+            }
+        }
+
+        ViewBag.PricingApprovalStatus = pricingStatuses;
+        ViewBag.CanApprovePricing = canApprovePricing;
         ViewBag.Search = search ?? string.Empty;
         ViewBag.SelectedStatus = status ?? "All";
         ViewBag.Statuses = documents.Values.Select(x => x.Status).Distinct().OrderBy(x => x).ToList();
@@ -124,6 +223,98 @@ public class SalesController : Controller
         });
     }
 
+    /// <summary>
+    /// Returns a live FEFO/FIFO batch allocation preview. This is advisory only;
+    /// final stock is re-read and allocated inside the serializable posting
+    /// transaction when the sale is fulfilled.
+    /// </summary>
+    [HttpGet]
+    public async Task<IActionResult> GetBatchRecommendations(
+        long productId,
+        long warehouseId,
+        decimal quantity)
+    {
+        if (productId <= 0 || warehouseId <= 0 ||
+            quantity <= 0m || quantity > ValidationRules.MaxDecimalValue)
+            return BadRequest(new { message = "Select a product, warehouse and positive quantity." });
+
+        var warehouses = await GetAccessibleWarehousesAsync();
+        if (!warehouses.Any(x => x.WarehouseId == warehouseId))
+            return Forbid();
+
+        var product = await _db.Products.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.ProductId == productId && x.IsActive);
+        if (product == null)
+            return NotFound(new { message = "The selected product is unavailable." });
+
+        if (!ValidationRules.HasValidScale(quantity, product.QuantityScale) ||
+            !ValidationRules.HasValidIncrement(quantity, product.QuantityIncrement))
+            return BadRequest(new
+            {
+                message = product.QuantityScale == 0
+                    ? $"Quantity must be a whole number ({product.BaseUnit})."
+                    : $"Quantity must follow the product's configured quantity precision."
+            });
+
+        var today = DateTime.UtcNow.Date;
+        var batches = await _db.ProductBatches.AsNoTracking()
+            .Where(x => x.ProductId == productId &&
+                        x.WarehouseId == warehouseId &&
+                        (!x.ExpiryDate.HasValue || x.ExpiryDate.Value.Date >= today))
+            .ToListAsync();
+
+        var batchIds = batches.Select(x => x.ProductBatchId).ToArray();
+        var availableByBatch = batchIds.Length == 0
+            ? new Dictionary<long, decimal>()
+            : await _db.StockBalances.AsNoTracking()
+                .Where(x => batchIds.Contains(x.ProductBatchId) &&
+                            x.Bucket == "Available" &&
+                            x.Quantity > 0m)
+                .GroupBy(x => x.ProductBatchId)
+                .Select(group => new
+                {
+                    ProductBatchId = group.Key,
+                    Quantity = group.Sum(x => x.Quantity)
+                })
+                .ToDictionaryAsync(x => x.ProductBatchId, x => x.Quantity);
+
+        var candidates = batches
+            .Select(batch => new BatchAllocationCandidate(
+                batch,
+                availableByBatch.GetValueOrDefault(batch.ProductBatchId)))
+            .ToList();
+
+        var recommendation = BatchAllocationPlanner.Recommend(
+            product.ExpiryTracked,
+            candidates,
+            quantity,
+            today);
+
+        return Json(new
+        {
+            strategy = recommendation.Strategy,
+            strategyLabel = product.ExpiryTracked
+                ? "FEFO · Earliest expiry first"
+                : "FIFO · Oldest received first",
+            productName = product.Name,
+            productUnit = product.BaseUnit,
+            requestedQuantity = recommendation.RequestedQuantity,
+            recommendedQuantity = recommendation.RecommendedQuantity,
+            unallocatedQuantity = recommendation.UnallocatedQuantity,
+            canFulfil = recommendation.CanFulfil,
+            batches = recommendation.Lines.Select((line, index) => new
+            {
+                sequence = index + 1,
+                line.ProductBatchId,
+                line.BatchLabel,
+                expiryDate = line.ExpiryDate?.ToString("dd MMM yyyy"),
+                firstReceivedDate = line.FirstReceivedUtc?.ToString("dd MMM yyyy"),
+                availableQuantity = line.AvailableQuantity,
+                recommendedQuantity = line.RecommendedQuantity
+            })
+        });
+    }
+
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Create(SaleEntryViewModel model)
@@ -139,6 +330,9 @@ public class SalesController : Controller
         var productLookup = products.Where(x => x.IsActive).ToDictionary(x => x.ProductId);
         ValidateSelectedProducts(model, productLookup);
         ApplyServerPricesAndValidate(model, productLookup);
+        var calculatedTotal = CalculateTotal(model, productLookup);
+        if (customer != null)
+            ValidateCheckoutPayment(model, customer, calculatedTotal);
 
         var accessibleWarehouses = await GetAccessibleWarehousesAsync();
         var selectedWarehouse = accessibleWarehouses.FirstOrDefault(x => x.WarehouseId == model.WarehouseId);
@@ -180,7 +374,13 @@ public class SalesController : Controller
                 WarehouseId = selectedWarehouse.WarehouseId,
                 CustomerNameSnapshot = customer.Name,
                 InvoiceDiscountAmount = 0m,
-                TotalAmount = CalculateTotal(model, productLookup)
+                TotalAmount = calculatedTotal,
+                CheckoutPaymentAmount = model.CheckoutPaymentAmount,
+                CheckoutPaymentMethod = model.CheckoutPaymentAmount > 0m ? model.CheckoutPaymentMethod : null,
+                CheckoutPaymentReference = model.CheckoutPaymentAmount > 0m ? model.CheckoutPaymentReference : null,
+                CheckoutCashTenderedAmount = model.CheckoutPaymentAmount > 0m && model.CheckoutPaymentMethod == "Cash"
+                    ? model.CheckoutCashTenderedAmount
+                    : null
             };
             await _saleFacade.AddSaleAsync(sale);
 
@@ -199,6 +399,234 @@ public class SalesController : Controller
         }
     }
 
+    [Authorize(Roles = "Owner,Manager")]
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ApprovePricing(long id, string reason)
+    {
+        var actorId = CurrentUserId();
+        if (actorId == Guid.Empty)
+            return Forbid();
+        if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length < 5 || reason.Trim().Length > 1000)
+        {
+            TempData["ErrorMessage"] = "Enter an approval reason between 5 and 1,000 characters.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        await using var transaction = await _db.Database.BeginTransactionAsync(
+            System.Data.IsolationLevel.Serializable);
+        try
+        {
+            var document = await _db.Documents
+                .FromSqlInterpolated($"SELECT * FROM [ss].[Document] WITH (UPDLOCK,HOLDLOCK) WHERE [DocumentId]={id}")
+                .SingleOrDefaultAsync();
+            var sale = await _db.Sales
+                .FromSqlInterpolated($"SELECT * FROM [ss].[Sale] WITH (UPDLOCK,HOLDLOCK) WHERE [DocumentId]={id}")
+                .SingleOrDefaultAsync();
+
+            if (document == null || sale == null || !IsSaleDocument(document) || !IsDraft(document))
+            {
+                await transaction.RollbackAsync();
+                return NotFound();
+            }
+
+            if (!(await GetAccessibleWarehousesAsync()).Any(x => x.WarehouseId == sale.WarehouseId))
+            {
+                await transaction.RollbackAsync();
+                return Forbid();
+            }
+
+            // A manager cannot approve their own sale. An Owner may act as the
+            // independent approver when the business has no second Owner account.
+            if (!User.IsInRole("Owner") && document.CreatedByUserId == actorId)
+            {
+                await transaction.RollbackAsync();
+                return Forbid();
+            }
+
+            var lines = await _db.SaleLines.AsNoTracking()
+                .Where(x => x.DocumentId == id)
+                .OrderBy(x => x.LineId)
+                .ToListAsync();
+            if (lines.Count == 0)
+            {
+                await transaction.RollbackAsync();
+                TempData["ErrorMessage"] = "A sale without lines cannot be approved.";
+                return RedirectToAction(nameof(Index));
+            }
+
+            var unitCosts = await GetCurrentUnitCostsAsync(sale.WarehouseId, lines);
+            var assessment = SalePricingApprovalRules.Assess(
+                sale, document.CurrentVersionNo, lines, unitCosts);
+
+            if (!assessment.RequiresApproval)
+            {
+                await transaction.RollbackAsync();
+                TempData["ErrorMessage"] = "This sale does not currently require discount or below-cost approval.";
+                return RedirectToAction(nameof(Index));
+            }
+
+            if (assessment.HasBelowCostLine && !User.IsInRole("Owner"))
+            {
+                await transaction.RollbackAsync();
+                TempData["ErrorMessage"] = "A sale priced below inventory cost requires Owner approval.";
+                return RedirectToAction(nameof(Index));
+            }
+
+            var snapshot = await _db.DocumentVersions
+                .FromSqlInterpolated($"SELECT * FROM [ss].[DocumentVersion] WITH (UPDLOCK,HOLDLOCK) WHERE [DocumentId]={id} AND [VersionNo]={document.CurrentVersionNo}")
+                .SingleOrDefaultAsync();
+
+            if (snapshot != null &&
+                !CryptographicOperations.FixedTimeEquals(snapshot.PayloadHash, assessment.PayloadHash))
+            {
+                // The inventory WAC or sale pricing changed after a previous
+                // review. Start a fresh version instead of rewriting audit data.
+                document.CurrentVersionNo++;
+                await _db.SaveChangesAsync();
+                assessment = SalePricingApprovalRules.Assess(
+                    sale, document.CurrentVersionNo, lines, unitCosts);
+                snapshot = null;
+            }
+
+            if (snapshot == null)
+            {
+                _db.DocumentVersions.Add(new DocumentVersion
+                {
+                    DocumentId = id,
+                    VersionNo = document.CurrentVersionNo,
+                    PayloadHash = assessment.PayloadHash,
+                    SnapshotJson = assessment.SnapshotJson,
+                    CapturedByUserId = actorId,
+                    CapturedUtc = DateTime.UtcNow
+                });
+            }
+
+            var purposes = new List<string>();
+            if (assessment.HasDiscount)
+                purposes.Add("SalesDiscount");
+            if (assessment.HasBelowCostLine)
+                purposes.Add("BelowCostSale");
+
+            foreach (var purpose in purposes)
+            {
+                var alreadyApproved = await _db.Approvals.AnyAsync(x =>
+                    x.DocumentId == id &&
+                    x.VersionNo == document.CurrentVersionNo &&
+                    x.Purpose == purpose &&
+                    x.Decision == "Approved");
+                if (alreadyApproved)
+                    continue;
+
+                _db.Approvals.Add(new Approval
+                {
+                    DocumentId = id,
+                    VersionNo = document.CurrentVersionNo,
+                    Purpose = purpose,
+                    Decision = "Approved",
+                    Reason = reason.Trim(),
+                    ReviewedByUserId = actorId,
+                    ReviewedUtc = DateTime.UtcNow
+                });
+            }
+
+            await _db.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            TempData["SuccessMessage"] = assessment.HasBelowCostLine
+                ? "Owner pricing approval recorded. The sale can be fulfilled if stock and credit checks still pass."
+                : "Discount approval recorded. The sale can be fulfilled if stock and credit checks still pass.";
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            _db.ChangeTracker.Clear();
+            TempData["ErrorMessage"] = "Pricing approval could not be recorded. No approval was committed.";
+        }
+
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Invoice(long id)
+    {
+        var record = await (
+            from sale in _db.Sales.AsNoTracking()
+            join document in _db.Documents.AsNoTracking()
+                on sale.DocumentId equals document.DocumentId
+            where sale.DocumentId == id &&
+                  document.DocumentKind == "Sale" &&
+                  document.Status == "Posted"
+            select new { Sale = sale, Document = document })
+            .SingleOrDefaultAsync();
+
+        if (record == null)
+            return NotFound();
+
+        if (User.IsInRole("Sales Staff") &&
+            record.Document.CreatedByUserId != CurrentUserId())
+            return Forbid();
+
+        var warehouses = await GetAccessibleWarehousesAsync();
+        var warehouse = warehouses.SingleOrDefault(x => x.WarehouseId == record.Sale.WarehouseId);
+        if (warehouse == null)
+            return Forbid();
+
+        var posting = await _db.Postings.AsNoTracking()
+            .Where(x => x.DocumentId == id && x.VersionNo == record.Document.CurrentVersionNo)
+            .Select(x => new { x.PostedUtc })
+            .SingleOrDefaultAsync();
+
+        var invoiceEntryId = await (
+            from entry in _db.AccountEntries.AsNoTracking()
+            join sourcePosting in _db.Postings.AsNoTracking()
+                on entry.PostingId equals sourcePosting.PostingId
+            where sourcePosting.DocumentId == id &&
+                  sourcePosting.VersionNo == record.Document.CurrentVersionNo &&
+                  entry.EntryKind == "CustomerInvoice" &&
+                  entry.Side == "Debit"
+            select (long?)entry.AccountEntryId)
+            .SingleOrDefaultAsync();
+
+        var appliedAmount = invoiceEntryId.HasValue
+            ? await _db.AccountAllocations.AsNoTracking()
+                .Where(x => x.DebitEntryId == invoiceEntryId.Value &&
+                            x.ReversesAllocationId == null &&
+                            !_db.AccountAllocations.Any(reversal => reversal.ReversesAllocationId == x.AllocationId))
+                .SumAsync(x => (decimal?)x.Amount) ?? 0m
+            : 0m;
+        var dueAmount = Math.Max(0m,
+            decimal.Round(record.Sale.TotalAmount - appliedAmount, 2, MidpointRounding.AwayFromZero));
+
+        var lines = await _db.SaleLines.AsNoTracking()
+            .Where(x => x.DocumentId == id)
+            .OrderBy(x => x.LineId)
+            .Select(x => new SalesInvoiceLineViewModel
+            {
+                ProductName = x.ProductNameSnapshot,
+                Quantity = x.Quantity,
+                Unit = x.UnitSnapshot,
+                UnitPrice = x.UnitPrice,
+                DiscountAmount = x.ExplicitDiscountAmount + x.InvoiceDiscountAllocation,
+                NetAmount = x.NetAmount
+            })
+            .ToListAsync();
+
+        return View(new SalesInvoiceViewModel
+        {
+            SaleId = id,
+            InvoiceNumber = record.Document.DocumentNo ?? $"INV-{id}",
+            IssuedUtc = posting?.PostedUtc ?? record.Document.CreatedUtc,
+            CustomerName = record.Sale.CustomerNameSnapshot,
+            WarehouseName = warehouse.Name,
+            CurrencyCode = record.Document.CurrencyCode,
+            TotalAmount = record.Sale.TotalAmount,
+            PaidAmount = Math.Max(0m, record.Sale.TotalAmount - dueAmount),
+            DueAmount = dueAmount,
+            Lines = lines
+        });
+    }
+
     [HttpGet]
     public async Task<IActionResult> Edit(long id)
     {
@@ -206,6 +634,8 @@ public class SalesController : Controller
         var sale = await _saleFacade.GetSaleByIdAsync(id);
         if (document == null || sale == null || !IsSaleDocument(document) || !IsDraft(document))
             return NotFound();
+        if (User.IsInRole("Sales Staff") && document.CreatedByUserId != CurrentUserId())
+            return Forbid();
 
         if (!(await GetAccessibleWarehousesAsync()).Any(x => x.WarehouseId == sale.WarehouseId))
             return Forbid();
@@ -221,6 +651,10 @@ public class SalesController : Controller
             DocumentId = id,
             WarehouseId = sale.WarehouseId,
             CustomerId = sale.CustomerId,
+            CheckoutPaymentAmount = sale.CheckoutPaymentAmount ?? 0m,
+            CheckoutPaymentMethod = sale.CheckoutPaymentMethod,
+            CheckoutPaymentReference = sale.CheckoutPaymentReference,
+            CheckoutCashTenderedAmount = sale.CheckoutCashTenderedAmount,
             Lines = saleLines.Select(x => new SaleEntryLineViewModel
             {
                 ProductId = x.ProductId,
@@ -258,6 +692,9 @@ public class SalesController : Controller
         var productLookup = products.Where(x => x.IsActive).ToDictionary(x => x.ProductId);
         ValidateSelectedProducts(model, productLookup);
         ApplyServerPricesAndValidate(model, productLookup);
+        var calculatedTotal = CalculateTotal(model, productLookup);
+        if (customer != null)
+            ValidateCheckoutPayment(model, customer, calculatedTotal);
 
         var accessibleWarehouses = await GetAccessibleWarehousesAsync();
         var selectedWarehouse = accessibleWarehouses.FirstOrDefault(x => x.WarehouseId == model.WarehouseId);
@@ -279,8 +716,19 @@ public class SalesController : Controller
             sale.WarehouseId = selectedWarehouse.WarehouseId;
             sale.CustomerNameSnapshot = customer.Name;
             sale.InvoiceDiscountAmount = 0m;
-            sale.TotalAmount = CalculateTotal(model, productLookup);
+            sale.TotalAmount = calculatedTotal;
+            sale.CheckoutPaymentAmount = model.CheckoutPaymentAmount;
+            sale.CheckoutPaymentMethod = model.CheckoutPaymentAmount > 0m ? model.CheckoutPaymentMethod : null;
+            sale.CheckoutPaymentReference = model.CheckoutPaymentAmount > 0m ? model.CheckoutPaymentReference : null;
+            sale.CheckoutCashTenderedAmount = model.CheckoutPaymentAmount > 0m && model.CheckoutPaymentMethod == "Cash"
+                ? model.CheckoutCashTenderedAmount
+                : null;
+
+            // Every edit starts a new approval version. Earlier discount/below-cost
+            // approvals remain in the audit trail but cannot authorize changed lines.
+            document.CurrentVersionNo++;
             await _saleFacade.UpdateSaleAsync(sale);
+            await _db.SaveChangesAsync();
 
             await DeleteSaleLines(id);
             await ReplaceSaleLines(id, model, productLookup);
@@ -309,9 +757,20 @@ public class SalesController : Controller
             TempData["ErrorMessage"] = "Only draft sales can be deleted. Posted sales must be reversed through the return/reversal workflow.";
             return RedirectToAction(nameof(Index));
         }
+        if (User.IsInRole("Sales Staff") && document.CreatedByUserId != CurrentUserId())
+            return Forbid();
 
         if (!(await GetAccessibleWarehousesAsync()).Any(x => x.WarehouseId == sale.WarehouseId))
             return Forbid();
+
+        // Preserve pricing-review and approval evidence. A reviewed draft must
+        // be edited into a new version rather than deleted with its audit trail.
+        if (await _db.Approvals.AnyAsync(x => x.DocumentId == id) ||
+            await _db.DocumentVersions.AnyAsync(x => x.DocumentId == id))
+        {
+            TempData["ErrorMessage"] = "This sale has pricing review or document-version history and cannot be deleted. Edit it to create a new version; previous approvals remain in the audit trail.";
+            return RedirectToAction(nameof(Index));
+        }
 
         await using var transaction = await _db.Database.BeginTransactionAsync();
         try
@@ -337,6 +796,90 @@ public class SalesController : Controller
 
     private static bool IsDraft(Document document) =>
         document.Status.Equals("Draft", StringComparison.OrdinalIgnoreCase);
+
+    private void ValidateCheckoutPayment(
+        SaleEntryViewModel model,
+        Customer customer,
+        decimal saleTotal)
+    {
+        saleTotal = Money(saleTotal);
+        if (saleTotal <= 0m)
+        {
+            ModelState.AddModelError(nameof(model.Lines), "A sale must have a positive amount after discounts.");
+            return;
+        }
+
+        // Walk-in accounts cannot carry a receivable. Their full invoice amount
+        // is settled as part of the sale-posting transaction.
+        if (customer.IsWalkIn)
+            model.CheckoutPaymentAmount = saleTotal;
+        else if (model.CheckoutPaymentAmount < 0m || model.CheckoutPaymentAmount > saleTotal)
+            ModelState.AddModelError(nameof(model.CheckoutPaymentAmount),
+                $"Checkout payment must be between 0.00 and the invoice total ({saleTotal:N2}).");
+
+        var paymentAmount = customer.IsWalkIn ? saleTotal : Money(model.CheckoutPaymentAmount);
+        if (paymentAmount <= 0m)
+        {
+            model.CheckoutPaymentAmount = 0m;
+            model.CheckoutPaymentMethod = null;
+            model.CheckoutPaymentReference = null;
+            model.CheckoutCashTenderedAmount = null;
+            return;
+        }
+
+        if (model.CheckoutPaymentMethod is not ("Cash" or "BankTransfer" or "Cheque"))
+        {
+            ModelState.AddModelError(nameof(model.CheckoutPaymentMethod),
+                "Select Cash, Bank Transfer, or Cheque for the checkout payment.");
+            return;
+        }
+
+        model.CheckoutPaymentAmount = paymentAmount;
+        model.CheckoutPaymentReference = string.IsNullOrWhiteSpace(model.CheckoutPaymentReference)
+            ? null
+            : model.CheckoutPaymentReference.Trim();
+
+        if (model.CheckoutPaymentMethod == "Cash")
+        {
+            if (!model.CheckoutCashTenderedAmount.HasValue ||
+                model.CheckoutCashTenderedAmount.Value < paymentAmount)
+                ModelState.AddModelError(nameof(model.CheckoutCashTenderedAmount),
+                    "Cash received must be at least the checkout payment amount.");
+        }
+        else
+        {
+            model.CheckoutCashTenderedAmount = null;
+            if (string.IsNullOrWhiteSpace(model.CheckoutPaymentReference))
+                ModelState.AddModelError(nameof(model.CheckoutPaymentReference),
+                    "A bank-transfer or cheque reference is required.");
+        }
+
+        if (model.CheckoutPaymentReference?.Length > 200)
+            ModelState.AddModelError(nameof(model.CheckoutPaymentReference),
+                "Payment reference cannot exceed 200 characters.");
+    }
+
+    private async Task<Dictionary<long, decimal>> GetCurrentUnitCostsAsync(
+        long warehouseId,
+        IReadOnlyCollection<SaleLine> lines)
+    {
+        var productIds = lines.Select(x => x.ProductId).Distinct().ToArray();
+        var products = await _db.Products.AsNoTracking()
+            .Where(x => productIds.Contains(x.ProductId))
+            .ToDictionaryAsync(x => x.ProductId);
+        var balances = await _db.ProductStockBalances.AsNoTracking()
+            .Where(x => x.WarehouseId == warehouseId && productIds.Contains(x.ProductId))
+            .ToDictionaryAsync(x => x.ProductId);
+
+        return products.ToDictionary(
+            pair => pair.Key,
+            pair =>
+            {
+                if (balances.TryGetValue(pair.Key, out var balance) && balance.Quantity > 0m)
+                    return Money(balance.InventoryValue / balance.Quantity);
+                return Money(pair.Value.DefaultPurchaseUnitCost);
+            });
+    }
 
     private void ValidateSaleLines(SaleEntryViewModel model)
     {
@@ -398,17 +941,41 @@ public class SalesController : Controller
             return;
 
         var today = DateTime.UtcNow.Date;
-        var batchAvailableByProduct = await (
-            from batch in _db.ProductBatches.AsNoTracking()
-            join bal in _db.StockBalances.AsNoTracking() on batch.ProductBatchId equals bal.ProductBatchId
-            where batch.WarehouseId == warehouseId
-                  && productIds.Contains(batch.ProductId)
-                  && bal.Bucket == "Available"
-                  && (!batch.ExpiryDate.HasValue || batch.ExpiryDate.Value >= today)
-                  && bal.Quantity > 0
-            group bal by batch.ProductId into g
-            select new { ProductId = g.Key, Available = g.Sum(x => x.Quantity) })
-            .ToDictionaryAsync(x => x.ProductId, x => x.Available);
+        var productBatches = await _db.ProductBatches.AsNoTracking()
+            .Where(batch => batch.WarehouseId == warehouseId &&
+                            productIds.Contains(batch.ProductId))
+            .Select(batch => new
+            {
+                batch.ProductBatchId,
+                batch.ProductId,
+                batch.ExpiryDate
+            })
+            .ToListAsync();
+
+        // Keep draft validation identical to the final allocator: dated and
+        // non-expired batches are eligible; a no-expiry batch is eligible only
+        // for products that do not track expiry.
+        var eligibleBatchIds = productBatches
+            .Where(batch =>
+                batch.ExpiryDate.HasValue
+                    ? batch.ExpiryDate.Value.Date >= today
+                    : !products[batch.ProductId].ExpiryTracked)
+            .Select(batch => batch.ProductBatchId)
+            .ToArray();
+
+        var batchAvailableByProduct = eligibleBatchIds.Length == 0
+            ? new Dictionary<long, decimal>()
+            : await _db.StockBalances.AsNoTracking()
+                .Where(balance => eligibleBatchIds.Contains(balance.ProductBatchId) &&
+                                  balance.Bucket == "Available" &&
+                                  balance.Quantity > 0m)
+                .GroupBy(balance => balance.ProductId)
+                .Select(group => new
+                {
+                    ProductId = group.Key,
+                    Available = group.Sum(x => x.Quantity)
+                })
+                .ToDictionaryAsync(x => x.ProductId, x => x.Available);
 
         var productBalances = await _db.ProductStockBalances.AsNoTracking()
             .Where(x => x.WarehouseId == warehouseId && productIds.Contains(x.ProductId))
@@ -461,12 +1028,14 @@ public class SalesController : Controller
         SaleEntryViewModel model,
         IReadOnlyDictionary<long, Product> products)
     {
-        return model.Lines.Sum(x =>
-        {
-            var gross = Money(x.Quantity * products[x.ProductId].SellingUnitPrice);
-            var discount = Money(x.DiscountAmount);
-            return Money(gross - discount);
-        });
+        return model.Lines
+            .Where(line => line.ProductId > 0 && products.ContainsKey(line.ProductId))
+            .Sum(line =>
+            {
+                var gross = Money(line.Quantity * products[line.ProductId].SellingUnitPrice);
+                var discount = Money(line.DiscountAmount);
+                return Money(gross - discount);
+            });
     }
 
     private static decimal Money(decimal value) =>
@@ -510,6 +1079,9 @@ public class SalesController : Controller
             .OrderBy(x => x.Name)
             .ToList();
     }
+
+    private Guid CurrentUserId() =>
+        Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) ? userId : Guid.Empty;
 
     private async Task ReplaceSaleLines(long documentId, SaleEntryViewModel model, IReadOnlyDictionary<long, Product> products)
     {

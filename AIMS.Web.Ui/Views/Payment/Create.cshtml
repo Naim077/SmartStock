@@ -2,17 +2,16 @@
 @using AIMS.Entities
 @model AIMS.Web.Ui.Models.InitiatePaymentViewModel
 @{
-    ViewData["Title"] = "New SSLCommerz payment";
+    ViewData["Title"] = "New online customer payment";
     Layout = "_PrivateLayout";
     var customers = ViewBag.Customers as List<Customer> ?? new List<Customer>();
-    var suppliers = ViewBag.Suppliers as List<Supplier> ?? new List<Supplier>();
 }
 <main class="main-content" id="main-content">
     <section class="page-heading">
         <div>
             <span class="eyebrow">SSLCOMMERZ GATEWAY (@(Model.IsSandbox ? "SANDBOX" : "LIVE"))</span>
-            <h1>New SSLCommerz payment</h1>
-            <p class="page-description">Enter verified payer details and redirect to SSLCommerz hosted checkout.</p>
+            <h1>New online customer payment</h1>
+            <p class="page-description">Enter the invoice payer details and continue to SSLCommerz hosted checkout.</p>
         </div>
         <div class="page-actions">
             <a asp-controller="Payment" asp-action="Index" class="button button-secondary">Back to payments</a>
@@ -34,11 +33,8 @@
 
         <div class="form-grid">
             <label>Payment type
-                <select asp-for="PaymentKind" id="paymentKindSelect" class="form-control">
-                    <option value="CustomerReceipt">Customer Receipt</option>
-                    <option value="SupplierPayment">Supplier Payment</option>
-                </select>
-                <span asp-validation-for="PaymentKind" class="text-danger"></span>
+                <input asp-for="PaymentKind" type="hidden" value="CustomerReceipt" />
+                <span>Customer Receipt</span>
             </label>
 
             <label id="customerSelectWrap">Customer (optional)
@@ -52,16 +48,7 @@
                 <span asp-validation-for="CustomerId" class="text-danger"></span>
             </label>
 
-            <label id="supplierSelectWrap" style="display:none">Supplier (optional)
-                <select asp-for="SupplierId" id="supplierIdSelect" class="form-control">
-                    <option value="">Select supplier</option>
-                    @foreach (var s in suppliers)
-                    {
-                        <option value="@s.SupplierId" data-name="@s.Name" data-email="@s.Email" data-phone="@s.Phone" data-address="@s.Address">@s.Name</option>
-                    }
-                </select>
-                <span asp-validation-for="SupplierId" class="text-danger"></span>
-            </label>
+
 
             <label>Amount (BDT) <span style="color:#c0392b">*</span>
                 <input asp-for="Amount" type="number" min="10" max="999999999" step="0.01" class="form-control" required />
@@ -104,31 +91,15 @@
     <partial name="_ValidationScriptsPartial" />
     <script>
         (() => {
-            const kind = document.getElementById('paymentKindSelect');
-            const customerWrap = document.getElementById('customerSelectWrap');
-            const supplierWrap = document.getElementById('supplierSelectWrap');
-            const customerSelect = document.getElementById('customerIdSelect');
-            const supplierSelect = document.getElementById('supplierIdSelect');
-
-            function syncKind() {
-                const isSupplier = kind.value === 'SupplierPayment';
-                customerWrap.style.display = isSupplier ? 'none' : '';
-                supplierWrap.style.display = isSupplier ? '' : 'none';
-            }
-
-            function fillFromOption(selectEl) {
-                const opt = selectEl.options[selectEl.selectedIndex];
+            const select = document.getElementById('customerIdSelect');
+            select?.addEventListener('change', () => {
+                const opt = select.options[select.selectedIndex];
                 if (!opt || !opt.value) return;
                 document.getElementById('payerName').value = opt.dataset.name || '';
                 document.getElementById('payerEmail').value = opt.dataset.email || '';
                 document.getElementById('payerPhone').value = opt.dataset.phone || '';
                 document.getElementById('payerAddress').value = opt.dataset.address || '';
-            }
-
-            kind.addEventListener('change', syncKind);
-            customerSelect.addEventListener('change', () => fillFromOption(customerSelect));
-            supplierSelect.addEventListener('change', () => fillFromOption(supplierSelect));
-            syncKind();
+            });
         })();
     </script>
 }

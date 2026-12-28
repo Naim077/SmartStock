@@ -1,0 +1,14 @@
+@model AIMS.Web.Ui.Models.ExpiringStockReportViewModel
+@{
+    ViewData["Title"] = "Expiring stock";
+    Layout = "_PrivateLayout";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading"><div><span class="eyebrow">INVENTORY RISK</span><h1>Expiring stock</h1><p class="page-description">Positive available stock with an expiry date on or before @Model.ThroughDate.ToString("dd MMM yyyy"), including already expired batches. Warning window is controlled by Business Settings.</p></div><div class="page-actions"><a asp-action="ExportExpiringStockCsv" class="button button-secondary">CSV</a><a asp-action="ExportExpiringStockExcel" class="button button-secondary">Excel</a><a asp-action="ExportExpiringStockPdf" class="button button-primary">PDF</a></div></section>
+    <section class="card"><div class="card-header"><h2 class="card-title">Expiry exposure</h2><span class="text-muted">@Model.Rows.Count batch(es)</span></div>
+        <div class="table-wrap"><table class="data-table"><thead><tr><th>Product</th><th>Batch</th><th>Warehouse</th><th>Expiry date</th><th>Days</th><th class="text-right">Available</th></tr></thead><tbody>
+        @if (!Model.Rows.Any()) { <tr><td colspan="6">No positive-quantity batches expire within the configured warning window.</td></tr> }
+        @foreach (var x in Model.Rows) { <tr><td>@x.Sku — @x.ProductName</td><td>@x.BatchNumber</td><td>@x.WarehouseName</td><td>@x.ExpiryDate.ToString("dd MMM yyyy")</td><td>@(x.DaysUntilExpiry < 0 ? $"{Math.Abs(x.DaysUntilExpiry)} days overdue" : x.DaysUntilExpiry == 0 ? "Today" : $"{x.DaysUntilExpiry} days")</td><td class="text-right tnum">@x.AvailableQuantity.ToString("N2")</td></tr> }
+        </tbody></table></div>
+    </section>
+</main>

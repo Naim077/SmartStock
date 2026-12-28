@@ -1,0 +1,32 @@
+@model List<AIMS.Web.Ui.Models.CustomerPortalReturnViewModel>
+@{
+    ViewData["Title"] = "My returns";
+    Layout = "_PrivateLayout";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div><span class="eyebrow">CUSTOMER ACCOUNT</span><h1>My returns</h1><p class="page-description">Return records and posted credits associated with your invoices. Track open return requests from this section too.</p></div>
+        <div class="page-actions"><a asp-action="ReturnRequests" class="button button-primary">My return requests</a></div>
+    </section>
+    <section class="card">
+        @if (!Model.Any())
+        {
+            <div class="empty-state"><strong>No return records found</strong><p>Your return history will appear here when it is recorded by the business.</p></div>
+        }
+        else
+        {
+            <div class="table-wrap" role="region" aria-label="My returns" tabindex="0">
+                <table class="data-table">
+                    <thead><tr><th scope="col">Return</th><th scope="col">Invoice</th><th scope="col">Date</th><th scope="col">Reason</th><th scope="col">Status</th><th scope="col" class="text-right">Credit</th></tr></thead>
+                    <tbody>
+                    @foreach (var item in Model)
+                    {
+                        <tr><td>RET-@item.ReturnId</td><td>@item.InvoiceNumber</td><td>@item.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy")</td><td>@item.Reason</td><td><span class="status @(item.Status.Equals("Posted",StringComparison.OrdinalIgnoreCase) ? "status-success" : "status-neutral")">@item.Status</span></td><td class="text-right tnum">@item.CurrencyCode @item.CreditAmount.ToString("N2")</td></tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+    @await Html.PartialAsync("_Pagination", (AIMS.Web.Ui.Models.PaginationViewModel)ViewBag.Pagination)
+</main>

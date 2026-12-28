@@ -1,0 +1,121 @@
+@model AIMS.Web.Ui.Models.CustomerPortalDashboardViewModel
+@{
+    ViewData["Title"] = "Customer overview";
+    Layout = "_PrivateLayout";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div>
+            <span class="eyebrow">CUSTOMER PORTAL</span>
+            <h1>Welcome, @Model.CustomerName</h1>
+            <p class="page-description">Your orders, invoices and account activity in one place.</p>
+        </div>
+        <div class="page-actions">
+            <a asp-action="Products" class="button button-primary">Browse products</a>
+            @if (!Model.IsReadOnly)
+            {
+                <a asp-action="NewOrderRequest" class="button button-secondary">Request an order</a>
+            }
+        </div>
+    </section>
+
+    @if (Model.IsReadOnly)
+    {
+        <div class="notice notice-warning" role="status">
+            Your customer account is currently inactive. You can review historical information, but new requests and payments are disabled.
+        </div>
+    }
+
+    <section class="stats-grid" aria-label="Account summary">
+        <article class="stat-card">
+            <div class="stat-label">Pending order requests</div>
+            <div class="stat-value">@Model.PendingOrderRequests</div>
+            <p class="stat-meta"><a asp-action="OrderRequests">Review my requests</a></p>
+        </article>
+        <article class="stat-card">
+            <div class="stat-label">Posted invoices</div>
+            <div class="stat-value">@Model.PostedInvoices</div>
+            <p class="stat-meta"><a asp-action="Invoices">View invoices</a></p>
+        </article>
+        <article class="stat-card">
+            <div class="stat-label">Pending return requests</div>
+            <div class="stat-value">@Model.PendingReturnRequests</div>
+            <p class="stat-meta"><a asp-action="Returns">Review my returns</a></p>
+        </article>
+        <article class="stat-card">
+            <div class="stat-label">Account balance due</div>
+            <div class="stat-value">৳ @Model.DueBalance.ToString("N2")</div>
+            <p class="stat-meta">Calculated from your customer ledger</p>
+        </article>
+    </section>
+
+    <section class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">Recent invoices</h2>
+                <p class="card-subtitle">Your latest posted invoices.</p>
+            </div>
+            <a asp-action="Invoices" class="button button-secondary">All invoices</a>
+        </div>
+        @if (!Model.RecentInvoices.Any())
+        {
+            <div class="empty-state">
+                <strong>No invoices yet</strong>
+                <p>Your confirmed and posted invoices will appear here.</p>
+            </div>
+        }
+        else
+        {
+            <div class="table-wrap" role="region" aria-label="Recent invoices" tabindex="0">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Invoice</th>
+                            <th scope="col">Date</th>
+                            <th scope="col">Status</th>
+                            <th scope="col" class="text-right">Total</th>
+                            <th scope="col">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    @foreach (var invoice in Model.RecentInvoices)
+                    {
+                        <tr>
+                            <td><strong class="cell-title">@invoice.InvoiceNumber</strong></td>
+                            <td>@invoice.InvoiceUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
+                            <td><span class="status status-success">@invoice.Status</span></td>
+                            <td class="text-right tnum">@invoice.CurrencyCode @invoice.TotalAmount.ToString("N2")</td>
+                            <td>
+                                <a asp-action="Invoice" asp-route-id="@invoice.SaleId" class="button button-secondary button-sm">View</a>
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+
+    <section class="grid-two" aria-label="Customer account shortcuts">
+        <article class="card">
+            <div class="card-header"><h2 class="card-title">Orders</h2></div>
+            <div class="card-body">
+                <p>Browse the live catalogue, submit new requests and track staff review decisions.</p>
+                <div class="page-actions">
+                    <a asp-action="Products" class="button button-secondary">Product catalogue</a>
+                    <a asp-action="OrderRequests" class="button button-secondary">My order requests</a>
+                </div>
+            </div>
+        </article>
+        <article class="card">
+            <div class="card-header"><h2 class="card-title">Account and payments</h2></div>
+            <div class="card-body">
+                <p>Review your invoices and payment activity, follow return progress and update your contact details.</p>
+                <div class="page-actions">
+                    <a asp-action="Invoices" class="button button-secondary">My invoices</a>
+                    <a asp-action="Profile" class="button button-secondary">My profile</a>
+                </div>
+            </div>
+        </article>
+    </section>
+</main>

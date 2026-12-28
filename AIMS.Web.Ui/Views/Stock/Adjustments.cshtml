@@ -14,8 +14,12 @@
         <div><span class="eyebrow">INVENTORY CONTROL</span><h1>Stock adjustments</h1><p class="page-description">Create and maintain unposted stock adjustment documents.</p></div>
         <div class="page-actions">
             <a asp-controller="InventoryWorkflow" asp-action="Index" class="button button-secondary">Inventory workflows</a>
-            <a asp-controller="InventoryWorkflow" asp-action="Approvals" class="button button-secondary">Approvals</a>
+            @if (User.IsInRole("Owner") || User.IsInRole("Manager"))
+            {
+                <a asp-controller="InventoryWorkflow" asp-action="Approvals" class="button button-secondary">Approvals</a>
+            }
             <a asp-controller="Stock" asp-action="Index" class="button button-secondary">Stock overview</a>
+            <a asp-controller="StockCounts" asp-action="Index" class="button button-secondary">Physical counts</a>
             <a asp-controller="Stock" asp-action="CreateAdjustment" class="button button-primary">New adjustment</a>
         </div>
     </section>
@@ -58,6 +62,10 @@
                         @if (doc.Status.Equals("Draft", StringComparison.OrdinalIgnoreCase))
                         {
                             <a asp-controller="Stock" asp-action="EditAdjustment" asp-route-id="@change.DocumentId" class="button button-secondary">Edit</a>
+                            <form asp-controller="Stock" asp-action="SubmitAdjustment" asp-route-id="@change.DocumentId" method="post" style="display:inline">
+                                @Html.AntiForgeryToken()
+                                <button type="submit" class="button button-primary" data-confirm="Submit this adjustment for Owner/Manager approval? Stock will remain unchanged until approved.">Submit for approval</button>
+                            </form>
                             <form asp-controller="Stock" asp-action="DeleteAdjustment" asp-route-id="@change.DocumentId" method="post" style="display:inline">
                                 @Html.AntiForgeryToken()
                                 <button type="submit" class="button button-secondary" data-confirm="Delete this draft adjustment? This cannot be undone." data-confirm-title="Delete draft adjustment" data-confirm-action="Delete" data-confirm-danger="true">Delete</button>

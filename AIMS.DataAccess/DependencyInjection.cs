@@ -16,6 +16,7 @@ namespace AIMS.DataAccess
             if (string.IsNullOrWhiteSpace(connectionString))
                 throw new InvalidOperationException("ConnectionStrings:DefaultConnection is missing.");
 
+            services.AddHttpContextAccessor();
             services.AddDbContext<ApplicationDbContext>(options =>
                 options.UseSqlServer(connectionString));
 
@@ -26,6 +27,7 @@ namespace AIMS.DataAccess
             services.AddScoped<IAlertRepository, AlertRepository>();
             services.AddScoped<IApprovalRepository, ApprovalRepository>();
             services.AddScoped<IAuditLogRepository, AuditLogRepository>();
+            services.AddScoped<AuditTrailWriter>();
             services.AddScoped<IBusinessSettingsRepository, BusinessSettingsRepository>();
             services.AddScoped<ICategoryRepository, CategoryRepository>();
             services.AddScoped<ICustomerRepository, CustomerRepository>();
@@ -72,6 +74,9 @@ namespace AIMS.DataAccess
             services.AddScoped<IUserProfileRepository, UserProfileRepository>();
             services.AddScoped<IWarehouseRepository, WarehouseRepository>();
             services.AddScoped<IInventoryPostingService, InventoryPostingService>();
+            services.AddScoped<CustomerPaymentPostingService>();
+            services.AddScoped<ManualPaymentPostingService>();
+            services.AddScoped<PaymentReversalService>();
             return services;
         }
     }

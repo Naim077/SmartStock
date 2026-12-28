@@ -14,4 +14,17 @@
         <article class="stat-card"><div class="stat-label">Purchase orders</div><div class="stat-value">@ViewBag.PurchaseOrders</div></article>
     </section>
     <p class="page-description">Report generated @(((DateTime)ViewBag.GeneratedUtc).ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")). Figures reflect records currently available in the database.</p>
+    <section class="card" style="padding:24px">
+        <div class="card-header"><h2 class="card-title">Operational reports</h2></div>
+        <div class="grid grid-3">
+            <a asp-action="StockSummaryReport" class="button button-secondary">Stock summary</a>
+            <a asp-action="StockLedger" class="button button-secondary">Stock ledger</a>
+            <a asp-action="Sales" class="button button-secondary">Sales &amp; gross margin</a>
+            <a asp-action="PurchaseReceipts" class="button button-secondary">Purchases / receipts</a>
+            <a asp-action="ExpiringStock" class="button button-secondary">Expiry</a>
+            <a asp-action="DeadStock" class="button button-secondary">Dead stock</a>
+            <a asp-action="CustomerDues" class="button button-secondary">Customer dues</a>
+            <a asp-action="SupplierPayables" class="button button-secondary">Supplier payables</a>
+        </div>
+    </section>
 </main>

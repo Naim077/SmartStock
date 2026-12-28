@@ -8,10 +8,26 @@
         <div>
             <span class="eyebrow">PAYMENTS &amp; SSLCOMMERZ</span>
             <h1>Payments</h1>
-            <p class="page-description">Initiate and track SSLCommerz online payments for customer invoices and supplier orders.</p>
+            <p class="page-description">Track verified customer online payments, counter receipts, supplier settlements and refund obligations.</p>
         </div>
         <div class="page-actions">
-            <a asp-controller="Payment" asp-action="Create" class="button button-primary">New SSLCommerz payment</a>
+            @if (User.IsInRole("Owner") || User.IsInRole("Manager"))
+            {
+                <form asp-action="ReconcilePending" method="post">
+                    @Html.AntiForgeryToken()
+                    <button type="submit" class="button button-secondary">Reconcile pending</button>
+                </form>
+                <a asp-action="Refunds" class="button button-secondary">Refund obligations</a>
+            }
+            <a asp-controller="Payment" asp-action="RecordCustomerReceipt" class="button button-primary">Record customer receipt</a>
+            @if (User.IsInRole("Owner"))
+            {
+                <a asp-controller="Payment" asp-action="RecordCustomerOpeningReceipt" class="button button-secondary">Settle opening customer debt</a>
+            }
+            @if (User.IsInRole("Owner") || User.IsInRole("Manager"))
+            {
+                <a asp-controller="Payment" asp-action="RecordSupplierPayment" class="button button-secondary">Record supplier payment</a>
+            }
         </div>
     </section>
 
@@ -43,6 +59,7 @@
                     <option value="Initiated" selected="@(Model.SelectedStatus == "Initiated")">Initiated</option>
                     <option value="Failed" selected="@(Model.SelectedStatus == "Failed")">Failed</option>
                     <option value="Cancelled" selected="@(Model.SelectedStatus == "Cancelled")">Cancelled</option>
+                    <option value="HeldForReview" selected="@(Model.SelectedStatus == "HeldForReview")">Held for review</option>
                 </select>
                 <button class="button button-secondary" type="submit">Filter</button>
             </form>

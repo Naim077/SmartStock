@@ -1,0 +1,60 @@
+@model AIMS.Web.Ui.Models.CustomerPortalInvoiceViewModel
+@{
+    ViewData["Title"] = Model.InvoiceNumber;
+    Layout = "_PrivateLayout";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div><span class="eyebrow">MY INVOICE</span><h1>@Model.InvoiceNumber</h1><p class="page-description">Issued @Model.InvoiceUtc.ToLocalTime().ToString("dd MMMM yyyy, HH:mm").</p></div>
+        <div class="page-actions">
+            <a asp-action="Invoices" class="button button-secondary">Back to invoices</a>
+            @if (!Model.IsReadOnly)
+            {
+                <a asp-action="NewReturnRequest" asp-route-saleId="@Model.SaleId" class="button button-secondary">Request a return</a>
+            }
+            <button type="button" class="button button-primary" onclick="window.print()">Print invoice</button>
+        </div>
+    </section>
+    @if (TempData["SuccessMessage"] != null) { <div class="notice notice-success">@TempData["SuccessMessage"]</div> }
+    @if (TempData["ErrorMessage"] != null) { <div class="notice notice-warning" role="alert">@TempData["ErrorMessage"]</div> }
+    <section class="stats-grid">
+        <article class="stat-card"><div class="stat-label">Invoice total</div><div class="stat-value">@Model.CurrencyCode @Model.TotalAmount.ToString("N2")</div></article>
+        <article class="stat-card"><div class="stat-label">Outstanding due</div><div class="stat-value">@Model.CurrencyCode @Model.DueAmount.ToString("N2")</div></article>
+    </section>
+    @if (!Model.IsReadOnly && Model.DueAmount >= 10m)
+    {
+        <section class="card">
+            <div class="card-header"><h2 class="card-title">Pay this invoice online</h2></div>
+            <div class="card-body">
+                <p>Pay all or part of the outstanding BDT due using SSLCommerz. One open checkout is allowed per invoice.</p>
+                <form asp-action="PayInvoice" method="post" class="page-actions">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="id" value="@Model.SaleId" />
+                    <label for="payment-amount">Payment amount (BDT)</label>
+                    <input id="payment-amount" name="amount" type="number" min="10" max="@Math.Min(500000m, Model.DueAmount).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)" step="0.01" value="@Math.Min(500000m, Model.DueAmount).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)" required />
+                    <button type="submit" class="button button-primary">Continue to secure payment</button>
+                </form>
+            </div>
+        </section>
+    }
+    else if (Model.DueAmount > 0)
+    {
+        <p class="page-description">Online payment is unavailable for this archived account or for amounts below the gateway minimum.</p>
+    }
+    <section class="card">
+        <div class="card-header"><h2 class="card-title">Invoice items</h2></div>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead><tr><th scope="col">Product</th><th scope="col">Quantity</th><th scope="col">Unit price</th><th scope="col">Discount</th><th scope="col" class="text-right">Net amount</th></tr></thead>
+                <tbody>
+                @foreach (var line in Model.Lines)
+                {
+                    <tr><td>@line.ProductName</td><td>@line.Quantity.ToString("N2") @line.Unit</td><td>@Model.CurrencyCode @line.UnitPrice.ToString("N2")</td><td>@Model.CurrencyCode @line.DiscountAmount.ToString("N2")</td><td class="text-right">@Model.CurrencyCode @line.NetAmount.ToString("N2")</td></tr>
+                }
+                </tbody>
+                <tfoot><tr><th colspan="4" class="text-right">Invoice total</th><th class="text-right">@Model.CurrencyCode @Model.TotalAmount.ToString("N2")</th></tr></tfoot>
+            </table>
+        </div>
+    </section>
+</main>
+<style media="print">.sidebar,.topbar,.workspace-footer,.skip-link,.page-actions { display:none!important; } .workspace { margin:0!important; } .main-content { padding:0!important; } .card { box-shadow:none!important; }</style>

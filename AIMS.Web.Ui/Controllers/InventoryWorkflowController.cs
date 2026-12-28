@@ -35,12 +35,18 @@ public sealed class InventoryWorkflowController : Controller
     public IActionResult Index() => View();
 
     [HttpGet]
+    [Authorize(Roles = "Owner,Manager,Storekeeper")]
     public async Task<IActionResult> PurchaseOrders()
     {
         var allowed = await AllowedWarehouseIdsAsync();
-        var rows = await _db.PurchaseOrders
-            .Where(x => allowed.Contains(x.WarehouseId))
-            .OrderByDescending(x => x.DocumentId)
+        var storekeeperView = User.IsInRole("Storekeeper");
+        var rows = await (
+            from po in _db.PurchaseOrders
+            join document in _db.Documents on po.DocumentId equals document.DocumentId
+            where allowed.Contains(po.WarehouseId) &&
+                  (!storekeeperView || document.Status == "Approved" || document.Status == "PartiallyReceived")
+            orderby po.DocumentId descending
+            select po)
             .ToListAsync();
 
         var ids = rows.Select(x => x.DocumentId).ToArray();
@@ -139,6 +145,159 @@ public sealed class InventoryWorkflowController : Controller
             TempData["ErrorMessage"] = "The purchase order could not be approved. Please try again.";
             return RedirectToAction(nameof(PurchaseOrders));
         }
+    }
+
+    [HttpPost]
+    [Authorize(Roles = "Owner,Manager")]
+    [ValidateAntiForgeryToken]
+    public Task<IActionResult> CancelPurchaseOrder(long id, string? reason) =>
+        ClosePurchaseOrderAsync(id, reason, shortClose: false);
+
+    [HttpPost]
+    [Authorize(Roles = "Owner,Manager")]
+    [ValidateAntiForgeryToken]
+    public Task<IActionResult> ShortClosePurchaseOrder(long id, string? reason) =>
+        ClosePurchaseOrderAsync(id, reason, shortClose: true);
+
+    private async Task<IActionResult> ClosePurchaseOrderAsync(long id, string? reason, bool shortClose)
+    {
+        var actor = ActorId();
+        if (actor == Guid.Empty)
+            return Forbid();
+
+        if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length < 3 || reason.Trim().Length > 500)
+        {
+            TempData["ErrorMessage"] = "Enter a reason between 3 and 500 characters.";
+            return RedirectToAction(nameof(PurchaseOrders));
+        }
+
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        try
+        {
+            var po = await _db.PurchaseOrders
+                .FromSqlInterpolated($"SELECT * FROM [ss].[PurchaseOrder] WITH (UPDLOCK,HOLDLOCK) WHERE [DocumentId]={id}")
+                .SingleOrDefaultAsync();
+            var document = await _db.Documents
+                .FromSqlInterpolated($"SELECT * FROM [ss].[Document] WITH (UPDLOCK,HOLDLOCK) WHERE [DocumentId]={id}")
+                .SingleOrDefaultAsync();
+
+            if (po == null || document == null || document.DocumentKind != "PurchaseOrder")
+            {
+                await tx.RollbackAsync();
+                return NotFound();
+            }
+
+            if (!await CanAccessWarehouseAsync(po.WarehouseId))
+            {
+                await tx.RollbackAsync();
+                return Forbid();
+            }
+
+            var allowedStatuses = shortClose
+                ? new[] { "Approved", "PartiallyReceived" }
+                : new[] { "Draft", "Approved" };
+            if (!allowedStatuses.Contains(document.Status, StringComparer.OrdinalIgnoreCase))
+            {
+                await tx.RollbackAsync();
+                TempData["ErrorMessage"] = shortClose
+                    ? "Only approved or partially received purchase orders can be short-closed."
+                    : "Only draft or approved purchase orders can be cancelled. Use short-close after any goods have been received.";
+                return RedirectToAction(nameof(PurchaseOrders));
+            }
+
+            var lines = await _db.PurchaseOrderLines
+                .FromSqlInterpolated($"SELECT * FROM [ss].[PurchaseOrderLine] WITH (UPDLOCK,HOLDLOCK) WHERE [DocumentId]={id}")
+                .OrderBy(x => x.LineId)
+                .ToListAsync();
+            if (lines.Count == 0)
+            {
+                await tx.RollbackAsync();
+                TempData["ErrorMessage"] = "A purchase order without lines cannot be closed.";
+                return RedirectToAction(nameof(PurchaseOrders));
+            }
+
+            if (!shortClose && lines.Any(x => x.NetReceivedQuantity > 0m))
+            {
+                await tx.RollbackAsync();
+                TempData["ErrorMessage"] = "This purchase order has received goods. Use short-close to close only the remaining quantity.";
+                return RedirectToAction(nameof(PurchaseOrders));
+            }
+
+            var hasUnpostedReceipt = await (
+                from receipt in _db.GoodsReceipts
+                join receiptDocument in _db.Documents on receipt.DocumentId equals receiptDocument.DocumentId
+                where receipt.PurchaseOrderId == id &&
+                      receiptDocument.Status == "Draft"
+                select receipt.DocumentId).AnyAsync();
+
+            if (hasUnpostedReceipt)
+            {
+                await tx.RollbackAsync();
+                TempData["ErrorMessage"] = "This purchase order has an unposted goods receipt. Post or cancel that receipt before closing the order.";
+                return RedirectToAction(nameof(PurchaseOrders));
+            }
+
+            var closedLines = 0;
+            foreach (var line in lines)
+            {
+                var outstanding = line.OrderedQuantity - line.NetReceivedQuantity - line.ClosedQuantity;
+                if (outstanding < 0m)
+                {
+                    await tx.RollbackAsync();
+                    TempData["ErrorMessage"] = "A purchase order line has inconsistent received or closed quantities. No changes were made.";
+                    return RedirectToAction(nameof(PurchaseOrders));
+                }
+
+                if (outstanding == 0m)
+                    continue;
+
+                line.ClosedQuantity = decimal.Round(
+                    line.ClosedQuantity + outstanding,
+                    2,
+                    MidpointRounding.AwayFromZero);
+                closedLines++;
+            }
+
+            if (closedLines == 0)
+            {
+                await tx.RollbackAsync();
+                TempData["ErrorMessage"] = "There is no outstanding quantity left to close.";
+                return RedirectToAction(nameof(PurchaseOrders));
+            }
+
+            var now = DateTime.UtcNow;
+            po.ClosedOrCancelledByUserId = actor;
+            po.ClosedOrCancelledUtc = now;
+            po.CloseReason = reason.Trim();
+            document.Status = shortClose ? "ShortClosed" : "Cancelled";
+
+            _db.Approvals.Add(new Approval
+            {
+                DocumentId = id,
+                VersionNo = document.CurrentVersionNo,
+                Purpose = "PurchaseOrder",
+                Decision = shortClose ? "ShortClosed" : "Cancelled",
+                Reason = reason.Trim(),
+                ReviewedByUserId = actor,
+                ReviewedUtc = now
+            });
+
+            await _db.SaveChangesAsync();
+            await tx.CommitAsync();
+
+            TempData["SuccessMessage"] = shortClose
+                ? "Purchase order short-closed. All remaining line quantities are now closed; received stock was not changed."
+                : "Purchase order cancelled. Its ordered quantities were closed; no stock or supplier ledger entries were changed.";
+        }
+        catch (Exception exception)
+        {
+            await tx.RollbackAsync();
+            _db.ChangeTracker.Clear();
+            // The controller returns a safe error message after rolling the transaction back.
+            TempData["ErrorMessage"] = "The purchase order could not be closed. No inventory quantities were changed.";
+        }
+
+        return RedirectToAction(nameof(PurchaseOrders));
     }
 
     [HttpGet]
@@ -365,6 +524,247 @@ public sealed class InventoryWorkflowController : Controller
         return View(rows);
     }
 
+    [HttpGet]
+    [Authorize(Roles = "Owner,Manager")]
+    public async Task<IActionResult> ReverseReceipt(long id)
+    {
+        var receipt = await _db.GoodsReceipts.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.DocumentId == id);
+        var originalDocument = receipt == null
+            ? null
+            : await _db.Documents.AsNoTracking().SingleOrDefaultAsync(x => x.DocumentId == id);
+        var po = receipt == null
+            ? null
+            : await _db.PurchaseOrders.AsNoTracking().SingleOrDefaultAsync(x => x.DocumentId == receipt.PurchaseOrderId);
+
+        if (receipt == null || originalDocument == null || po == null ||
+            originalDocument.DocumentKind != "GoodsReceipt")
+            return NotFound();
+
+        if (!await CanAccessWarehouseAsync(po.WarehouseId))
+            return Forbid();
+
+        var supplierName = await _db.Suppliers.AsNoTracking()
+            .Where(x => x.SupplierId == po.SupplierId)
+            .Select(x => x.Name)
+            .SingleOrDefaultAsync() ?? po.SupplierNameSnapshot;
+        var warehouseName = await _db.Warehouses.AsNoTracking()
+            .Where(x => x.WarehouseId == po.WarehouseId)
+            .Select(x => x.Name)
+            .SingleOrDefaultAsync() ?? $"Warehouse #{po.WarehouseId}";
+        var lines = await _db.GoodsReceiptLines.AsNoTracking()
+            .Where(x => x.DocumentId == id)
+            .ToListAsync();
+        var reversal = await _db.GoodsReceiptReversals.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.OriginalGoodsReceiptId == id);
+        var reversalDocument = reversal == null
+            ? null
+            : await _db.Documents.AsNoTracking().SingleOrDefaultAsync(x => x.DocumentId == reversal.DocumentId);
+        var draft = await _db.Documents.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.DocumentKind == "GoodsReceiptReversal" &&
+                                       x.DocumentNo == $"GRN-REV-{id}" &&
+                                       x.Status == "Draft");
+        var existingReason = reversal?.Reason;
+        if (draft != null)
+        {
+            var draftVersion = await _db.DocumentVersions.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.DocumentId == draft.DocumentId &&
+                                           x.VersionNo == draft.CurrentVersionNo);
+            if (draftVersion != null)
+            {
+                try
+                {
+                    using var payload = JsonDocument.Parse(draftVersion.SnapshotJson);
+                    if (payload.RootElement.TryGetProperty("Reason", out var savedReason))
+                        existingReason = savedReason.GetString();
+                }
+                catch (JsonException)
+                {
+                    existingReason = null;
+                }
+            }
+        }
+
+        var originalPosting = await _db.Postings.AsNoTracking()
+            .Where(x => x.DocumentId == id && x.VersionNo == originalDocument.CurrentVersionNo)
+            .Select(x => (long?)x.PostingId)
+            .SingleOrDefaultAsync();
+
+        return View(new GoodsReceiptReversalViewModel
+        {
+            OriginalGoodsReceiptId = id,
+            ReceiptNumber = originalDocument.DocumentNo ?? $"GRN-{id}",
+            PurchaseOrderId = po.DocumentId,
+            SupplierName = supplierName,
+            WarehouseName = warehouseName,
+            ReceivedUtc = originalPosting.HasValue
+                ? await _db.Postings.Where(x => x.PostingId == originalPosting.Value)
+                    .Select(x => x.PostedUtc).SingleAsync()
+                : originalDocument.CreatedUtc,
+            ReceivedQuantity = lines.Sum(x => x.Quantity),
+            PayableAmount = lines.Sum(x => x.PayableAmount),
+            AlreadyReversed = reversal != null || originalDocument.Status.Equals("Reversed", StringComparison.OrdinalIgnoreCase),
+            HasDraftReversal = draft != null,
+            ReversalDocumentId = reversal?.DocumentId ?? draft?.DocumentId,
+            ReversalStatus = reversalDocument?.Status ?? draft?.Status,
+            ExistingReason = existingReason,
+            Reason = existingReason ?? string.Empty
+        });
+    }
+
+    [HttpPost]
+    [Authorize(Roles = "Owner,Manager")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ReverseReceipt(GoodsReceiptReversalViewModel model)
+    {
+        if (string.IsNullOrWhiteSpace(model.Reason) ||
+            model.Reason.Trim().Length < 3 ||
+            model.Reason.Trim().Length > 500)
+            ModelState.AddModelError(nameof(model.Reason), "Enter a reversal reason from 3 to 500 characters.");
+
+        var actor = ActorId();
+        if (actor == Guid.Empty)
+            return Forbid();
+
+        if (!ModelState.IsValid)
+        {
+            TempData["ErrorMessage"] = "Review the reversal reason and try again.";
+            return RedirectToAction(nameof(ReverseReceipt), new { id = model.OriginalGoodsReceiptId });
+        }
+
+        long reversalDocumentId;
+        await using (var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable))
+        {
+            try
+            {
+                var originalDocument = await _db.Documents.FromSqlInterpolated(
+                    $"SELECT * FROM [ss].[Document] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {model.OriginalGoodsReceiptId}")
+                    .SingleOrDefaultAsync();
+                var receipt = await _db.GoodsReceipts.SingleOrDefaultAsync(
+                    x => x.DocumentId == model.OriginalGoodsReceiptId);
+                var po = receipt == null ? null : await _db.PurchaseOrders.FromSqlInterpolated(
+                    $"SELECT * FROM [ss].[PurchaseOrder] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {receipt.PurchaseOrderId}")
+                    .SingleOrDefaultAsync();
+
+                if (originalDocument == null || receipt == null || po == null ||
+                    originalDocument.DocumentKind != "GoodsReceipt")
+                {
+                    await tx.RollbackAsync();
+                    return NotFound();
+                }
+
+                if (!await CanAccessWarehouseAsync(po.WarehouseId))
+                {
+                    await tx.RollbackAsync();
+                    return Forbid();
+                }
+
+                if (await _db.GoodsReceiptReversals.AnyAsync(
+                    x => x.OriginalGoodsReceiptId == model.OriginalGoodsReceiptId))
+                {
+                    await tx.RollbackAsync();
+                    TempData["ErrorMessage"] = "This goods receipt has already been reversed.";
+                    return RedirectToAction(nameof(Receipts));
+                }
+
+                if (!originalDocument.Status.Equals("Posted", StringComparison.OrdinalIgnoreCase))
+                {
+                    await tx.RollbackAsync();
+                    TempData["ErrorMessage"] = "Only a posted goods receipt can be reversed.";
+                    return RedirectToAction(nameof(Receipts));
+                }
+
+                var reversalNumber = $"GRN-REV-{model.OriginalGoodsReceiptId}";
+                var draft = await _db.Documents
+                    .SingleOrDefaultAsync(x => x.DocumentKind == "GoodsReceiptReversal" &&
+                                               x.DocumentNo == reversalNumber &&
+                                               x.Status == "Draft");
+                if (draft == null)
+                {
+                    var now = DateTime.UtcNow;
+                    draft = new Document
+                    {
+                        DocumentKind = "GoodsReceiptReversal",
+                        DocumentNo = reversalNumber,
+                        Status = "Draft",
+                        CurrentVersionNo = 1,
+                        CurrencyCode = originalDocument.CurrencyCode,
+                        CreatedByUserId = actor,
+                        CreatedUtc = now
+                    };
+                    _db.Documents.Add(draft);
+                    await _db.SaveChangesAsync();
+
+                    var payload = JsonSerializer.Serialize(new
+                    {
+                        draft.DocumentId,
+                        draft.DocumentKind,
+                        draft.CurrentVersionNo,
+                        draft.CurrencyCode,
+                        OriginalGoodsReceiptId = model.OriginalGoodsReceiptId,
+                        Reason = model.Reason.Trim()
+                    });
+                    _db.DocumentVersions.Add(new DocumentVersion
+                    {
+                        DocumentId = draft.DocumentId,
+                        VersionNo = draft.CurrentVersionNo,
+                        PayloadHash = SHA256.HashData(Encoding.UTF8.GetBytes(payload)),
+                        SnapshotJson = payload,
+                        CapturedByUserId = actor,
+                        CapturedUtc = now
+                    });
+                    _db.Approvals.Add(new Approval
+                    {
+                        DocumentId = draft.DocumentId,
+                        VersionNo = draft.CurrentVersionNo,
+                        Purpose = "GoodsReceiptReversal",
+                        Decision = "Approved",
+                        Reason = model.Reason.Trim(),
+                        ReviewedByUserId = actor,
+                        ReviewedUtc = now
+                    });
+                    await _db.SaveChangesAsync();
+                }
+                else
+                {
+                    var version = await _db.DocumentVersions.AsNoTracking()
+                        .SingleOrDefaultAsync(x => x.DocumentId == draft.DocumentId &&
+                                                   x.VersionNo == draft.CurrentVersionNo);
+                    if (version == null)
+                    {
+                        await tx.RollbackAsync();
+                        TempData["ErrorMessage"] = "The saved reversal draft has no review snapshot and cannot be posted.";
+                        return RedirectToAction(nameof(Receipts));
+                    }
+
+                    using var payload = JsonDocument.Parse(version.SnapshotJson);
+                    if (!payload.RootElement.TryGetProperty("OriginalGoodsReceiptId", out var sourceId) ||
+                        !sourceId.TryGetInt64(out var savedSourceId) ||
+                        savedSourceId != model.OriginalGoodsReceiptId)
+                    {
+                        await tx.RollbackAsync();
+                        TempData["ErrorMessage"] = "The saved reversal draft does not match this goods receipt.";
+                        return RedirectToAction(nameof(Receipts));
+                    }
+                }
+
+                reversalDocumentId = draft.DocumentId;
+                await tx.CommitAsync();
+            }
+            catch
+            {
+                await tx.RollbackAsync();
+                _db.ChangeTracker.Clear();
+                TempData["ErrorMessage"] = "The reversal request could not be prepared. No stock or ledger changes were made.";
+                return RedirectToAction(nameof(Receipts));
+            }
+        }
+
+        var result = await _posting.PostGoodsReceiptReversalAsync(reversalDocumentId, actor);
+        SetPostingResult(result, "Goods receipt reversal");
+        return RedirectToAction(nameof(Receipts));
+    }
+
     [HttpPost]
     [Authorize(Roles = "Owner,Manager,Storekeeper")]
     [ValidateAntiForgeryToken]
@@ -398,9 +798,24 @@ public sealed class InventoryWorkflowController : Controller
             .ToListAsync();
 
         var ids = rows.Select(x => x.DocumentId).ToArray();
-        ViewBag.Documents = await _db.Documents
+        var documents = await _db.Documents
             .Where(x => ids.Contains(x.DocumentId))
             .ToDictionaryAsync(x => x.DocumentId);
+
+        if (User.IsInRole("Sales Staff"))
+        {
+            var actor = ActorId();
+            if (actor == Guid.Empty)
+                return Forbid();
+
+            rows = rows.Where(x => documents.TryGetValue(x.DocumentId, out var document) &&
+                                   document.CreatedByUserId == actor).ToList();
+            ids = rows.Select(x => x.DocumentId).ToArray();
+            documents = documents.Where(x => ids.Contains(x.Key))
+                .ToDictionary(x => x.Key, x => x.Value);
+        }
+
+        ViewBag.Documents = documents;
         ViewBag.WarehouseNames = await _db.Warehouses
             .Where(x => allowed.Contains(x.WarehouseId))
             .ToDictionaryAsync(x => x.WarehouseId, x => x.Name);
@@ -418,8 +833,12 @@ public sealed class InventoryWorkflowController : Controller
             return Forbid();
 
         var sale = await _db.Sales.FindAsync(id);
-        if (sale == null)
+        var saleDocument = await _db.Documents.FindAsync(id);
+        if (sale == null || saleDocument == null)
             return NotFound();
+
+        if (!CanAccessSalesDocument(saleDocument))
+            return Forbid();
 
         if (!await CanAccessWarehouseAsync(sale.WarehouseId))
             return Forbid();
@@ -437,6 +856,9 @@ public sealed class InventoryWorkflowController : Controller
         var doc = await _db.Documents.FindAsync(id);
         if (sale == null || doc == null || doc.Status != "Posted")
             return NotFound();
+
+        if (!CanAccessSalesDocument(doc))
+            return Forbid();
 
         if (!await CanAccessWarehouseAsync(sale.WarehouseId))
             return Forbid();
@@ -465,6 +887,9 @@ public sealed class InventoryWorkflowController : Controller
         var sdoc = await _db.Documents.FindAsync(model.OriginalSaleId);
         if (sale == null || sdoc == null || sdoc.Status != "Posted")
             return NotFound();
+
+        if (!CanAccessSalesDocument(sdoc))
+            return Forbid();
 
         if (!await CanAccessWarehouseAsync(sale.WarehouseId))
             return Forbid();
@@ -607,6 +1032,18 @@ public sealed class InventoryWorkflowController : Controller
             .Select(x => x.DocumentId)
             .ToArrayAsync();
 
+        if (User.IsInRole("Sales Staff"))
+        {
+            var actor = ActorId();
+            if (actor == Guid.Empty)
+                return Forbid();
+
+            saleIds = await _db.Documents
+                .Where(x => saleIds.Contains(x.DocumentId) && x.CreatedByUserId == actor)
+                .Select(x => x.DocumentId)
+                .ToArrayAsync();
+        }
+
         var rows = await _db.SalesReturns
             .Where(x => saleIds.Contains(x.OriginalSaleId))
             .OrderByDescending(x => x.DocumentId)
@@ -621,7 +1058,7 @@ public sealed class InventoryWorkflowController : Controller
     }
 
     [HttpPost]
-    [Authorize(Roles = "Owner,Manager,Sales Staff")]
+    [Authorize(Roles = "Owner,Manager")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> PostReturn(long id)
     {
@@ -638,6 +1075,17 @@ public sealed class InventoryWorkflowController : Controller
             return Forbid();
 
         var result = await _posting.PostSalesReturnAsync(id, actor);
+        if (result.Succeeded)
+        {
+            var customerRequest = await _db.CustomerReturnRequests
+                .SingleOrDefaultAsync(x => x.ReturnDocumentId == id && x.Status == "Approved");
+            if (customerRequest != null)
+            {
+                customerRequest.Status = "Posted";
+                customerRequest.UpdatedUtc = DateTime.UtcNow;
+                await _db.SaveChangesAsync();
+            }
+        }
         SetPostingResult(result, "Sales return");
         return RedirectToAction(nameof(Returns));
     }
@@ -872,6 +1320,14 @@ public sealed class InventoryWorkflowController : Controller
         var doc = await _db.Documents.FindAsync(id);
         if (change == null || doc == null || doc.DocumentKind != "StockChange" || change.ChangeKind == "Transfer")
             return NotFound();
+        if (string.Equals(change.ChangeKind, "OpeningStock", StringComparison.OrdinalIgnoreCase) &&
+            !User.IsInRole("Owner"))
+            return Forbid();
+        if (!doc.Status.Equals("Submitted", StringComparison.OrdinalIgnoreCase))
+        {
+            TempData["ErrorMessage"] = "Only submitted adjustments can be approved.";
+            return RedirectToAction(nameof(Approvals));
+        }
 
         var lines = await _db.StockChangeLines.Where(x => x.DocumentId == id).ToListAsync();
         var batchIds = lines.Select(x => x.ProductBatchId).Distinct().ToArray();
@@ -885,6 +1341,73 @@ public sealed class InventoryWorkflowController : Controller
 
         var result = await _posting.ApproveStockAdjustmentAsync(id, actor);
         SetPostingResult(result, "Stock adjustment");
+        return RedirectToAction(nameof(Approvals));
+    }
+
+    [HttpPost]
+    [Authorize(Roles = "Owner,Manager")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> RejectAdjustment(long id, string reason)
+    {
+        var actor = ActorId();
+        if (actor == Guid.Empty)
+            return Forbid();
+        if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length > 1000)
+        {
+            TempData["ErrorMessage"] = "A rejection reason from 1 to 1,000 characters is required.";
+            return RedirectToAction(nameof(Approvals));
+        }
+
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+        try
+        {
+            var document = await _db.Documents
+                .FromSqlInterpolated($"SELECT * FROM [ss].[Document] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {id}")
+                .SingleOrDefaultAsync();
+            var change = await _db.StockChanges.SingleOrDefaultAsync(x => x.DocumentId == id);
+            if (document == null || change == null || document.DocumentKind != "StockChange" ||
+                (string.Equals(change.ChangeKind, "OpeningStock", StringComparison.OrdinalIgnoreCase) &&
+                 !User.IsInRole("Owner")) ||
+                !document.Status.Equals("Submitted", StringComparison.OrdinalIgnoreCase))
+            {
+                await transaction.RollbackAsync();
+                TempData["ErrorMessage"] = "Only a submitted stock adjustment can be rejected.";
+                return RedirectToAction(nameof(Approvals));
+            }
+
+            var lines = await _db.StockChangeLines.AsNoTracking().Where(x => x.DocumentId == id).ToListAsync();
+            var batchIds = lines.Select(x => x.ProductBatchId).Distinct().ToArray();
+            var batches = await _db.ProductBatches.AsNoTracking()
+                .Where(x => batchIds.Contains(x.ProductBatchId)).ToListAsync();
+            var allowed = await AllowedWarehouseIdsAsync();
+            if (batches.Count != batchIds.Length || batches.Any(x => !allowed.Contains(x.WarehouseId)))
+            {
+                await transaction.RollbackAsync();
+                return Forbid();
+            }
+
+            _db.Approvals.Add(new Approval
+            {
+                DocumentId = id,
+                VersionNo = document.CurrentVersionNo,
+                Purpose = "StockAdjustment",
+                Decision = "Rejected",
+                Reason = reason.Trim(),
+                ReviewedByUserId = actor,
+                ReviewedUtc = DateTime.UtcNow
+            });
+            document.Status = "Rejected";
+            await _db.SaveChangesAsync();
+            await transaction.CommitAsync();
+            TempData["SuccessMessage"] = "Stock adjustment rejected. No stock was changed.";
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            _db.ChangeTracker.Clear();
+            TempData["ErrorMessage"] = "The stock adjustment could not be rejected.";
+        }
+
         return RedirectToAction(nameof(Approvals));
     }
 
@@ -1003,6 +1526,15 @@ public sealed class InventoryWorkflowController : Controller
 
     private async Task<bool> CanAccessWarehouseAsync(long warehouseId) =>
         (await AllowedWarehouseIdsAsync()).Contains(warehouseId);
+
+    private bool CanAccessSalesDocument(Document document)
+    {
+        if (!User.IsInRole("Sales Staff"))
+            return true;
+
+        var actor = ActorId();
+        return actor != Guid.Empty && document.CreatedByUserId == actor;
+    }
 
     private Guid ActorId() =>
         Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : Guid.Empty;

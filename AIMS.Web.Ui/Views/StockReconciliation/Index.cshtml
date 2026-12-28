@@ -1,0 +1,86 @@
+@using AIMS.Entities
+@model List<Alert>
+@{
+    ViewData["Title"] = "Stock integrity";
+    Layout = "_PrivateLayout";
+    var jobs = ViewBag.RecentJobs as List<JobRun> ?? new();
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div>
+            <span class="eyebrow">INVENTORY CONTROL</span>
+            <h1>Stock integrity</h1>
+            <p class="page-description">Compare stock movement history with current bucket and warehouse balances. Reconciliation reports differences; it never adjusts stock automatically.</p>
+        </div>
+        <div class="page-actions">
+            <form asp-controller="StockReconciliation" asp-action="RunNow" method="post">
+                @Html.AntiForgeryToken()
+                <button type="submit" class="button button-primary">Run reconciliation now</button>
+            </form>
+        </div>
+    </section>
+
+    @if (TempData["SuccessMessage"] != null) { <div class="notice notice-success">@TempData["SuccessMessage"]</div> }
+    @if (TempData["ErrorMessage"] != null) { <div class="notice notice-warning">@TempData["ErrorMessage"]</div> }
+
+    <section class="stats-grid">
+        <article class="stat-card"><div class="stat-label">Open discrepancies</div><div class="stat-value">@ViewBag.OpenAlertCount</div></article>
+        <article class="stat-card"><div class="stat-label">Recent reconciliation runs</div><div class="stat-value">@jobs.Count</div></article>
+    </section>
+
+    <section class="card">
+        <div class="card-header">
+            <h2 class="card-title">Open stock discrepancies</h2>
+            <span class="text-muted">Daily background check</span>
+        </div>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead><tr><th>Severity</th><th>Discrepancy</th><th>Product</th><th>Batch</th><th>First raised</th><th>Last observed</th></tr></thead>
+                <tbody>
+                @if (!Model.Any())
+                {
+                    <tr><td colspan="6">No open stock discrepancies. The latest completed reconciliation found no differences.</td></tr>
+                }
+                @foreach (var alert in Model)
+                {
+                    <tr>
+                        <td><span class="status status-danger">@alert.Severity</span></td>
+                        <td>@alert.SafeMessage</td>
+                        <td>@(alert.ProductId?.ToString() ?? "—")</td>
+                        <td>@(alert.ProductBatchId?.ToString() ?? "—")</td>
+                        <td>@alert.RaisedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")</td>
+                        <td>@alert.LastObservedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="card">
+        <div class="card-header"><h2 class="card-title">Recent reconciliation jobs</h2></div>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead><tr><th>Job</th><th>Status</th><th>Queued</th><th>Started</th><th>Completed</th><th>Attempts</th><th>Summary</th></tr></thead>
+                <tbody>
+                @if (!jobs.Any())
+                {
+                    <tr><td colspan="7">No reconciliation run has been recorded yet.</td></tr>
+                }
+                @foreach (var job in jobs)
+                {
+                    <tr>
+                        <td>#@job.JobRunId</td>
+                        <td>@job.Status</td>
+                        <td>@job.QueuedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm")</td>
+                        <td>@(job.StartedUtc?.ToLocalTime().ToString("dd MMM yyyy, hh:mm") ?? "—")</td>
+                        <td>@(job.CompletedUtc?.ToLocalTime().ToString("dd MMM yyyy, hh:mm") ?? "—")</td>
+                        <td>@job.AttemptCount</td>
+                        <td>@(job.SafeErrorMessage ?? job.CheckpointJson ?? "—")</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </section>
+</main>

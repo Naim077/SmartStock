@@ -15,12 +15,12 @@
         <span asp-validation-for="Email" class="text-danger"></span>
         @if (!isEdit)
         {
-            <label>Initial password<input asp-for="Password" type="password" class="form-control" minlength="8" autocomplete="new-password" required /></label>
+            <label>Initial password<input asp-for="Password" type="password" class="form-control" minlength="12" autocomplete="new-password" required /></label>
             <span asp-validation-for="Password" class="text-danger"></span>
         }
         else
         {
-            <label>New password (optional)<input asp-for="Password" type="password" class="form-control" minlength="8" autocomplete="new-password" placeholder="Leave blank to keep current password" /></label>
+            <label>New password (optional)<input asp-for="Password" type="password" class="form-control" minlength="12" autocomplete="new-password" placeholder="Leave blank to keep current password" /></label>
             <span asp-validation-for="Password" class="text-danger"></span>
         }
         <label>Role
@@ -34,7 +34,7 @@
         <label class="form-grid-full">Assigned warehouses
             <select asp-for="WarehouseIds" asp-items="@(new MultiSelectList((IEnumerable<AIMS.Entities.Warehouse>)ViewBag.WarehouseList, "WarehouseId", "Name"))" class="form-control" multiple size="5"></select>
             <span asp-validation-for="WarehouseIds" class="text-danger"></span>
-            <small class="page-description">Managers, Sales Staff and Storekeepers must be assigned at least one active warehouse. Owners automatically have business-wide access.</small>
+            <small class="page-description">Managers, Sales Staff and Storekeepers must be assigned at least one active warehouse. Owners automatically have business-wide access. Customer accounts do not require warehouse assignments unless promoted to an operational role.</small>
         </label>
     </div>
     <p class="page-description">Account deletion is replaced with deactivation to preserve historical transaction and audit references.</p>
