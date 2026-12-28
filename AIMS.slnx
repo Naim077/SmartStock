@@ -13,4 +13,7 @@
   <Folder Name="/Services/">
     <Project Path="AIMS.Services/AIMS.Services.csproj" />
   </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="AIMS.Tests/AIMS.Tests.csproj" />
+  </Folder>
 </Solution>
