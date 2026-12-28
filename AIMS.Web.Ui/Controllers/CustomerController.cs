@@ -5,6 +5,7 @@ using AIMS.Entities;
 using AIMS.Facade.Interface;
 using AIMS.Web.Ui.Models;
 using AIMS.Web.Ui.Validation;
+using AIMS.Web.Ui.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -18,15 +19,18 @@ public class CustomerController : Controller
     private readonly ICustomerFacade _customerFacade;
     private readonly ApplicationDbContext _db;
     private readonly UserManager<IdentityUser<Guid>> _userManager;
+    private readonly IInvitationEmailSender _invitationEmailSender;
 
     public CustomerController(
         ICustomerFacade customerFacade,
         ApplicationDbContext db,
-        UserManager<IdentityUser<Guid>> userManager)
+        UserManager<IdentityUser<Guid>> userManager,
+        IInvitationEmailSender invitationEmailSender)
     {
         _customerFacade = customerFacade;
         _db = db;
         _userManager = userManager;
+        _invitationEmailSender = invitationEmailSender;
     }
 
     [HttpGet]
@@ -251,6 +255,7 @@ public class CustomerController : Controller
                     new { userId = existingUser.Id, token },
                     Request.Scheme);
                 model.CanLinkExistingAccount = false;
+                await SendInvitationEmailAsync(model);
                 return View(model);
             }
 
@@ -326,6 +331,7 @@ public class CustomerController : Controller
             new { userId = user.Id, token = invitationToken },
             Request.Scheme);
 
+        await SendInvitationEmailAsync(model);
         return View(model);
     }
 
@@ -382,13 +388,31 @@ public class CustomerController : Controller
             return RedirectToAction(nameof(Index));
         }
 
-        return View("Invite", new CustomerInvitationViewModel
+        var invitation = new CustomerInvitationViewModel
         {
             CustomerId = customer.CustomerId,
             CustomerName = customer.Name,
             Email = user.Email ?? customer.Email,
             InvitationUrl = invitationUrl
-        });
+        };
+        await SendInvitationEmailAsync(invitation);
+        return View("Invite", invitation);
+    }
+
+    private async Task SendInvitationEmailAsync(CustomerInvitationViewModel model)
+    {
+        model.EmailConfigured = _invitationEmailSender.IsConfigured;
+        if (string.IsNullOrWhiteSpace(model.InvitationUrl))
+        {
+            model.EmailSent = false;
+            model.EmailStatusMessage = "An invitation URL could not be generated. No email was sent.";
+            return;
+        }
+
+        var result = await _invitationEmailSender.SendAsync(model.Email, model.CustomerName, model.InvitationUrl);
+        model.EmailSent = result.Succeeded;
+        model.EmailAttemptCount = result.Attempts;
+        model.EmailStatusMessage = result.Message;
     }
 
     [HttpGet]
