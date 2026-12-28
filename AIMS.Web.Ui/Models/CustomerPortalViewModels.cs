@@ -214,7 +214,7 @@ public sealed class CustomerChangePasswordViewModel
     [Required, DataType(DataType.Password)]
     public string CurrentPassword { get; set; } = string.Empty;
 
-    [Required, DataType(DataType.Password), MinLength(8)]
+    [Required, DataType(DataType.Password), MinLength(12)]
     public string NewPassword { get; set; } = string.Empty;
 
     [Required, DataType(DataType.Password), Compare(nameof(NewPassword))]
