@@ -69,6 +69,24 @@ public sealed class ReportFileExporterTests
     }
 }
 
+public sealed class SmtpInvitationEmailSenderTests
+{
+    [Fact]
+    public async Task SendAsync_WhenSmtpIsNotConfigured_ReturnsManualFallbackWithoutSending()
+    {
+        var configuration = new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build();
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<AIMS.Web.Ui.Services.SmtpInvitationEmailSender>.Instance;
+        var sender = new AIMS.Web.Ui.Services.SmtpInvitationEmailSender(configuration, logger);
+
+        Assert.False(sender.IsConfigured);
+        var result = await sender.SendAsync("customer@example.invalid", "Test Customer", "https://example.invalid/invite");
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(0, result.Attempts);
+        Assert.Contains("manual", result.Message, StringComparison.OrdinalIgnoreCase);
+    }
+}
+
 public sealed class StockCountSessionLineViewModelTests
 {
     [Theory]
