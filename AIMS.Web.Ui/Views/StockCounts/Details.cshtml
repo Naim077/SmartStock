@@ -1,0 +1,46 @@
+@model AIMS.Web.Ui.Models.StockCountSessionDetailsViewModel
+@{
+    ViewData["Title"] = Model.DocumentNo;
+    Layout = "_PrivateLayout";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div><span class="eyebrow">PHYSICAL STOCK COUNT</span><h1>@Model.DocumentNo</h1><p class="page-description">@Model.WarehouseName · @Model.Reason · Version @Model.VersionNo</p></div>
+        <div class="page-actions">
+            <a asp-action="Index" class="button button-secondary">Back to count sessions</a>
+            @if (Model.Status == "Draft") { <a asp-controller="Stock" asp-action="EditAdjustment" asp-route-id="@Model.DocumentId" class="button button-secondary">Edit draft</a> }
+            @if (Model.Status == "Submitted") { <a asp-controller="InventoryWorkflow" asp-action="Approvals" class="button button-primary">Open approval queue</a> }
+        </div>
+    </section>
+    @if (Model.IsStale) { <div class="notice notice-warning"><strong>Snapshot is stale.</strong> Stock changed after these quantities were captured. Do not approve this count. Reject it and create a new count so expected quantities and movement versions are recaptured.</div> }
+    @if (!Model.IsStale && Model.Status is "Draft" or "Submitted") { <div class="notice notice-info">The captured stock quantities and movement versions still match the current ledger.</div> }
+    <section class="stats-grid">
+        <article class="stat-card"><div class="stat-label">Status</div><div class="stat-value">@Model.Status</div></article>
+        <article class="stat-card"><div class="stat-label">Count lines</div><div class="stat-value">@Model.Lines.Count</div></article>
+        <article class="stat-card"><div class="stat-label">Variance lines</div><div class="stat-value">@Model.Lines.Count(x => x.Variance != 0m)</div></article>
+    </section>
+    <section class="card">
+        <div class="card-header"><h2 class="card-title">Captured count snapshot</h2></div>
+        <div class="table-wrap"><table class="data-table">
+            <thead><tr><th>Product</th><th>Batch</th><th>Bucket</th><th class="text-right">Expected</th><th class="text-right">Counted</th><th class="text-right">Variance</th><th>Product movement</th><th>Bucket movement</th><th>Snapshot</th></tr></thead>
+            <tbody>
+            @foreach (var line in Model.Lines) {
+                <tr>
+                    <td>@line.ProductName <small>#@line.ProductId</small></td><td>@line.BatchNumber · #@line.ProductBatchId</td><td>@line.Bucket</td>
+                    <td class="text-right">@line.ExpectedQuantity.ToString("N2")</td><td class="text-right">@line.CountedQuantity.ToString("N2")</td>
+                    <td class="text-right">@line.Variance.ToString("+0.00;-0.00;0.00")</td>
+                    <td>@line.CapturedProductMovementVersion → @line.CurrentProductMovementVersion</td>
+                    <td>@line.CapturedBucketMovementVersion → @line.CurrentBucketMovementVersion</td>
+                    <td>@(line.IsStale ? "Stale" : "Current")</td>
+                </tr>
+            }
+            @if (!Model.Lines.Any()) { <tr><td colspan="9">This count session has no lines.</td></tr> }
+            </tbody>
+        </table></div>
+    </section>
+    <section class="card" style="padding:18px">
+        <p><strong>Evidence:</strong> @(Model.EvidenceReference ?? "Not provided")</p>
+        <p><strong>Created:</strong> @Model.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")</p>
+        <p class="page-description">A count draft is not a stock movement. Submission creates an immutable snapshot, and approval rechecks movement versions before posting the count variance.</p>
+    </section>
+</main>
