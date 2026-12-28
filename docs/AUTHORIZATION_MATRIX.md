@@ -139,3 +139,6 @@ The SRS v1.5 describes a single-business, single-location system and excludes wa
 - Active inventory alerts have a separate `ss.NotificationRead` row for each employee who has read them. The composite key (`AlertId`, `UserId`) guarantees one read receipt per alert/account; the timestamp is stored in UTC.
 - Mark as read and Mark all as read affect only the signed-in Owner, Manager or Storekeeper. They do not modify the shared operational acknowledgement fields on `ss.Alert`.
 - Alert visibility remains warehouse-scoped for Managers and Storekeepers. A read receipt cannot be created through the notification endpoints for an alert outside the account's permitted warehouses.
+
+
+- The notification bell's authenticated `GET /Notifications/UnreadCount` endpoint returns only the signed-in employee's unread count and applies the same Owner-wide / Manager-Storekeeper assigned-warehouse scope as the notification list. Responses are marked no-store; the UI refreshes every 30 seconds while the page is visible.
