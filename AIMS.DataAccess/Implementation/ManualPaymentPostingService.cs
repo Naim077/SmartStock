@@ -377,7 +377,8 @@ public sealed class ManualPaymentPostingService
             join posting in _db.Postings.AsNoTracking() on entry.PostingId equals posting.PostingId
             join document in _db.Documents.AsNoTracking() on posting.DocumentId equals document.DocumentId
             where entry.SupplierId == supplierId && entry.Side == "Credit" &&
-                  entry.EntryKind == "SupplierReceipt" && document.Status == "Posted"
+                  entry.EntryKind == "SupplierReceipt" &&
+                  (document.Status == "Posted" || document.Status == "Reversed")
             orderby posting.PostedUtc, entry.AccountEntryId
             select new { Entry = entry, posting.PostedUtc })
             .ToListAsync();
