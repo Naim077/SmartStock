@@ -16,7 +16,7 @@
     </section>
     <section class="stats-grid"><article class="stat-card"><div class="stat-label">Outstanding supplier payables</div><div class="stat-value">BDT @Model.TotalOutstanding.ToString("N2")</div></article><article class="stat-card"><div class="stat-label">Open payable entries</div><div class="stat-value">@Model.Rows.Count</div></article></section>
     <section class="card">
-        <div class="card-header"><h2 class="card-title">Open goods-receipt balances</h2><span class="text-muted">As of @Model.AsOfDate.ToString("dd MMM yyyy")</span></div>
+        <div class="card-header"><h2 class="card-title">Open supplier payables</h2><span class="text-muted">As of @Model.AsOfDate.ToString("dd MMM yyyy")</span></div>
         <div class="table-wrap"><table class="data-table">
             <thead><tr><th>Supplier</th><th>Goods receipt</th><th>Date</th><th class="text-right">Payable</th><th class="text-right">Paid / allocated</th><th class="text-right">Outstanding</th></tr></thead>
             <tbody>
