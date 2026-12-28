@@ -294,25 +294,59 @@ public class AccountController : Controller
             return View(model);
         }
 
-        var result = await _userManager.ResetPasswordAsync(user, model.Token, model.Password);
-        if (!result.Succeeded)
+        await using var transaction = await _context.Database
+            .BeginTransactionAsync(IsolationLevel.Serializable);
+        try
         {
-            foreach (var error in result.Errors)
-                ModelState.AddModelError(string.Empty, error.Description);
-            return View(model);
-        }
+            var result = await _userManager.ResetPasswordAsync(user, model.Token, model.Password);
+            if (!result.Succeeded)
+            {
+                await transaction.RollbackAsync();
+                foreach (var error in result.Errors)
+                    ModelState.AddModelError(string.Empty, error.Description);
+                return View(model);
+            }
 
-        user.EmailConfirmed = true;
-        await _userManager.UpdateAsync(user);
-        await _userManager.SetLockoutEndDateAsync(user, null);
+            user.EmailConfirmed = true;
+            var updateResult = await _userManager.UpdateAsync(user);
+            if (!updateResult.Succeeded)
+            {
+                await transaction.RollbackAsync();
+                foreach (var error in updateResult.Errors)
+                    ModelState.AddModelError(string.Empty, error.Description);
+                return View(model);
+            }
 
-        var profile = await _context.UserProfiles.SingleOrDefaultAsync(x => x.UserId == user.Id);
-        if (profile != null)
-        {
+            var unlockResult = await _userManager.SetLockoutEndDateAsync(user, null);
+            if (!unlockResult.Succeeded)
+            {
+                await transaction.RollbackAsync();
+                foreach (var error in unlockResult.Errors)
+                    ModelState.AddModelError(string.Empty, error.Description);
+                return View(model);
+            }
+
+            var profile = await _context.UserProfiles
+                .SingleOrDefaultAsync(x => x.UserId == user.Id);
+            if (profile == null)
+            {
+                await transaction.RollbackAsync();
+                ModelState.AddModelError(string.Empty, "The linked customer profile is incomplete. Ask the business Owner to repair the account.");
+                return View(model);
+            }
+
             profile.IsActive = true;
             profile.MustChangePassword = false;
             profile.DeactivatedUtc = null;
             await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+        }
+        catch (Exception exception)
+        {
+            await transaction.RollbackAsync();
+            _logger.LogError(exception, "Customer invitation acceptance failed for user {UserId}.", model.UserId);
+            ModelState.AddModelError(string.Empty, "The invitation could not be completed. Request a new invitation from the business.");
+            return View(model);
         }
 
         await _signInManager.SignOutAsync();
