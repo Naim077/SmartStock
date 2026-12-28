@@ -58,9 +58,11 @@ public sealed class ManualPaymentPostingService
         return Math.Max(0m, Money(debit.Amount - allocated));
     }
 
-    public async Task<decimal> GetSupplierPayableAsync(long supplierId)
+    public async Task<decimal> GetSupplierPayableAsync(
+        long supplierId,
+        IReadOnlyCollection<long>? warehouseIds = null)
     {
-        var entries = await GetSupplierPayableEntriesAsync(supplierId, lockRows: false);
+        var entries = await GetSupplierPayableEntriesAsync(supplierId, lockRows: false, warehouseIds);
         if (entries.Count == 0)
             return 0m;
 
@@ -79,18 +81,19 @@ public sealed class ManualPaymentPostingService
         long saleId, decimal amount, string method, DateTime paymentDate,
         string? reference, decimal? cashTendered, Guid actorId, Guid requestKey) =>
         PostAsync("CustomerReceipt", saleId, null, amount, method, paymentDate,
-            reference, cashTendered, actorId, requestKey);
+            reference, cashTendered, actorId, requestKey, null);
 
     public Task<ManualPaymentPostingResult> PostSupplierPaymentAsync(
         long supplierId, decimal amount, string method, DateTime paymentDate,
-        string? reference, Guid actorId, Guid requestKey) =>
+        string? reference, Guid actorId, Guid requestKey,
+        IReadOnlyCollection<long>? warehouseIds = null) =>
         PostAsync("SupplierPayment", null, supplierId, amount, method, paymentDate,
-            reference, null, actorId, requestKey);
+            reference, null, actorId, requestKey, warehouseIds);
 
     private async Task<ManualPaymentPostingResult> PostAsync(
         string paymentKind, long? saleId, long? supplierId, decimal amount,
         string method, DateTime paymentDate, string? reference, decimal? cashTendered,
-        Guid actorId, Guid requestKey)
+        Guid actorId, Guid requestKey, IReadOnlyCollection<long>? supplierWarehouseIds)
     {
         if (actorId == Guid.Empty || requestKey == Guid.Empty)
             return ManualPaymentPostingResult.Failure("The payment request is invalid. Refresh the form and try again.");
@@ -111,9 +114,12 @@ public sealed class ManualPaymentPostingService
         if (reference?.Length > 200)
             return ManualPaymentPostingResult.Failure("Payment reference cannot exceed 200 characters.");
 
+        var warehouseScope = supplierWarehouseIds == null
+            ? "ALL"
+            : string.Join(",", supplierWarehouseIds.Distinct().OrderBy(x => x));
         var payload = string.Join("|", paymentKind, saleId, supplierId, amount.ToString("0.00"),
             method, paymentDate.Date.ToString("yyyy-MM-dd"), reference ?? string.Empty,
-            cashTendered?.ToString("0.00") ?? string.Empty);
+            cashTendered?.ToString("0.00") ?? string.Empty, warehouseScope);
         var payloadHash = SHA256.HashData(Encoding.UTF8.GetBytes(payload));
 
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
@@ -205,7 +211,8 @@ public sealed class ManualPaymentPostingService
                 if (!supplierId.HasValue ||
                     !await _db.Suppliers.AnyAsync(x => x.SupplierId == supplierId.Value))
                     return await FailAsync(tx, "Select an existing supplier.");
-                supplierPayables = await GetSupplierPayableEntriesAsync(supplierId.Value, lockRows: true);
+                supplierPayables = await GetSupplierPayableEntriesAsync(
+                    supplierId.Value, lockRows: true, supplierWarehouseIds);
                 var ids = supplierPayables.Select(x => x.Entry.AccountEntryId).ToArray();
                 var allocated = ids.Length == 0
                     ? new Dictionary<long, decimal>()
@@ -363,8 +370,13 @@ public sealed class ManualPaymentPostingService
     }
 
     private async Task<List<(AccountEntry Entry, DateTime PostedUtc)>> GetSupplierPayableEntriesAsync(
-        long supplierId, bool lockRows)
+        long supplierId,
+        bool lockRows,
+        IReadOnlyCollection<long>? warehouseIds = null)
     {
+        if (warehouseIds != null && warehouseIds.Count == 0)
+            return new List<(AccountEntry Entry, DateTime PostedUtc)>();
+
         IQueryable<AccountEntry> query = _db.AccountEntries.AsNoTracking();
         if (lockRows)
         {
@@ -376,9 +388,12 @@ public sealed class ManualPaymentPostingService
             from entry in query
             join posting in _db.Postings.AsNoTracking() on entry.PostingId equals posting.PostingId
             join document in _db.Documents.AsNoTracking() on posting.DocumentId equals document.DocumentId
+            join receipt in _db.GoodsReceipts.AsNoTracking() on document.DocumentId equals receipt.DocumentId
+            join order in _db.PurchaseOrders.AsNoTracking() on receipt.PurchaseOrderId equals order.DocumentId
             where entry.SupplierId == supplierId && entry.Side == "Credit" &&
                   entry.EntryKind == "SupplierReceipt" &&
-                  (document.Status == "Posted" || document.Status == "Reversed")
+                  (document.Status == "Posted" || document.Status == "Reversed") &&
+                  (warehouseIds == null || warehouseIds.Contains(order.WarehouseId))
             orderby posting.PostedUtc, entry.AccountEntryId
             select new { Entry = entry, posting.PostedUtc })
             .ToListAsync();
