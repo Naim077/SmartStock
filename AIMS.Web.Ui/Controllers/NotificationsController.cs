@@ -70,7 +70,10 @@ public sealed class NotificationsController : Controller
             catch (DbUpdateException)
             {
                 // A simultaneous request from this same account may have inserted the unique key first.
-                _db.Entry(new NotificationRead { AlertId = id, UserId = userId }).State = EntityState.Detached;
+                var pendingEntry = _db.ChangeTracker.Entries<NotificationRead>()
+                    .FirstOrDefault(x => x.Entity.AlertId == id && x.Entity.UserId == userId);
+                if (pendingEntry != null)
+                    pendingEntry.State = EntityState.Detached;
                 if (!await _db.NotificationReads.AsNoTracking().AnyAsync(
                         x => x.AlertId == id && x.UserId == userId, cancellationToken))
                     throw;
