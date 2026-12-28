@@ -37,6 +37,10 @@
             @if (!Model.Any()) { <tr><td colspan="8">No sales records found.</td></tr> }
             @foreach (var sale in Model) {
                 var doc = docs[sale.DocumentId];
+                var pricingStatuses = ViewBag.PricingApprovalStatus as Dictionary<long, string> ?? new Dictionary<long, string>();
+                var pricingApprovers = ViewBag.CanApprovePricing as Dictionary<long, bool> ?? new Dictionary<long, bool>();
+                var pricingStatus = pricingStatuses.GetValueOrDefault(sale.DocumentId, "Not required");
+                var canApprovePricing = pricingApprovers.GetValueOrDefault(sale.DocumentId);
                 var qvPayload = JsonSerializer.Serialize(new[]
                 {
                     new { label = "Invoice", value = doc.DocumentNo ?? $"SALE-{sale.DocumentId}" },
@@ -58,13 +62,10 @@
                         @if (doc.Status.Equals("Draft", StringComparison.OrdinalIgnoreCase))
                         {
                             <a asp-controller="Sales" asp-action="Edit" asp-route-id="@sale.DocumentId" class="button button-secondary">Edit</a>
-                            var pricingStatuses = ViewBag.PricingApprovalStatus as Dictionary<long, string> ?? new Dictionary<long, string>();
-                            var pricingApprovers = ViewBag.CanApprovePricing as Dictionary<long, bool> ?? new Dictionary<long, bool>();
-                            var pricingStatus = pricingStatuses.GetValueOrDefault(sale.DocumentId, "Not required");
                             @if (pricingStatus != "Not required")
                             {
                                 <div class="page-description">Pricing approval: <strong>@pricingStatus</strong></div>
-                                @if (pricingApprovers.GetValueOrDefault(sale.DocumentId))
+                                @if (canApprovePricing)
                                 {
                                     <form asp-controller="Sales" asp-action="ApprovePricing" asp-route-id="@sale.DocumentId" method="post" style="display:flex;gap:6px;align-items:center;margin:6px 0">
                                         @Html.AntiForgeryToken()
