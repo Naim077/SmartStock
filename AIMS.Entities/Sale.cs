@@ -19,6 +19,9 @@ public class Sale
     [Column(TypeName = "decimal(18, 2)")]
     public decimal TotalAmount { get; set; }
 
+    [Column(TypeName = "decimal(18, 2)")]
+    public decimal? CheckoutPaymentAmount { get; set; }
+
     // Walk-in checkout tender is captured on the sale draft and posted as a
     // customer receipt atomically with the sale. It is not a posted payment
     // until the sale itself is fulfilled.
