@@ -371,6 +371,247 @@ public sealed class InventoryWorkflowController : Controller
         return View(rows);
     }
 
+    [HttpGet]
+    [Authorize(Roles = "Owner,Manager")]
+    public async Task<IActionResult> ReverseReceipt(long id)
+    {
+        var receipt = await _db.GoodsReceipts.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.DocumentId == id);
+        var originalDocument = receipt == null
+            ? null
+            : await _db.Documents.AsNoTracking().SingleOrDefaultAsync(x => x.DocumentId == id);
+        var po = receipt == null
+            ? null
+            : await _db.PurchaseOrders.AsNoTracking().SingleOrDefaultAsync(x => x.DocumentId == receipt.PurchaseOrderId);
+
+        if (receipt == null || originalDocument == null || po == null ||
+            originalDocument.DocumentKind != "GoodsReceipt")
+            return NotFound();
+
+        if (!await CanAccessWarehouseAsync(po.WarehouseId))
+            return Forbid();
+
+        var supplierName = await _db.Suppliers.AsNoTracking()
+            .Where(x => x.SupplierId == po.SupplierId)
+            .Select(x => x.Name)
+            .SingleOrDefaultAsync() ?? po.SupplierNameSnapshot;
+        var warehouseName = await _db.Warehouses.AsNoTracking()
+            .Where(x => x.WarehouseId == po.WarehouseId)
+            .Select(x => x.Name)
+            .SingleOrDefaultAsync() ?? $"Warehouse #{po.WarehouseId}";
+        var lines = await _db.GoodsReceiptLines.AsNoTracking()
+            .Where(x => x.DocumentId == id)
+            .ToListAsync();
+        var reversal = await _db.GoodsReceiptReversals.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.OriginalGoodsReceiptId == id);
+        var reversalDocument = reversal == null
+            ? null
+            : await _db.Documents.AsNoTracking().SingleOrDefaultAsync(x => x.DocumentId == reversal.DocumentId);
+        var draft = await _db.Documents.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.DocumentKind == "GoodsReceiptReversal" &&
+                                       x.DocumentNo == $"GRN-REV-{id}" &&
+                                       x.Status == "Draft");
+        var existingReason = reversal?.Reason;
+        if (draft != null)
+        {
+            var draftVersion = await _db.DocumentVersions.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.DocumentId == draft.DocumentId &&
+                                           x.VersionNo == draft.CurrentVersionNo);
+            if (draftVersion != null)
+            {
+                try
+                {
+                    using var payload = JsonDocument.Parse(draftVersion.SnapshotJson);
+                    if (payload.RootElement.TryGetProperty("Reason", out var savedReason))
+                        existingReason = savedReason.GetString();
+                }
+                catch (JsonException)
+                {
+                    existingReason = null;
+                }
+            }
+        }
+
+        var originalPosting = await _db.Postings.AsNoTracking()
+            .Where(x => x.DocumentId == id && x.VersionNo == originalDocument.CurrentVersionNo)
+            .Select(x => (long?)x.PostingId)
+            .SingleOrDefaultAsync();
+
+        return View(new GoodsReceiptReversalViewModel
+        {
+            OriginalGoodsReceiptId = id,
+            ReceiptNumber = originalDocument.DocumentNo ?? $"GRN-{id}",
+            PurchaseOrderId = po.DocumentId,
+            SupplierName = supplierName,
+            WarehouseName = warehouseName,
+            ReceivedUtc = originalPosting.HasValue
+                ? await _db.Postings.Where(x => x.PostingId == originalPosting.Value)
+                    .Select(x => x.PostedUtc).SingleAsync()
+                : originalDocument.CreatedUtc,
+            ReceivedQuantity = lines.Sum(x => x.Quantity),
+            PayableAmount = lines.Sum(x => x.PayableAmount),
+            AlreadyReversed = reversal != null || originalDocument.Status.Equals("Reversed", StringComparison.OrdinalIgnoreCase),
+            HasDraftReversal = draft != null,
+            ReversalDocumentId = reversal?.DocumentId ?? draft?.DocumentId,
+            ReversalStatus = reversalDocument?.Status ?? draft?.Status,
+            ExistingReason = existingReason,
+            Reason = existingReason ?? string.Empty
+        });
+    }
+
+    [HttpPost]
+    [Authorize(Roles = "Owner,Manager")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ReverseReceipt(GoodsReceiptReversalViewModel model)
+    {
+        if (string.IsNullOrWhiteSpace(model.Reason) ||
+            model.Reason.Trim().Length < 3 ||
+            model.Reason.Trim().Length > 500)
+            ModelState.AddModelError(nameof(model.Reason), "Enter a reversal reason from 3 to 500 characters.");
+
+        var actor = ActorId();
+        if (actor == Guid.Empty)
+            return Forbid();
+
+        if (!ModelState.IsValid)
+        {
+            TempData["ErrorMessage"] = "Review the reversal reason and try again.";
+            return RedirectToAction(nameof(ReverseReceipt), new { id = model.OriginalGoodsReceiptId });
+        }
+
+        long reversalDocumentId;
+        await using (var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable))
+        {
+            try
+            {
+                var originalDocument = await _db.Documents.FromSqlInterpolated(
+                    $"SELECT * FROM [ss].[Document] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {model.OriginalGoodsReceiptId}")
+                    .SingleOrDefaultAsync();
+                var receipt = await _db.GoodsReceipts.SingleOrDefaultAsync(
+                    x => x.DocumentId == model.OriginalGoodsReceiptId);
+                var po = receipt == null ? null : await _db.PurchaseOrders.FromSqlInterpolated(
+                    $"SELECT * FROM [ss].[PurchaseOrder] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {receipt.PurchaseOrderId}")
+                    .SingleOrDefaultAsync();
+
+                if (originalDocument == null || receipt == null || po == null ||
+                    originalDocument.DocumentKind != "GoodsReceipt")
+                {
+                    await tx.RollbackAsync();
+                    return NotFound();
+                }
+
+                if (!await CanAccessWarehouseAsync(po.WarehouseId))
+                {
+                    await tx.RollbackAsync();
+                    return Forbid();
+                }
+
+                if (await _db.GoodsReceiptReversals.AnyAsync(
+                    x => x.OriginalGoodsReceiptId == model.OriginalGoodsReceiptId))
+                {
+                    await tx.RollbackAsync();
+                    TempData["ErrorMessage"] = "This goods receipt has already been reversed.";
+                    return RedirectToAction(nameof(Receipts));
+                }
+
+                if (!originalDocument.Status.Equals("Posted", StringComparison.OrdinalIgnoreCase))
+                {
+                    await tx.RollbackAsync();
+                    TempData["ErrorMessage"] = "Only a posted goods receipt can be reversed.";
+                    return RedirectToAction(nameof(Receipts));
+                }
+
+                var reversalNumber = $"GRN-REV-{model.OriginalGoodsReceiptId}";
+                var draft = await _db.Documents
+                    .SingleOrDefaultAsync(x => x.DocumentKind == "GoodsReceiptReversal" &&
+                                               x.DocumentNo == reversalNumber &&
+                                               x.Status == "Draft");
+                if (draft == null)
+                {
+                    var now = DateTime.UtcNow;
+                    draft = new Document
+                    {
+                        DocumentKind = "GoodsReceiptReversal",
+                        DocumentNo = reversalNumber,
+                        Status = "Draft",
+                        CurrentVersionNo = 1,
+                        CurrencyCode = originalDocument.CurrencyCode,
+                        CreatedByUserId = actor,
+                        CreatedUtc = now
+                    };
+                    _db.Documents.Add(draft);
+                    await _db.SaveChangesAsync();
+
+                    var payload = JsonSerializer.Serialize(new
+                    {
+                        draft.DocumentId,
+                        draft.DocumentKind,
+                        draft.CurrentVersionNo,
+                        draft.CurrencyCode,
+                        OriginalGoodsReceiptId = model.OriginalGoodsReceiptId,
+                        Reason = model.Reason.Trim()
+                    });
+                    _db.DocumentVersions.Add(new DocumentVersion
+                    {
+                        DocumentId = draft.DocumentId,
+                        VersionNo = draft.CurrentVersionNo,
+                        PayloadHash = SHA256.HashData(Encoding.UTF8.GetBytes(payload)),
+                        SnapshotJson = payload,
+                        CapturedByUserId = actor,
+                        CapturedUtc = now
+                    });
+                    _db.Approvals.Add(new Approval
+                    {
+                        DocumentId = draft.DocumentId,
+                        VersionNo = draft.CurrentVersionNo,
+                        Purpose = "GoodsReceiptReversal",
+                        Decision = "Approved",
+                        Reason = model.Reason.Trim(),
+                        ReviewedByUserId = actor,
+                        ReviewedUtc = now
+                    });
+                    await _db.SaveChangesAsync();
+                }
+                else
+                {
+                    var version = await _db.DocumentVersions.AsNoTracking()
+                        .SingleOrDefaultAsync(x => x.DocumentId == draft.DocumentId &&
+                                                   x.VersionNo == draft.CurrentVersionNo);
+                    if (version == null)
+                    {
+                        await tx.RollbackAsync();
+                        TempData["ErrorMessage"] = "The saved reversal draft has no review snapshot and cannot be posted.";
+                        return RedirectToAction(nameof(Receipts));
+                    }
+
+                    using var payload = JsonDocument.Parse(version.SnapshotJson);
+                    if (!payload.RootElement.TryGetProperty("OriginalGoodsReceiptId", out var sourceId) ||
+                        !sourceId.TryGetInt64(out var savedSourceId) ||
+                        savedSourceId != model.OriginalGoodsReceiptId)
+                    {
+                        await tx.RollbackAsync();
+                        TempData["ErrorMessage"] = "The saved reversal draft does not match this goods receipt.";
+                        return RedirectToAction(nameof(Receipts));
+                    }
+                }
+
+                reversalDocumentId = draft.DocumentId;
+                await tx.CommitAsync();
+            }
+            catch
+            {
+                await tx.RollbackAsync();
+                _db.ChangeTracker.Clear();
+                TempData["ErrorMessage"] = "The reversal request could not be prepared. No stock or ledger changes were made.";
+                return RedirectToAction(nameof(Receipts));
+            }
+        }
+
+        var result = await _posting.PostGoodsReceiptReversalAsync(reversalDocumentId, actor);
+        SetPostingResult(result, "Goods receipt reversal");
+        return RedirectToAction(nameof(Receipts));
+    }
+
     [HttpPost]
     [Authorize(Roles = "Owner,Manager,Storekeeper")]
     [ValidateAntiForgeryToken]
