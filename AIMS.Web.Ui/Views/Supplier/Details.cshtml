@@ -64,17 +64,18 @@
         </div>
         <div class="table-wrap">
             <table class="data-table">
-                <thead><tr><th>Payment reference</th><th>Posting date</th><th>Method</th><th>Bank / cheque reference</th><th class="text-right">Payment</th><th class="text-right">Allocated</th></tr></thead>
+                <thead><tr><th>Payment reference</th><th>Posting date</th><th>Status</th><th>Method</th><th>Bank / cheque reference</th><th class="text-right">Payment</th><th class="text-right">Net allocated</th></tr></thead>
                 <tbody>
                 @if (!Model.Payments.Any())
                 {
-                    <tr><td colspan="6">No supplier settlements have been recorded.</td></tr>
+                    <tr><td colspan="7">No supplier settlements have been recorded.</td></tr>
                 }
                 @foreach (var payment in Model.Payments)
                 {
                     <tr>
                         <td><a asp-controller="Payment" asp-action="Details" asp-route-id="@payment.DocumentId">@payment.DocumentNo</a></td>
                         <td>@payment.PostedUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
+                        <td><span class="status">@payment.Status</span></td>
                         <td>@payment.Method</td>
                         <td>@(payment.Reference ?? "—")</td>
                         <td class="text-right tnum">@payment.CurrencyCode @payment.Amount.ToString("N2")</td>
