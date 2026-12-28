@@ -96,3 +96,12 @@ As of this branch update, the repository changes can be validated by GitHub Acti
 - Verify read timestamps are stored in UTC and the composite key prevents duplicate receipts for the same alert/account.
 - Verify Mark as read and Mark all as read are POST-only with antiforgery tokens and do not modify `Alert.AcknowledgedByUserId`, `Alert.AcknowledgedUtc`, stock balances, or alert resolution.
 - Verify Manager and Storekeeper cannot create read receipts for alerts belonging to unassigned warehouses; Sales Staff and Customer remain denied access.
+
+
+### 7.2 Live notification badge
+
+- Sign in as Owner, Manager and Storekeeper. Verify the bell badge displays each account's own unread count, capped visually at `99+`, and is hidden at zero.
+- Create or resolve an inventory alert within the user's visible warehouse scope. Verify the badge refreshes within 30 seconds without a page reload; switching back to a visible browser tab triggers an immediate refresh.
+- Mark an alert read and verify the count falls after the redirected page loads. Mark all as read and verify the badge disappears when the count reaches zero.
+- Verify the unread-count endpoint is not cached and is inaccessible to anonymous, Sales Staff and Customer accounts. Verify a Manager/Storekeeper cannot infer unread alerts from unassigned warehouses.
+- Simulate a temporary network failure and verify the badge retains its last known value without breaking navigation.
