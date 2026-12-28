@@ -613,28 +613,6 @@ public class CustomerController : Controller
         model.HasConflictingAccount = !model.CanLinkExistingAccount;
     }
 
-    private async Task PopulateExistingAccountStateAsync(CustomerInvitationViewModel model)
-    {
-        model.CanLinkExistingAccount = false;
-        model.HasConflictingAccount = false;
-
-        if (string.IsNullOrWhiteSpace(model.Email))
-            return;
-
-        var existingUser = await _userManager.FindByEmailAsync(model.Email.Trim());
-        if (existingUser == null)
-            return;
-
-        var isCustomerRole = await _userManager.IsInRoleAsync(existingUser, "Customer");
-        var profileIsActive = await _db.UserProfiles.AsNoTracking()
-            .AnyAsync(x => x.UserId == existingUser.Id && x.IsActive);
-        var alreadyLinked = await _db.Customers.AsNoTracking()
-            .AnyAsync(x => x.UserId == existingUser.Id);
-
-        model.CanLinkExistingAccount = isCustomerRole && profileIsActive && !alreadyLinked;
-        model.HasConflictingAccount = !model.CanLinkExistingAccount;
-    }
-
     private void ValidateCustomer(Customer customer)
     {
         if (string.IsNullOrWhiteSpace(customer.Name))
