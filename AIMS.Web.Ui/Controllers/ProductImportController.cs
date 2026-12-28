@@ -135,7 +135,7 @@ public sealed class ProductImportController : Controller
                 : Path.GetFileName(file.FileName),
             ContentHash = sourceHash,
             SourceRowCount = report.Rows.Count,
-            ValidationStatus = report.Rows.Count > 0 && report.Rows.All(x => x.Errors.Count == 0)
+            ValidationStatus = report.Rows.Count > 0 && !report.HasFatalError && report.Rows.All(x => x.Errors.Count == 0)
                 ? "Ready"
                 : "Invalid",
             ValidationReportJson = JsonSerializer.Serialize(report),
@@ -202,7 +202,7 @@ public sealed class ProductImportController : Controller
             }
 
             var report = DeserializeReport(batch.ValidationReportJson);
-            if (report == null || report.Rows.Count == 0 ||
+            if (report == null || report.HasFatalError || report.Rows.Count == 0 ||
                 report.Rows.Count != batch.SourceRowCount ||
                 report.Rows.Any(x => x.Errors.Count > 0))
             {
@@ -331,6 +331,7 @@ public sealed class ProductImportController : Controller
         catch (FormatException exception)
         {
             report.Summary = exception.Message;
+            report.HasFatalError = true;
             return report;
         }
 
@@ -345,13 +346,17 @@ public sealed class ProductImportController : Controller
         for (var index = 0; index < headers.Count; index++)
         {
             if (!string.IsNullOrWhiteSpace(headers[index]) && !headerMap.TryAdd(headers[index], index))
+            {
                 report.Summary = $"Duplicate header '{headers[index]}' was found.";
+                report.HasFatalError = true;
+            }
         }
 
         var missing = RequiredHeaders.Where(x => !headerMap.ContainsKey(x)).ToList();
         if (missing.Count > 0)
         {
             report.Summary = $"Required columns missing: {string.Join(", ", missing)}.";
+            report.HasFatalError = true;
             return report;
         }
 
@@ -367,6 +372,7 @@ public sealed class ProductImportController : Controller
         if (dataRecords.Count > MaximumRows)
         {
             report.Summary = $"A maximum of {MaximumRows} products can be imported in one batch.";
+            report.HasFatalError = true;
             return report;
         }
 
@@ -387,7 +393,9 @@ public sealed class ProductImportController : Controller
             row.Barcode = Clean(Get("Barcode"));
             row.BaseUnit = Get("BaseUnit");
             row.ImageAssetReference = Clean(Get("ImageAssetReference"));
-            row.ExpiryTracked = ParseBoolean(Get("ExpiryTracked"), false);
+            if (!TryParseBoolean(Get("ExpiryTracked"), out var expiryTracked))
+                row.Errors.Add("ExpiryTracked must be true/false, yes/no or 1/0.");
+            row.ExpiryTracked = expiryTracked;
 
             if (!long.TryParse(Get("CategoryId"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var categoryId))
                 row.Errors.Add("CategoryId must be a valid integer.");
@@ -409,9 +417,12 @@ public sealed class ProductImportController : Controller
             else if (reorderProvided)
                 row.ManualReorderPoint = reorderPoint;
 
-            if (!byte.TryParse(Get("QuantityScale"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var scale))
-                scale = 0;
-            row.QuantityScale = scale;
+            var scaleText = Get("QuantityScale");
+            if (!string.IsNullOrWhiteSpace(scaleText) &&
+                !byte.TryParse(scaleText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var scale))
+                row.Errors.Add("QuantityScale must be an integer from 0 to 2.");
+            else if (byte.TryParse(scaleText, NumberStyles.Integer, CultureInfo.InvariantCulture, out scale))
+                row.QuantityScale = scale;
 
             if (!TryDecimalOptional(Get("QuantityIncrement"), out var increment, out var incrementProvided))
                 row.Errors.Add("QuantityIncrement must be a valid decimal.");
@@ -428,8 +439,11 @@ public sealed class ProductImportController : Controller
             else
                 row.MinimumOrderQuantity = minimumProvided ? minimumOrderQuantity : 1m;
 
-            if (!long.TryParse(Get("PreferredSupplierId"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var preferredSupplierId))
+            var supplierText = Get("PreferredSupplierId");
+            if (string.IsNullOrWhiteSpace(supplierText))
                 row.PreferredSupplierId = null;
+            else if (!long.TryParse(supplierText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var preferredSupplierId))
+                row.Errors.Add("PreferredSupplierId must be a valid integer or blank.");
             else
                 row.PreferredSupplierId = preferredSupplierId;
 
@@ -452,8 +466,9 @@ public sealed class ProductImportController : Controller
                 row.Errors.Add("QuantityScale must be 0, 1 or 2.");
             if (row.QuantityScale > 0 && (!row.QuantityIncrement.HasValue || row.QuantityIncrement <= 0m))
                 row.Errors.Add("QuantityIncrement must be positive when QuantityScale is greater than zero.");
-            if (row.PackQuantity <= 0m || row.MinimumOrderQuantity <= 0m)
-                row.Errors.Add("PackQuantity and MinimumOrderQuantity must be greater than zero.");
+            if (row.PackQuantity <= 0m || row.MinimumOrderQuantity <= 0m ||
+                row.PackQuantity > 999999999m || row.MinimumOrderQuantity > 999999999m)
+                row.Errors.Add("PackQuantity and MinimumOrderQuantity must be between 0.01 and 999,999,999.");
             if (row.ImageAssetReference != null && !IsValidImageReference(row.ImageAssetReference))
                 row.Errors.Add("ImageAssetReference must be a valid http(s) URL or relative path beginning with '/'.");
             if (Normalize(row.Sku).Length > 0)
@@ -605,16 +620,31 @@ public sealed class ProductImportController : Controller
         return !hasValue || decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out result);
     }
 
-    private static bool ParseBoolean(string value, bool fallback)
+    private static bool TryParseBoolean(string value, out bool result)
     {
-        if (bool.TryParse(value, out var result))
-            return result;
-        return value.Trim() switch
+        if (string.IsNullOrWhiteSpace(value))
         {
-            "1" => true,
-            "0" => false,
-            _ => fallback
-        };
+            result = false;
+            return true;
+        }
+
+        if (bool.TryParse(value, out result))
+            return true;
+
+        switch (value.Trim().ToLowerInvariant())
+        {
+            case "1":
+            case "yes":
+                result = true;
+                return true;
+            case "0":
+            case "no":
+                result = false;
+                return true;
+            default:
+                result = false;
+                return false;
+        }
     }
 
     private static bool IsValidImageReference(string value)
@@ -639,6 +669,7 @@ public sealed class ProductImportController : Controller
     private sealed class ProductImportReport
     {
         public string? Summary { get; set; }
+        public bool HasFatalError { get; set; }
         public List<ProductImportPreviewRowViewModel> Rows { get; set; } = new();
     }
 }
