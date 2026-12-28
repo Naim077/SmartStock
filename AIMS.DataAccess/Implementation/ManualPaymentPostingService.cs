@@ -257,13 +257,13 @@ public sealed class ManualPaymentPostingService
                     $"SELECT * FROM [ss].[AccountEntry] WITH (UPDLOCK,HOLDLOCK) WHERE [CustomerId]={customerOpeningId.Value} AND [EntryKind]={"CustomerOpeningBalance"} AND [Side]={"Debit"}");
                 var openingRows = await (
                     from entry in openingQuery
-                    join posting in _db.Postings on entry.PostingId equals posting.PostingId
-                    join document in _db.Documents on posting.DocumentId equals document.DocumentId
-                    join opening in _db.OpeningAccountBalances on document.DocumentId equals opening.DocumentId
+                    join openingPosting in _db.Postings on entry.PostingId equals openingPosting.PostingId
+                    join openingDocument in _db.Documents on openingPosting.DocumentId equals openingDocument.DocumentId
+                    join opening in _db.OpeningAccountBalances on openingDocument.DocumentId equals opening.DocumentId
                     where opening.CustomerId == customerOpeningId.Value &&
-                          document.DocumentKind == "OpeningAccountBalance" && document.Status == "Posted"
-                    orderby posting.PostedUtc, entry.AccountEntryId
-                    select new { Entry = entry, posting.PostedUtc })
+                          openingDocument.DocumentKind == "OpeningAccountBalance" && openingDocument.Status == "Posted"
+                    orderby openingPosting.PostedUtc, entry.AccountEntryId
+                    select new { Entry = entry, PostedUtc = openingPosting.PostedUtc })
                     .ToListAsync();
                 customerOpeningReceivables = openingRows.Select(x => (x.Entry, x.PostedUtc)).ToList();
 
