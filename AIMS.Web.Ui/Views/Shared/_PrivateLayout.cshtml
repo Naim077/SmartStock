@@ -38,6 +38,26 @@
         string.Equals(currentAction, action, StringComparison.OrdinalIgnoreCase)
             ? "page"
             : null;
+    bool CustomerNavIsActive(string section)
+    {
+        if (!string.Equals(currentController, "CustomerPortal", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var actions = section switch
+        {
+            "Products" => new[] { "Products" },
+            "Orders" => new[] { "OrderRequests", "NewOrderRequest" },
+            "Invoices" => new[] { "Invoices", "Invoice", "Payments", "Refunds" },
+            "Returns" => new[] { "Returns", "ReturnRequests", "NewReturnRequest" },
+            "Profile" => new[] { "Profile", "ChangePassword" },
+            _ => Array.Empty<string>()
+        };
+        return actions.Contains(currentAction, StringComparer.OrdinalIgnoreCase);
+    }
+    string CustomerNavClass(string section) =>
+        CustomerNavIsActive(section) ? "nav-link is-active" : "nav-link";
+    string? CustomerNavCurrent(string section) =>
+        CustomerNavIsActive(section) ? "page" : null;
 }
 <!doctype html>
 <html lang="en" data-theme="light">
@@ -302,39 +322,23 @@
                 {
                     <div class="nav-group">
                         <h2 class="sidebar-caption">Customer portal</h2>
-                        <a class="@NavActionClass("CustomerPortal", "Index")" asp-controller="CustomerPortal" asp-action="Index" aria-current="@NavActionCurrent("CustomerPortal", "Index")">
-                            <svg class="icon" aria-hidden="true"><use href="#i-grid"></use></svg>
-                            <span>Overview</span>
-                        </a>
-                        <a class="@NavActionClass("CustomerPortal", "Products")" asp-controller="CustomerPortal" asp-action="Products" aria-current="@NavActionCurrent("CustomerPortal", "Products")">
+                        <a class="@CustomerNavClass("Products")" asp-controller="CustomerPortal" asp-action="Products" aria-current="@CustomerNavCurrent("Products")">
                             <svg class="icon" aria-hidden="true"><use href="#i-box"></use></svg>
                             <span>Products</span>
                         </a>
-                        <a class="@NavActionClass("CustomerPortal", "OrderRequests")" asp-controller="CustomerPortal" asp-action="OrderRequests" aria-current="@NavActionCurrent("CustomerPortal", "OrderRequests")">
+                        <a class="@CustomerNavClass("Orders")" asp-controller="CustomerPortal" asp-action="OrderRequests" aria-current="@CustomerNavCurrent("Orders")">
                             <svg class="icon" aria-hidden="true"><use href="#i-cart"></use></svg>
-                            <span>My order requests</span>
+                            <span>My Orders</span>
                         </a>
-                        <a class="@NavActionClass("CustomerPortal", "Invoices")" asp-controller="CustomerPortal" asp-action="Invoices" aria-current="@NavActionCurrent("CustomerPortal", "Invoices")">
+                        <a class="@CustomerNavClass("Invoices")" asp-controller="CustomerPortal" asp-action="Invoices" aria-current="@CustomerNavCurrent("Invoices")">
                             <svg class="icon" aria-hidden="true"><use href="#i-receipt"></use></svg>
-                            <span>My invoices</span>
+                            <span>My Invoices</span>
                         </a>
-                        <a class="@NavActionClass("CustomerPortal", "Payments")" asp-controller="CustomerPortal" asp-action="Payments" aria-current="@NavActionCurrent("CustomerPortal", "Payments")">
-                            <svg class="icon" aria-hidden="true"><use href="#i-credit-card"></use></svg>
-                            <span>My payments</span>
-                        </a>
-                        <a class="@NavActionClass("CustomerPortal", "Refunds")" asp-controller="CustomerPortal" asp-action="Refunds" aria-current="@NavActionCurrent("CustomerPortal", "Refunds")">
-                            <svg class="icon" aria-hidden="true"><use href="#i-credit-card"></use></svg>
-                            <span>My refunds</span>
-                        </a>
-                        <a class="@NavActionClass("CustomerPortal", "ReturnRequests")" asp-controller="CustomerPortal" asp-action="ReturnRequests" aria-current="@NavActionCurrent("CustomerPortal", "ReturnRequests")">
+                        <a class="@CustomerNavClass("Returns")" asp-controller="CustomerPortal" asp-action="Returns" aria-current="@CustomerNavCurrent("Returns")">
                             <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
-                            <span>My return requests</span>
+                            <span>My Returns</span>
                         </a>
-                        <a class="@NavActionClass("CustomerPortal", "Returns")" asp-controller="CustomerPortal" asp-action="Returns" aria-current="@NavActionCurrent("CustomerPortal", "Returns")">
-                            <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
-                            <span>My returns</span>
-                        </a>
-                        <a class="@NavActionClass("CustomerPortal", "Profile")" asp-controller="CustomerPortal" asp-action="Profile" aria-current="@NavActionCurrent("CustomerPortal", "Profile")">
+                        <a class="@CustomerNavClass("Profile")" asp-controller="CustomerPortal" asp-action="Profile" aria-current="@CustomerNavCurrent("Profile")">
                             <svg class="icon" aria-hidden="true"><use href="#i-users"></use></svg>
                             <span>Profile</span>
                         </a>
