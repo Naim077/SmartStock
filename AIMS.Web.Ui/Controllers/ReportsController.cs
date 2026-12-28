@@ -784,7 +784,10 @@ public class ReportsController : Controller
         var ids = entries.Select(x => x.AccountEntryId).ToArray();
         var allocations = ids.Length == 0 ? new Dictionary<long, decimal>() :
             await _db.AccountAllocations.AsNoTracking()
-                .Where(x => ids.Contains(x.DebitEntryId) && x.AllocatedUtc < asOfDate.AddDays(1))
+                .Where(x => ids.Contains(x.DebitEntryId) &&
+                            x.AllocatedUtc < asOfDate.AddDays(1) &&
+                            x.ReversesAllocationId == null &&
+                            !_db.AccountAllocations.Any(reversal => reversal.ReversesAllocationId == x.AllocationId))
                 .GroupBy(x => x.DebitEntryId)
                 .Select(g => new { Id = g.Key, Amount = g.Sum(x => x.Amount) })
                 .ToDictionaryAsync(x => x.Id, x => x.Amount);
@@ -839,7 +842,10 @@ public class ReportsController : Controller
         var ids = entries.Select(x => x.AccountEntryId).ToArray();
         var allocations = ids.Length == 0 ? new Dictionary<long, decimal>() :
             await _db.AccountAllocations.AsNoTracking()
-                .Where(x => ids.Contains(x.CreditEntryId) && x.AllocatedUtc < asOfDate.AddDays(1))
+                .Where(x => ids.Contains(x.CreditEntryId) &&
+                            x.AllocatedUtc < asOfDate.AddDays(1) &&
+                            x.ReversesAllocationId == null &&
+                            !_db.AccountAllocations.Any(reversal => reversal.ReversesAllocationId == x.AllocationId))
                 .GroupBy(x => x.CreditEntryId)
                 .Select(g => new { Id = g.Key, Amount = g.Sum(x => x.Amount) })
                 .ToDictionaryAsync(x => x.Id, x => x.Amount);
