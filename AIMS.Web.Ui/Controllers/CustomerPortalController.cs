@@ -101,6 +101,8 @@ public sealed class CustomerPortalController : Controller
         if (customer == null)
             return Forbid();
 
+        ViewBag.IsReadOnly = !customer.IsActive;
+
         var products = await _db.Products.AsNoTracking()
             .Where(x => x.IsActive)
             .OrderBy(x => x.Name)
@@ -148,6 +150,8 @@ public sealed class CustomerPortalController : Controller
         var customer = await GetLinkedCustomerAsync();
         if (customer == null)
             return Forbid();
+
+        ViewBag.IsReadOnly = !customer.IsActive;
 
         var requests = await _db.CustomerOrderRequests.AsNoTracking()
             .Where(x => x.CustomerId == customer.CustomerId)
@@ -693,6 +697,8 @@ public sealed class CustomerPortalController : Controller
         var customer = await GetLinkedCustomerAsync();
         if (customer == null)
             return Forbid();
+
+        ViewBag.IsReadOnly = !customer.IsActive;
 
         var requests = await (
             from request in _db.CustomerReturnRequests.AsNoTracking()
