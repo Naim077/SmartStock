@@ -85,11 +85,11 @@
         <div class="card-header"><h2 class="card-title">Ledger allocations</h2></div>
         <div class="table-wrap">
             <table class="data-table">
-                <thead><tr><th>Source document</th><th>Type</th><th>Posting date</th><th>Allocation</th><th>Amount</th></tr></thead>
+                <thead><tr><th>Source document</th><th>Type</th><th>Posting date</th><th>Allocation</th><th>Status</th><th>Amount</th></tr></thead>
                 <tbody>
                     @if (!Model.Allocations.Any())
                     {
-                        <tr><td colspan="5">No ledger allocations are linked to this payment.</td></tr>
+                        <tr><td colspan="6">No ledger allocations are linked to this payment.</td></tr>
                     }
                     @foreach (var allocation in Model.Allocations)
                     {
@@ -98,6 +98,7 @@
                             <td>@allocation.SourceDocumentKind</td>
                             <td>@allocation.PostedUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
                             <td>@allocation.AllocationKind</td>
+                            <td><span class="status">@(allocation.IsReversed ? "Reversed" : "Active")</span></td>
                             <td>@Model.Document.CurrencyCode @allocation.Amount.ToString("N2")</td>
                         </tr>
                     }
