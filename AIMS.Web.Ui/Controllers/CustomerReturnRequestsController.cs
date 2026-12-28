@@ -26,13 +26,18 @@ public sealed class CustomerReturnRequestsController : Controller
     public async Task<IActionResult> Index(string? status, int page = 1)
     {
         status = string.IsNullOrWhiteSpace(status) ? "Submitted" : status;
+        var isOwner = User.IsInRole("Owner");
+        var allowedWarehouseIds = isOwner
+            ? new HashSet<long>()
+            : await GetAccessibleWarehouseIdsAsync();
         const int pageSize = 10;
         var requestQuery =
             from request in _db.CustomerReturnRequests.AsNoTracking()
             join customer in _db.Customers.AsNoTracking() on request.CustomerId equals customer.CustomerId
             join sale in _db.Sales.AsNoTracking() on request.OriginalSaleId equals sale.DocumentId
             join invoice in _db.Documents.AsNoTracking() on sale.DocumentId equals invoice.DocumentId
-            where string.IsNullOrWhiteSpace(status) || status == "All" || request.Status == status
+            where (isOwner || allowedWarehouseIds.Contains(sale.WarehouseId)) &&
+                  (string.IsNullOrWhiteSpace(status) || status == "All" || request.Status == status)
             select new
             {
                 Request = request,
