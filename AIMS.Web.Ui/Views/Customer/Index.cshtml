@@ -7,6 +7,7 @@
     var search = ViewBag.Search as string ?? "";
     var selectedStatus = ViewBag.SelectedStatus as string ?? "All";
     var selectedType = ViewBag.SelectedType as string ?? "All";
+    var pendingInvitationUserIds = ViewBag.PendingInvitationUserIds as HashSet<Guid> ?? new HashSet<Guid>();
 }
 
 <link rel="stylesheet" href="~/css/Customer/Customer.css" asp-append-version="true" />
@@ -178,7 +179,20 @@
                                         }
                                         else if (customer.UserId.HasValue)
                                         {
-                                            <span class="customer-status active" title="Customer portal account linked">Portal linked</span>
+                                            if (pendingInvitationUserIds.Contains(customer.UserId.Value))
+                                            {
+                                                <span class="customer-status inactive" title="Invitation generated; customer has not accepted it">Invitation pending</span>
+                                                <form asp-controller="Customer" asp-action="ResendInvitation" asp-route-id="@customer.CustomerId" method="post">
+                                                    @Html.AntiForgeryToken()
+                                                    <button type="submit" title="Generate a fresh invitation link" aria-label="Resend invitation to @customer.Name">
+                                                        <svg class="icon" aria-hidden="true"><use href="#i-mail"></use></svg>
+                                                    </button>
+                                                </form>
+                                            }
+                                            else
+                                            {
+                                                <span class="customer-status active" title="Customer portal account linked">Portal linked</span>
+                                            }
                                         }
                                         <form asp-controller="Customer" asp-action="ToggleStatus" asp-route-id="@customer.CustomerId" method="post">
                                             @Html.AntiForgeryToken()
