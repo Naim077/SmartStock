@@ -1,7 +1,10 @@
 ﻿@model AIMS.Web.Ui.Models.RegisterViewModel
 @{
     Layout = null;
-    ViewData["Title"] = "Create account | SmartStock";
+    var isInitialOwnerBootstrap = ViewBag.IsInitialOwnerBootstrap == true;
+    ViewData["Title"] = isInitialOwnerBootstrap
+        ? "Create Owner account | SmartStock"
+        : "Create customer account | SmartStock";
 }
 <!DOCTYPE html>
 <html lang="en">
@@ -47,9 +50,18 @@
 
     <main class="login-panel register-panel" id="register-main">
         <div class="login-form register-form">
-            <span class="eyebrow form-eyebrow">Get started with SmartStock</span>
-            <h2>Create your account.</h2>
-            <p>Set up your workspace and take control of your inventory.</p>
+            @if (isInitialOwnerBootstrap)
+            {
+                <span class="eyebrow form-eyebrow">Initial administrator setup</span>
+                <h2>Create the Owner account.</h2>
+                <p>This is the first account in your empty SmartStock database and will receive full Owner access.</p>
+            }
+            else
+            {
+                <span class="eyebrow form-eyebrow">Join SmartStock</span>
+                <h2>Create your customer account.</h2>
+                <p>Register to browse products and access the customer portal. An Owner can change your role later.</p>
+            }
 
             <form asp-controller="Account" asp-action="Register" method="post">
                 @Html.AntiForgeryToken()
@@ -99,7 +111,7 @@
                 </div>
 
                 <button class="sign-in-button register-button" type="submit">
-                    <span>Create account</span>
+                    <span>@(isInitialOwnerBootstrap ? "Create Owner account" : "Create customer account")</span>
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6" /></svg>
                 </button>
             </form>
