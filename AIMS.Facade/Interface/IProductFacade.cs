@@ -9,6 +9,7 @@ namespace AIMS.Facade.Interface
         Task<List<Product>> GetProductsAsync();
         Task<Product?> GetProductByIdAsync(long productId);
         Task AddProductAsync(Product product);
+        Task AddProductsAsync(IReadOnlyCollection<Product> products);
         Task<bool> UpdateProductAsync(Product product);
         Task<bool> DeleteProductAsync(long productId);
     }
