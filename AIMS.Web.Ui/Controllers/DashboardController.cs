@@ -276,23 +276,98 @@ public class DashboardController : Controller
                  doc.Status.Equals("PartiallyReceived", StringComparison.OrdinalIgnoreCase)))
             .ToList();
 
-        var saleIds = sales.Select(x => x.DocumentId).ToHashSet();
-        var poIds = purchaseOrders.Select(x => x.DocumentId).ToHashSet();
+        var activity = new List<DashboardActivityViewModel>();
 
-        var activity = docs
-            .Where(x => saleIds.Contains(x.DocumentId) || poIds.Contains(x.DocumentId))
-            .Where(x => !User.IsInRole("Sales Staff") || saleIds.Contains(x.DocumentId))
-            .OrderByDescending(x => x.CreatedUtc)
-            .Take(8)
-            .Select(doc => new DashboardActivityViewModel
+        // Sales Staff see only their own sales. Storekeepers do not receive sales
+        // or purchase-order activity in the dashboard.
+        if (!User.IsInRole("Storekeeper"))
+        {
+            var saleIds = sales.Select(x => x.DocumentId).ToHashSet();
+            var poIds = purchaseOrders.Select(x => x.DocumentId).ToHashSet();
+
+            activity.AddRange(docs
+                .Where(x => saleIds.Contains(x.DocumentId) || poIds.Contains(x.DocumentId))
+                .Where(x => !User.IsInRole("Sales Staff") || saleIds.Contains(x.DocumentId))
+                .OrderByDescending(x => x.CreatedUtc)
+                .Take(8)
+                .Select(doc => new DashboardActivityViewModel
+                {
+                    Reference = string.IsNullOrWhiteSpace(doc.DocumentNo)
+                        ? $"{doc.DocumentKind}-{doc.DocumentId}"
+                        : doc.DocumentNo,
+                    Type = doc.DocumentKind,
+                    Status = doc.Status,
+                    CreatedLocal = ToLocal(doc.CreatedUtc, zone)
+                }));
+        }
+
+        // Receiving and stock-control activity is visible only to roles allowed
+        // to operate on the corresponding warehouses. Sales Staff do not see it.
+        if (!User.IsInRole("Sales Staff"))
+        {
+            var receiptActivity = await (
+                from receipt in _db.GoodsReceipts.AsNoTracking()
+                join purchaseOrder in _db.PurchaseOrders.AsNoTracking()
+                    on receipt.PurchaseOrderId equals purchaseOrder.DocumentId
+                join document in _db.Documents.AsNoTracking()
+                    on receipt.DocumentId equals document.DocumentId
+                where allowedWarehouseIds.Contains(purchaseOrder.WarehouseId)
+                orderby document.CreatedUtc descending
+                select new
+                {
+                    receipt.DocumentId,
+                    document.DocumentNo,
+                    document.Status,
+                    document.CreatedUtc
+                })
+                .Take(8)
+                .ToListAsync();
+
+            activity.AddRange(receiptActivity.Select(row => new DashboardActivityViewModel
             {
-                Reference = string.IsNullOrWhiteSpace(doc.DocumentNo)
-                    ? $"{doc.DocumentKind}-{doc.DocumentId}"
-                    : doc.DocumentNo,
-                Type = doc.DocumentKind,
-                Status = doc.Status,
-                CreatedLocal = ToLocal(doc.CreatedUtc, zone)
-            })
+                Reference = string.IsNullOrWhiteSpace(row.DocumentNo) ? $"GRN-{row.DocumentId}" : row.DocumentNo,
+                Type = "Goods receipt",
+                Status = row.Status,
+                CreatedLocal = ToLocal(row.CreatedUtc, zone)
+            }));
+
+            var stockChangeActivity = await (
+                from change in _db.StockChanges.AsNoTracking()
+                join document in _db.Documents.AsNoTracking()
+                    on change.DocumentId equals document.DocumentId
+                where change.WarehouseId.HasValue &&
+                      allowedWarehouseIds.Contains(change.WarehouseId.Value) &&
+                      document.DocumentKind == "StockChange"
+                orderby document.CreatedUtc descending
+                select new
+                {
+                    change.DocumentId,
+                    change.ChangeKind,
+                    document.DocumentNo,
+                    document.Status,
+                    document.CreatedUtc
+                })
+                .Take(8)
+                .ToListAsync();
+
+            activity.AddRange(stockChangeActivity.Select(row => new DashboardActivityViewModel
+            {
+                Reference = string.IsNullOrWhiteSpace(row.DocumentNo)
+                    ? $"STK-{row.DocumentId}"
+                    : row.DocumentNo,
+                Type = string.Equals(row.ChangeKind, "CountAdjustment", StringComparison.OrdinalIgnoreCase)
+                    ? "Physical count"
+                    : string.Equals(row.ChangeKind, "Transfer", StringComparison.OrdinalIgnoreCase)
+                        ? "Stock transfer"
+                        : "Stock adjustment",
+                Status = row.Status,
+                CreatedLocal = ToLocal(row.CreatedUtc, zone)
+            }));
+        }
+
+        activity = activity
+            .OrderByDescending(x => x.CreatedLocal)
+            .Take(8)
             .ToList();
 
         return View(new DashboardViewModel
