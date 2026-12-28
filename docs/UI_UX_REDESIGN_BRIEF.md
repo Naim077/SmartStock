@@ -44,6 +44,11 @@ Redesign the existing SmartStock ASP.NET Core MVC application into a cohesive, p
 ## Implementation status — 28 December 2026
 
 Applied to this branch:
+- Replaced the ASP.NET starter Home, Privacy and Error pages with branded SmartStock public pages and a public shell whose browser title is "SmartStock".
+- Moved Access Denied into the signed-in workspace layout.
+- Added shared styles for form-field, form-row, form-stack, form-hint, card-footer, grid-two, grid-2 and grid-3, with responsive breakpoints for narrow screens.
+- Added role-aware Inventory Workflows cards and hid approval/posting affordances from Sales Staff and Storekeeper where the role matrix does not authorize them.
+- Limited the Customer portal's primary navigation to Products, My Orders, My Invoices, My Returns and Profile; payment/refund records are linked from My Invoices and return requests from My Returns.
 - Shared light/dark design tokens and reusable workspace styling in `AIMS.Web.Ui/wwwroot/css/styles.css`.
 - Responsive dashboard redesign using `DashboardViewModel` with real ledger-backed metrics, including 30-day gross margin (Owner/Manager), top-five products over 30 days (Owner/Manager), and an accessible 30-day posted sales trend chart with daily data table (Owner/Manager/Sales Staff, role/warehouse scoped).
 - Dashboard financial summaries and recent aggregate transaction records restricted in the view to Owner/Manager; server-side authorization remains the security boundary.
