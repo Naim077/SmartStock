@@ -318,6 +318,15 @@ public sealed class CustomerReturnRequestsController : Controller
             await tx.RollbackAsync();
             return NotFound();
         }
+
+        var originalSale = await _db.Sales.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.DocumentId == request.OriginalSaleId);
+        if (originalSale == null || !await CanAccessWarehouseAsync(originalSale.WarehouseId))
+        {
+            await tx.RollbackAsync();
+            return Forbid();
+        }
+
         if (request.Status != "Submitted")
         {
             await tx.RollbackAsync();
@@ -334,6 +343,22 @@ public sealed class CustomerReturnRequestsController : Controller
         await tx.CommitAsync();
         TempData["SuccessMessage"] = "Return request rejected. The customer can see the reason.";
         return RedirectToAction(nameof(Index));
+    }
+
+    private async Task<HashSet<long>> GetAccessibleWarehouseIdsAsync()
+    {
+        var warehouses = await _warehouses.GetWarehousesAsync();
+        if (User.IsInRole("Owner"))
+            return warehouses.Select(x => x.WarehouseId).ToHashSet();
+
+        var actor = ActorId();
+        if (actor == Guid.Empty)
+            return new HashSet<long>();
+
+        var assigned = (await _warehouses.GetAssignedWarehouseIdsAsync(actor)).ToHashSet();
+        return warehouses.Where(x => assigned.Contains(x.WarehouseId))
+            .Select(x => x.WarehouseId)
+            .ToHashSet();
     }
 
     private async Task<bool> CanAccessWarehouseAsync(long warehouseId)
