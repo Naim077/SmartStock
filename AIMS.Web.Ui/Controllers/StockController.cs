@@ -801,9 +801,7 @@ public class StockController : Controller
             availableByBatch.GetValueOrDefault(batch.ProductBatchId))).ToList();
 
         var today = DateTime.UtcNow.Date;
-        var recommendation = BatchAllocationPlanner.Recommend(
-            product.ExpiryTracked, candidates, 1m, today);
-        var recommendedBatchIds = BatchAllocationPlanner.OrderBatches(
+        var orderedRecommendedBatches = BatchAllocationPlanner.OrderBatches(
                 candidates.Where(candidate =>
                         candidate.AvailableQuantity > 0m &&
                         (!product.ExpiryTracked || candidate.Batch.ExpiryDate.HasValue) &&
@@ -811,19 +809,15 @@ public class StockController : Controller
                          candidate.Batch.ExpiryDate.Value.Date >= today))
                     .Select(candidate => candidate.Batch),
                 product.ExpiryTracked)
+            .ToList();
+        var recommendedBatchIds = orderedRecommendedBatches
             .Select(batch => batch.ProductBatchId)
             .ToHashSet();
-        var recommendedBatchId = recommendation.Lines.FirstOrDefault()?.ProductBatchId;
+        var recommendedBatchId = orderedRecommendedBatches.FirstOrDefault()?.ProductBatchId;
 
-        var orderedBatches = batches
-            .Where(batch => recommendedBatchIds.Contains(batch.ProductBatchId))
-            .OrderBy(batch => BatchAllocationPlanner.OrderBatches(
-                    candidates.Where(candidate => recommendedBatchIds.Contains(candidate.Batch.ProductBatchId))
-                        .Select(candidate => candidate.Batch),
-                    product.ExpiryTracked)
-                .Select(batch => batch.ProductBatchId)
-                .ToList()
-                .IndexOf(batch.ProductBatchId))
+        // Keep every batch available for adjustment/count operations, but place
+        // the current FEFO/FIFO issue recommendations at the top of the selector.
+        var orderedBatches = orderedRecommendedBatches
             .Concat(batches.Where(batch => !recommendedBatchIds.Contains(batch.ProductBatchId))
                 .OrderBy(batch => batch.ExpiryDate.HasValue ? 0 : 1)
                 .ThenBy(batch => batch.ExpiryDate ?? DateTime.MaxValue)
