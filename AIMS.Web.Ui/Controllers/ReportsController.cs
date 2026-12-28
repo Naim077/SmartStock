@@ -761,7 +761,7 @@ public class ReportsController : Controller
     private async Task<CustomerDueReportViewModel> BuildCustomerDuesAsync(DateTime asOfDate)
     {
         var accessible = await GetAccessibleWarehouseIdsAsync();
-        var entries = await (
+        var customerEntryQuery =
             from entry in _db.AccountEntries.AsNoTracking()
             join posting in _db.Postings.AsNoTracking() on entry.PostingId equals posting.PostingId
             join document in _db.Documents.AsNoTracking() on posting.DocumentId equals document.DocumentId
@@ -769,7 +769,6 @@ public class ReportsController : Controller
             where entry.CustomerId != null && entry.EntryKind == "CustomerInvoice" &&
                   entry.Side == "Debit" && document.Status == "Posted" &&
                   posting.BusinessDate < asOfDate.AddDays(1) && accessible.Contains(sale.WarehouseId)
-            orderby posting.BusinessDate descending
             select new
             {
                 entry.AccountEntryId,
@@ -779,7 +778,38 @@ public class ReportsController : Controller
                 posting.BusinessDate,
                 document.CurrencyCode,
                 entry.Amount
-            }).ToListAsync();
+            };
+
+        // Opening balances have no warehouse assignment. They are visible in this
+        // cross-warehouse finance report only to the Owner, not Managers.
+        if (User.IsInRole("Owner"))
+        {
+            var openingCustomerEntries =
+                from entry in _db.AccountEntries.AsNoTracking()
+                join posting in _db.Postings.AsNoTracking() on entry.PostingId equals posting.PostingId
+                join document in _db.Documents.AsNoTracking() on posting.DocumentId equals document.DocumentId
+                join opening in _db.OpeningAccountBalances.AsNoTracking() on document.DocumentId equals opening.DocumentId
+                where entry.CustomerId != null && entry.EntryKind == "CustomerOpeningBalance" &&
+                      entry.Side == "Debit" && opening.CustomerId == entry.CustomerId &&
+                      document.DocumentKind == "OpeningAccountBalance" && document.Status == "Posted" &&
+                      posting.BusinessDate < asOfDate.AddDays(1)
+                select new
+                {
+                    entry.AccountEntryId,
+                    CustomerId = entry.CustomerId!.Value,
+                    InvoiceId = document.DocumentId,
+                    InvoiceNumber = "Opening balance · " + opening.SourceReference,
+                    posting.BusinessDate,
+                    document.CurrencyCode,
+                    entry.Amount
+                };
+            customerEntryQuery = customerEntryQuery.Concat(openingCustomerEntries);
+        }
+
+        var entries = await customerEntryQuery
+            .OrderByDescending(x => x.BusinessDate)
+            .ThenByDescending(x => x.AccountEntryId)
+            .ToListAsync();
 
         var ids = entries.Select(x => x.AccountEntryId).ToArray();
         var allocations = ids.Length == 0 ? new Dictionary<long, decimal>() :
@@ -820,7 +850,7 @@ public class ReportsController : Controller
     private async Task<SupplierPayableReportViewModel> BuildSupplierPayablesAsync(DateTime asOfDate)
     {
         var accessible = await GetAccessibleWarehouseIdsAsync();
-        var entries = await (
+        var supplierEntryQuery =
             from entry in _db.AccountEntries.AsNoTracking()
             join posting in _db.Postings.AsNoTracking() on entry.PostingId equals posting.PostingId
             join document in _db.Documents.AsNoTracking() on posting.DocumentId equals document.DocumentId
@@ -831,13 +861,40 @@ public class ReportsController : Controller
                   entry.Side == "Credit" &&
                   (document.Status == "Posted" || document.Status == "Reversed") &&
                   posting.BusinessDate < asOfDate.AddDays(1) && accessible.Contains(order.WarehouseId)
-            orderby posting.BusinessDate descending
             select new
             {
                 entry.AccountEntryId, SupplierId = supplier.SupplierId, SupplierName = supplier.Name,
                 ReceiptId = document.DocumentId, ReceiptNumber = document.DocumentNo ?? ("GRN-" + document.DocumentId),
                 posting.BusinessDate, document.CurrencyCode, entry.Amount
-            }).ToListAsync();
+            };
+
+        // Opening payables are business-wide and have no warehouse association.
+        // Only the Owner may see them in this cross-warehouse statement.
+        if (User.IsInRole("Owner"))
+        {
+            var openingSupplierEntries =
+                from entry in _db.AccountEntries.AsNoTracking()
+                join posting in _db.Postings.AsNoTracking() on entry.PostingId equals posting.PostingId
+                join document in _db.Documents.AsNoTracking() on posting.DocumentId equals document.DocumentId
+                join opening in _db.OpeningAccountBalances.AsNoTracking() on document.DocumentId equals opening.DocumentId
+                join supplier in _db.Suppliers.AsNoTracking() on entry.SupplierId equals supplier.SupplierId
+                where entry.SupplierId != null && entry.EntryKind == "SupplierOpeningBalance" &&
+                      entry.Side == "Credit" && opening.SupplierId == entry.SupplierId &&
+                      document.DocumentKind == "OpeningAccountBalance" && document.Status == "Posted" &&
+                      posting.BusinessDate < asOfDate.AddDays(1)
+                select new
+                {
+                    entry.AccountEntryId, SupplierId = supplier.SupplierId, SupplierName = supplier.Name,
+                    ReceiptId = document.DocumentId, ReceiptNumber = "Opening payable · " + opening.SourceReference,
+                    posting.BusinessDate, document.CurrencyCode, entry.Amount
+                };
+            supplierEntryQuery = supplierEntryQuery.Concat(openingSupplierEntries);
+        }
+
+        var entries = await supplierEntryQuery
+            .OrderByDescending(x => x.BusinessDate)
+            .ThenByDescending(x => x.AccountEntryId)
+            .ToListAsync();
 
         var ids = entries.Select(x => x.AccountEntryId).ToArray();
         var allocations = ids.Length == 0 ? new Dictionary<long, decimal>() :
