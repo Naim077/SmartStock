@@ -80,6 +80,11 @@
                                     <a asp-action="ReverseReceipt" asp-route-id="@receipt.DocumentId"
                                        class="button button-secondary button-sm">Reverse receipt</a>
                                 }
+                                else if (document.Status == "Reversed" && canReverse)
+                                {
+                                    <a asp-action="ReverseReceipt" asp-route-id="@receipt.DocumentId"
+                                       class="button button-secondary button-sm">View reversal</a>
+                                }
                                 else if (document.Status == "Reversed")
                                 {
                                     <span class="text-muted">Reversed</span>
