@@ -704,6 +704,90 @@ public class SalesController : Controller
     private static bool IsDraft(Document document) =>
         document.Status.Equals("Draft", StringComparison.OrdinalIgnoreCase);
 
+    private void ValidateCheckoutPayment(
+        SaleEntryViewModel model,
+        Customer customer,
+        decimal saleTotal)
+    {
+        saleTotal = Money(saleTotal);
+        if (saleTotal <= 0m)
+        {
+            ModelState.AddModelError(nameof(model.Lines), "A sale must have a positive amount after discounts.");
+            return;
+        }
+
+        // Walk-in accounts cannot carry a receivable. Their full invoice amount
+        // is settled as part of the sale-posting transaction.
+        if (customer.IsWalkIn)
+            model.CheckoutPaymentAmount = saleTotal;
+        else if (model.CheckoutPaymentAmount < 0m || model.CheckoutPaymentAmount > saleTotal)
+            ModelState.AddModelError(nameof(model.CheckoutPaymentAmount),
+                $"Checkout payment must be between 0.00 and the invoice total ({saleTotal:N2}).");
+
+        var paymentAmount = customer.IsWalkIn ? saleTotal : Money(model.CheckoutPaymentAmount);
+        if (paymentAmount <= 0m)
+        {
+            model.CheckoutPaymentAmount = 0m;
+            model.CheckoutPaymentMethod = null;
+            model.CheckoutPaymentReference = null;
+            model.CheckoutCashTenderedAmount = null;
+            return;
+        }
+
+        if (model.CheckoutPaymentMethod is not ("Cash" or "BankTransfer" or "Cheque"))
+        {
+            ModelState.AddModelError(nameof(model.CheckoutPaymentMethod),
+                "Select Cash, Bank Transfer, or Cheque for the checkout payment.");
+            return;
+        }
+
+        model.CheckoutPaymentAmount = paymentAmount;
+        model.CheckoutPaymentReference = string.IsNullOrWhiteSpace(model.CheckoutPaymentReference)
+            ? null
+            : model.CheckoutPaymentReference.Trim();
+
+        if (model.CheckoutPaymentMethod == "Cash")
+        {
+            if (!model.CheckoutCashTenderedAmount.HasValue ||
+                model.CheckoutCashTenderedAmount.Value < paymentAmount)
+                ModelState.AddModelError(nameof(model.CheckoutCashTenderedAmount),
+                    "Cash received must be at least the checkout payment amount.");
+        }
+        else
+        {
+            model.CheckoutCashTenderedAmount = null;
+            if (string.IsNullOrWhiteSpace(model.CheckoutPaymentReference))
+                ModelState.AddModelError(nameof(model.CheckoutPaymentReference),
+                    "A bank-transfer or cheque reference is required.");
+        }
+
+        if (model.CheckoutPaymentReference?.Length > 200)
+            ModelState.AddModelError(nameof(model.CheckoutPaymentReference),
+                "Payment reference cannot exceed 200 characters.");
+    }
+
+    private async Task<Dictionary<long, decimal>> GetCurrentUnitCostsAsync(
+        long warehouseId,
+        IReadOnlyCollection<SaleLine> lines)
+    {
+        var productIds = lines.Select(x => x.ProductId).Distinct().ToArray();
+        var products = await _db.Products.AsNoTracking()
+            .Where(x => productIds.Contains(x.ProductId))
+            .ToDictionaryAsync(x => x.ProductId);
+        var balances = await _db.ProductStockBalances.AsNoTracking()
+            .Where(x => x.WarehouseId == warehouseId && productIds.Contains(x.ProductId))
+            .ToDictionaryAsync(x => x.ProductId);
+
+        return products.ToDictionary(
+            pair => pair.Key,
+            pair =>
+            {
+                if (balances.TryGetValue(pair.Key, out var balance) && balance.Quantity > 0m)
+                    return Money(balance.InventoryValue / balance.Quantity);
+                return Money(pair.Value.DefaultPurchaseUnitCost);
+            });
+    }
+
     private void ValidateSaleLines(SaleEntryViewModel model)
     {
         if (model.Lines.Count == 0)
