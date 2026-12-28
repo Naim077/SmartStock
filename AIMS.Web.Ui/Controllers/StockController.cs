@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using AIMS.DataAccess;
+using AIMS.DataAccess.Implementation;
 using AIMS.Entities;
 using AIMS.Facade.Interface;
 using AIMS.Web.Ui.Models;
@@ -775,26 +776,13 @@ public class StockController : Controller
         if (!allowedWarehouseIds.Contains(warehouseId))
             return Forbid();
 
-        var productIsActive = await _db.Products.AsNoTracking()
-            .AnyAsync(x => x.ProductId == productId && x.IsActive);
-        if (!productIsActive)
+        var product = await _db.Products.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.ProductId == productId && x.IsActive);
+        if (product == null)
             return NotFound();
 
         var batches = await _db.ProductBatches.AsNoTracking()
             .Where(x => x.ProductId == productId && x.WarehouseId == warehouseId)
-            .OrderByDescending(x => x.ExpiryDate)
-            .ThenBy(x => x.BatchNumber)
-            .ThenBy(x => x.ProductBatchId)
-            .Select(x => new
-            {
-                x.ProductBatchId,
-                x.ProductId,
-                x.WarehouseId,
-                x.IsUnbatched,
-                x.BatchNumber,
-                x.ExpiryDate,
-                x.FirstReceivedUtc
-            })
             .ToListAsync();
 
         var batchIds = batches.Select(x => x.ProductBatchId).ToArray();
@@ -804,7 +792,46 @@ public class StockController : Controller
                 .Where(x => batchIds.Contains(x.ProductBatchId))
                 .ToListAsync();
 
-        var options = batches.Select(batch =>
+        var availableByBatch = balances
+            .Where(x => x.Bucket.Equals("Available", StringComparison.OrdinalIgnoreCase))
+            .GroupBy(x => x.ProductBatchId)
+            .ToDictionary(group => group.Key, group => group.Sum(x => x.Quantity));
+        var candidates = batches.Select(batch => new BatchAllocationCandidate(
+            batch,
+            availableByBatch.GetValueOrDefault(batch.ProductBatchId))).ToList();
+
+        var today = DateTime.UtcNow.Date;
+        var recommendation = BatchAllocationPlanner.Recommend(
+            product.ExpiryTracked, candidates, 1m, today);
+        var recommendedBatchIds = BatchAllocationPlanner.OrderBatches(
+                candidates.Where(candidate =>
+                        candidate.AvailableQuantity > 0m &&
+                        (!product.ExpiryTracked || candidate.Batch.ExpiryDate.HasValue) &&
+                        (!candidate.Batch.ExpiryDate.HasValue ||
+                         candidate.Batch.ExpiryDate.Value.Date >= today))
+                    .Select(candidate => candidate.Batch),
+                product.ExpiryTracked)
+            .Select(batch => batch.ProductBatchId)
+            .ToHashSet();
+        var recommendedBatchId = recommendation.Lines.FirstOrDefault()?.ProductBatchId;
+
+        var orderedBatches = batches
+            .Where(batch => recommendedBatchIds.Contains(batch.ProductBatchId))
+            .OrderBy(batch => BatchAllocationPlanner.OrderBatches(
+                    candidates.Where(candidate => recommendedBatchIds.Contains(candidate.Batch.ProductBatchId))
+                        .Select(candidate => candidate.Batch),
+                    product.ExpiryTracked)
+                .Select(batch => batch.ProductBatchId)
+                .ToList()
+                .IndexOf(batch.ProductBatchId))
+            .Concat(batches.Where(batch => !recommendedBatchIds.Contains(batch.ProductBatchId))
+                .OrderBy(batch => batch.ExpiryDate.HasValue ? 0 : 1)
+                .ThenBy(batch => batch.ExpiryDate ?? DateTime.MaxValue)
+                .ThenBy(batch => batch.FirstReceivedUtc ?? DateTime.MaxValue)
+                .ThenBy(batch => batch.ProductBatchId))
+            .ToList();
+
+        var options = orderedBatches.Select(batch =>
         {
             var rows = balances.Where(x => x.ProductBatchId == batch.ProductBatchId).ToList();
             var available = rows
@@ -819,13 +846,26 @@ public class StockController : Controller
             var expiry = batch.ExpiryDate.HasValue
                 ? $" · Expires {batch.ExpiryDate.Value:dd MMM yyyy}"
                 : string.Empty;
+            var isExpired = batch.ExpiryDate.HasValue && batch.ExpiryDate.Value.Date < today;
+            var missingRequiredExpiry = product.ExpiryTracked && !batch.ExpiryDate.HasValue;
+            var isRecommended = batch.ProductBatchId == recommendedBatchId;
+            var status = isRecommended
+                ? "★ Recommended for issue · "
+                : isExpired
+                    ? "Expired · "
+                    : missingRequiredExpiry
+                        ? "Expiry date missing · "
+                        : string.Empty;
 
             return new
             {
                 batch.ProductBatchId,
                 batch.ProductId,
                 batch.WarehouseId,
-                label = $"{identity}{expiry} · Available {available:N2} · Damaged {damaged:N2}",
+                label = $"{status}{identity}{expiry} · Available {available:N2} · Damaged {damaged:N2}",
+                isRecommendedForIssue = isRecommended,
+                isExpired,
+                missingRequiredExpiry,
                 availableQuantity = available,
                 damagedQuantity = damaged,
                 totalQuantity = rows.Sum(x => x.Quantity),
