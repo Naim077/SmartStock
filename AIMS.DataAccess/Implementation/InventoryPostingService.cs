@@ -635,12 +635,22 @@ public sealed class InventoryPostingService : IInventoryPostingService
             return "The customer's configured credit limit is invalid.";
 
         var currentCustomerDue = await CustomerLedgerBalance.GetOutstandingAsync(_db, customer.CustomerId);
-        var projectedCustomerDue = Money(currentCustomerDue + sale.TotalAmount - checkoutAmount);
-        if (projectedCustomerDue > customer.CreditLimit)
+        CustomerCreditLimitAssessment creditAssessment;
+        try
         {
-            return $"Credit limit exceeded for {customer.Name}. Current balance due: {currentCustomerDue:N2} BDT; " +
-                   $"this sale's unpaid amount: {Money(sale.TotalAmount - checkoutAmount):N2} BDT; " +
-                   $"projected balance: {projectedCustomerDue:N2} BDT; credit limit: {customer.CreditLimit:N2} BDT.";
+            creditAssessment = CustomerCreditLimitRules.Assess(
+                currentCustomerDue, sale.TotalAmount, checkoutAmount, customer.CreditLimit);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return "The customer credit settings or checkout payment amount is invalid.";
+        }
+
+        if (!creditAssessment.IsWithinLimit)
+        {
+            return $"Credit limit exceeded for {customer.Name}. Current balance due: {creditAssessment.CurrentDue:N2} BDT; " +
+                   $"this sale's unpaid amount: {Money(creditAssessment.SaleAmount - creditAssessment.CheckoutPaymentAmount):N2} BDT; " +
+                   $"projected balance: {creditAssessment.ProjectedDue:N2} BDT; credit limit: {creditAssessment.CreditLimit:N2} BDT.";
         }
 
         var productIds = lines.Select(x => x.ProductId).Distinct().ToArray();
