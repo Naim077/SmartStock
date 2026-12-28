@@ -141,7 +141,9 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, Identi
                 DocumentId = ReadLong(entry, "DocumentId"),
                 PostingId = ReadLong(entry, "PostingId"),
                 ProductId = ReadLong(entry, "ProductId"),
-                TargetUserId = ReadGuid(entry, "UserId") ?? ReadGuid(entry, "Id"),
+                // TargetUserId references ss.UserProfile.UserId only. Do not fall back to a generic
+                // entity Id: IdentityUser/IdentityRole IDs are not guaranteed to exist in UserProfile.
+                TargetUserId = ReadGuid(entry, "UserId"),
                 ImportBatchId = ReadLong(entry, "ImportBatchId"),
                 JobRunId = ReadLong(entry, "JobRunId"),
                 BeforeRedactedJson = before,
