@@ -440,10 +440,13 @@
                             <svg class="icon" aria-hidden="true"><use href="#i-chart"></use></svg>
                             <span>Reports</span>
                         </a>
-                        <a class="@NavClass("SmartReorder")" asp-controller="SmartReorder" asp-action="Index" aria-current="@NavCurrent("SmartReorder")">
-                            <svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg>
-                            <span>Smart Reorder</span>
-                        </a>
+                        @if (User.IsInRole("Owner"))
+                        {
+                            <a class="@NavClass("SmartReorder")" asp-controller="SmartReorder" asp-action="Index" aria-current="@NavCurrent("SmartReorder")">
+                                <svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg>
+                                <span>Smart Reorder</span>
+                            </a>
+                        }
                         <a class="@NavClass("AiAssistant")" asp-controller="AiAssistant" asp-action="Index" aria-current="@NavCurrent("AiAssistant")">
                             <svg class="icon" aria-hidden="true"><use href="#i-message"></use></svg>
                             <span>AI Assistant</span>

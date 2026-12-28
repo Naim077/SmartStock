@@ -1,6 +1,6 @@
 # SmartStock Role Authorization and SRS Implementation Status
 
-This document records the implementation observed on `feature/smartstock-ui-ux-redesign` against **SmartStock SRS v1.5, Draft for Review, 27 December 2026**. The SRS is a draft, not an approved baseline. A green build is not a substitute for runtime, migration, security, or business acceptance testing.
+This document records the implementation on `master` and the follow-up `fix/role-workflow-audit` branch against **SmartStock SRS v1.5, Draft for Review, 27 December 2026**. The SRS is a draft, not an approved baseline. A green build is not a substitute for runtime, migration, security, or business acceptance testing.
 
 ## Role matrix
 
@@ -22,7 +22,8 @@ This document records the implementation observed on `feature/smartstock-ui-ux-r
 | Customer return requests | Review/approve/reject | Review/approve/reject | No customer return approval | No | Submit/cancel own request |
 | Sales return posting | Yes | Yes | Request only | No | No |
 | Financial reports/valuation | Yes | Yes | No cost/margin visibility | No | Own invoices, payment/refund/due views |
-| Smart Reorder and AI Assistant | Yes | Yes | No | No | No |
+| Smart Reorder (current product-wide suggestions) | Yes | No until suggestions are warehouse-scoped | No | No | No |
+| AI Assistant (queries constrained to accessible warehouses) | Yes | Yes | No | No | No |
 | User/role administration | Yes | No | No | No | No |
 | Business settings and audit | Yes | No | No | No | No |
 
@@ -30,12 +31,15 @@ This document records the implementation observed on `feature/smartstock-ui-ux-r
 
 - ASP.NET Core Identity role authorization is used with an authenticated fallback policy. Public endpoints must opt in using `[AllowAnonymous]`.
 - Customer portal actions require the Customer role and derive the customer from the authenticated user ID and one-to-one `Customer.UserId` link. Customer IDs are not accepted as authorization inputs.
-- Customer login creation is initiated from the Owner/Manager customer invitation flow. Customer-role accounts are excluded from employee User Administration.
+- Customer login creation is initiated by public Customer registration or the Owner/Manager invitation flow. Customer identities are visible in the Owner-only User Administration area so the Owner can deactivate an account or promote a reviewed customer identity; public registration never accepts an employee role from the browser.
 - An archived customer can still authenticate and view their own historical information; profile updates and new customer transactions are blocked while archived. The account remains read-only until the customer is reactivated.
-- Sales Staff sale access, draft edits/deletes, fulfilment, and payment details are scoped to their own sales. Supplier payments and general customer-ledger receipts are denied to Sales Staff.
-- Storekeeper purchase receiving is restricted to approved/partially received orders and authorized warehouse assignments. Purchase approval and sales-return posting are Owner/Manager operations.
-- Customer product responses contain selling price and in-stock status, not stock quantities, purchase cost, WAC, margin, or supplier information.
-- UI navigation is not the security boundary; action-level authorization, ownership checks, and warehouse scope must remain enforced server-side.
+- Sales Staff sale access, draft edits/deletes, fulfilment, invoices, and payment details are scoped to their own sales. Both the sale-edit GET and POST actions enforce creator ownership. The product catalogue shows Sales Staff selling price and availability status, not exact on-hand quantity or the stock reorder point. Supplier payments, general customer-ledger receipts, stock/adjustment pages, and reports are denied to Sales Staff.
+- Storekeeper purchase receiving is restricted to approved/partially received orders and assigned warehouses. Storekeepers may prepare, edit, submit, and delete only their own draft stock adjustments; they cannot approve or post adjustments. The Storekeeper dashboard activity feed contains only goods receipts and stock changes within assigned warehouses.
+- Managers are limited to assigned warehouses and may not approve or reject their own purchase orders or stock adjustments. Another authorized Manager or the Owner must review those actions; the Owner retains final override. Sales-pricing approval already prevents a Manager from approving their own sale.
+- Smart Reorder suggestions currently have no warehouse key and contain product-level quantities/costs aggregated without a safe Manager warehouse filter. Until the suggestion model and generator persist warehouse-specific snapshots, Smart Reorder is Owner-only. AI Assistant remains available to Owner/Manager because its data tools explicitly receive and enforce the user's accessible warehouse set.
+- Customer product responses contain selling price and in-stock status, not stock quantities, purchase cost, WAC, margin, or supplier information. Customer portal pages derive the customer from the authenticated identity and do not accept a customer ID as an access-control input.
+- Dashboard activity is role-scoped: Owner/Manager see their permitted sales, purchase and stock activity; Sales Staff see only their own sales activity; Storekeepers see receiving and stock-control activity for assigned warehouses. Customers have no employee dashboard.
+- UI navigation is not the security boundary; action-level authorization, ownership checks, and warehouse scope remain enforced server-side. Direct URL and POST regression checks are listed in `docs/RELEASE_VERIFICATION.md`.
 
 ## Customer workflows now present
 

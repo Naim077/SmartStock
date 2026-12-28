@@ -307,6 +307,8 @@ public class StockController : Controller
         var change = await _changeFacade.GetStockChangeByIdAsync(id);
         if (document == null || change == null || !IsAdjustmentDraft(document))
             return NotFound();
+        if (!CanManageAdjustmentDraft(document))
+            return Forbid();
         if (string.Equals(change.ChangeKind, "OpeningStock", StringComparison.OrdinalIgnoreCase) &&
             !User.IsInRole("Owner"))
             return Forbid();
@@ -360,6 +362,8 @@ public class StockController : Controller
         var change = await _changeFacade.GetStockChangeByIdAsync(id);
         if (document == null || change == null || !IsAdjustmentDraft(document))
             return NotFound();
+        if (!CanManageAdjustmentDraft(document))
+            return Forbid();
         if ((string.Equals(change.ChangeKind, "OpeningStock", StringComparison.OrdinalIgnoreCase) ||
              string.Equals(model.ChangeKind, "OpeningStock", StringComparison.OrdinalIgnoreCase)) &&
             !User.IsInRole("Owner"))
@@ -428,6 +432,11 @@ public class StockController : Controller
         {
             await transaction.RollbackAsync();
             return NotFound();
+        }
+        if (!CanManageAdjustmentDraft(document))
+        {
+            await transaction.RollbackAsync();
+            return Forbid();
         }
 
         var actorId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var parsedActor)
@@ -526,8 +535,10 @@ public class StockController : Controller
             TempData["ErrorMessage"] = "Only unposted adjustment drafts can be deleted.";
             return RedirectToAction(nameof(Adjustments));
         }
+        if (!CanManageAdjustmentDraft(document))
+            return Forbid();
 
-        if (string.Equals(change?.ChangeKind, "OpeningStock", StringComparison.OrdinalIgnoreCase) &&
+        if (string.Equals(change.ChangeKind, "OpeningStock", StringComparison.OrdinalIgnoreCase) &&
             !User.IsInRole("Owner"))
             return Forbid();
 
@@ -554,6 +565,17 @@ public class StockController : Controller
         }
 
         return RedirectToAction(nameof(Adjustments));
+    }
+
+    private bool CanManageAdjustmentDraft(Document document)
+    {
+        // Storekeepers may prepare and submit only their own drafts. Managers and
+        // Owners may manage drafts within their permitted warehouse scope.
+        if (!User.IsInRole("Storekeeper"))
+            return true;
+
+        return Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) &&
+               document.CreatedByUserId == actorId;
     }
 
     private static bool IsAdjustmentDraft(Document document) =>

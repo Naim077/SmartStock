@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace AIMS.Web.Ui.Controllers;
 
-[Authorize(Roles = "Owner,Manager")]
+[Authorize(Roles = "Owner")]
 public class SmartReorderController : Controller
 {
     private readonly IReorderSuggestionFacade _suggestionFacade;

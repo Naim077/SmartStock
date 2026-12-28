@@ -8,6 +8,7 @@
     var canViewReports = canManagePurchases;
     var canViewFinancials = canManagePurchases;
     var canViewSalesSummary = canManagePurchases || User.IsInRole("Sales Staff");
+    var canViewRecentActivity = canViewSalesSummary || User.IsInRole("Storekeeper");
     var canViewStock = canManagePurchases || User.IsInRole("Storekeeper");
 }
 <main class="main-content dashboard-page" id="main-content">
@@ -292,13 +293,13 @@
             }
         </section>
 
-        @if (canViewSalesSummary)
+        @if (canViewRecentActivity)
         {
             <section class="card dashboard-panel" aria-labelledby="recent-documents-heading">
                 <header class="card-header">
                     <div>
-                        <h2 class="card-title" id="recent-documents-heading">Recent documents</h2>
-                        <p class="card-subtitle">Latest sales and purchase records available to your account</p>
+                        <h2 class="card-title" id="recent-documents-heading">@(User.IsInRole("Storekeeper") ? "Recent stock activity" : "Recent documents")</h2>
+                        <p class="card-subtitle">@(User.IsInRole("Storekeeper") ? "Latest goods receipts, stock adjustments and physical counts in your assigned warehouses" : "Latest sales, purchase orders, receipts and stock-control records available to your account")</p>
                     </div>
                     @if (User.IsInRole("Owner"))
                     {
@@ -310,8 +311,8 @@
                 {
                     <div class="dashboard-empty">
                         <svg class="icon" aria-hidden="true"><use href="#i-receipt"></use></svg>
-                        <strong>No documents yet</strong>
-                        <p>When sales or purchase orders are created, the latest records will appear here.</p>
+                        <strong>@(User.IsInRole("Storekeeper") ? "No stock activity yet" : "No documents yet")</strong>
+                        <p>@(User.IsInRole("Storekeeper") ? "Goods receipts and stock adjustments for your assigned warehouses will appear here." : "When sales, purchase orders, receipts or stock adjustments are recorded, the latest activity will appear here.")</p>
                     </div>
                 }
                 else
@@ -385,10 +386,13 @@
                 <svg class="icon" aria-hidden="true"><use href="#i-chart"></use></svg>
                 Reports
             </a>
-            <a class="quick-link" asp-controller="SmartReorder" asp-action="Index">
-                <svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg>
-                Smart reorder
-            </a>
+            @if (User.IsInRole("Owner"))
+            {
+                <a class="quick-link" asp-controller="SmartReorder" asp-action="Index">
+                    <svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg>
+                    Smart reorder
+                </a>
+            }
         }
     </nav>
 </main>
