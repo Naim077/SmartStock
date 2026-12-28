@@ -127,7 +127,7 @@ public static class CustomerLedgerBalance
             join document in db.Documents.AsNoTracking()
                 on posting.DocumentId equals document.DocumentId
             where entry.CustomerId == customerId &&
-                  (document.Status == "Posted" || document.Status == "Reversed")
+                  (document.Status == "Posted" || document.Status == "Paid" || document.Status == "Reversed")
             select new { entry.Side, entry.Amount })
             .ToListAsync(cancellationToken);
 
