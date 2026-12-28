@@ -186,9 +186,23 @@ public class StockController : Controller
     }
 
     [HttpGet]
+    public async Task<IActionResult> CreateCount()
+    {
+        await LoadAdjustmentFormData();
+        ViewBag.IsCountSession = true;
+        return View("CreateAdjustment", new StockAdjustmentViewModel
+        {
+            ChangeKind = "CountAdjustment",
+            Reason = "Physical stock count",
+            Lines = new List<StockAdjustmentLineViewModel> { new() }
+        });
+    }
+
+    [HttpGet]
     public async Task<IActionResult> CreateAdjustment()
     {
         await LoadAdjustmentFormData();
+        ViewBag.IsCountSession = false;
         return View(new StockAdjustmentViewModel
         {
             Lines = new List<StockAdjustmentLineViewModel> { new() }
@@ -213,6 +227,7 @@ public class StockController : Controller
         if (!ModelState.IsValid)
         {
             await LoadAdjustmentFormData();
+            ViewBag.IsCountSession = string.Equals(model.ChangeKind, "CountAdjustment", StringComparison.OrdinalIgnoreCase);
             return View(model);
         }
 
@@ -260,6 +275,7 @@ public class StockController : Controller
             await transaction.RollbackAsync();
             ModelState.AddModelError(string.Empty, "The adjustment draft could not be saved.");
             await LoadAdjustmentFormData();
+            ViewBag.IsCountSession = string.Equals(model.ChangeKind, "CountAdjustment", StringComparison.OrdinalIgnoreCase);
             return View(model);
         }
     }
@@ -285,6 +301,7 @@ public class StockController : Controller
             return Forbid();
 
         await LoadAdjustmentFormData();
+        ViewBag.IsCountSession = string.Equals(change.ChangeKind, "CountAdjustment", StringComparison.OrdinalIgnoreCase);
         return View(new StockAdjustmentViewModel
         {
             DocumentId = id,
@@ -336,6 +353,7 @@ public class StockController : Controller
         if (!ModelState.IsValid)
         {
             await LoadAdjustmentFormData();
+            ViewBag.IsCountSession = string.Equals(change.ChangeKind, "CountAdjustment", StringComparison.OrdinalIgnoreCase);
             return View(model);
         }
 
@@ -362,6 +380,7 @@ public class StockController : Controller
             await transaction.RollbackAsync();
             ModelState.AddModelError(string.Empty, "The adjustment draft could not be updated.");
             await LoadAdjustmentFormData();
+            ViewBag.IsCountSession = string.Equals(change.ChangeKind, "CountAdjustment", StringComparison.OrdinalIgnoreCase);
             return View(model);
         }
     }
