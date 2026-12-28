@@ -182,12 +182,15 @@
                                             if (pendingInvitationUserIds.Contains(customer.UserId.Value))
                                             {
                                                 <span class="customer-status inactive" title="Invitation generated; customer has not accepted it">Invitation pending</span>
-                                                <form asp-controller="Customer" asp-action="ResendInvitation" asp-route-id="@customer.CustomerId" method="post">
-                                                    @Html.AntiForgeryToken()
-                                                    <button type="submit" title="Generate a fresh invitation link" aria-label="Resend invitation to @customer.Name">
-                                                        <svg class="icon" aria-hidden="true"><use href="#i-mail"></use></svg>
-                                                    </button>
-                                                </form>
+                                                @if (customer.IsActive)
+                                                {
+                                                    <form asp-controller="Customer" asp-action="ResendInvitation" asp-route-id="@customer.CustomerId" method="post">
+                                                        @Html.AntiForgeryToken()
+                                                        <button type="submit" title="Generate a fresh invitation link" aria-label="Resend invitation to @customer.Name">
+                                                            <svg class="icon" aria-hidden="true"><use href="#i-mail"></use></svg>
+                                                        </button>
+                                                    </form>
+                                                }
                                             }
                                             else
                                             {
