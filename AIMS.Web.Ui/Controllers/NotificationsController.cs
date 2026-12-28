@@ -30,7 +30,6 @@ public sealed class NotificationsController : Controller
         var alerts = await _db.Alerts.AsNoTracking()
             .Where(x => x.ResolvedUtc == null)
             .OrderByDescending(x => x.RaisedUtc)
-            .Take(250)
             .ToListAsync(cancellationToken);
 
         var batchWarehouseById = await _db.ProductBatches.AsNoTracking()
@@ -96,6 +95,51 @@ public sealed class NotificationsController : Controller
             await _db.SaveChangesAsync(cancellationToken);
         }
 
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> AcknowledgeAll(CancellationToken cancellationToken)
+    {
+        var allowedWarehouseIds = await GetAllowedWarehouseIdsAsync(cancellationToken);
+        if (allowedWarehouseIds.Count == 0)
+            return Forbid();
+
+        var activeAlerts = await _db.Alerts
+            .Where(x => x.ResolvedUtc == null && x.AcknowledgedUtc == null)
+            .ToListAsync(cancellationToken);
+        var batchIds = activeAlerts.Where(x => x.ProductBatchId.HasValue)
+            .Select(x => x.ProductBatchId!.Value).Distinct().ToArray();
+        var visibleBatchIds = User.IsInRole("Owner")
+            ? batchIds.ToHashSet()
+            : (await _db.ProductBatches.AsNoTracking()
+                .Where(x => batchIds.Contains(x.ProductBatchId) && allowedWarehouseIds.Contains(x.WarehouseId))
+                .Select(x => x.ProductBatchId).ToListAsync(cancellationToken)).ToHashSet();
+
+        var userId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var parsedUserId)
+            ? parsedUserId : (Guid?)null;
+        var now = DateTime.UtcNow;
+        foreach (var alert in activeAlerts)
+        {
+            var visible = User.IsInRole("Owner") ||
+                (alert.ProductBatchId.HasValue && visibleBatchIds.Contains(alert.ProductBatchId.Value));
+            if (!visible && !alert.ProductBatchId.HasValue)
+            {
+                var parts = alert.ConditionKey.Split(':');
+                visible = parts.Length >= 3 &&
+                    long.TryParse(parts[1], out var warehouseId) &&
+                    allowedWarehouseIds.Contains(warehouseId);
+            }
+
+            if (!visible)
+                continue;
+
+            alert.AcknowledgedByUserId = userId;
+            alert.AcknowledgedUtc = now;
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
         return RedirectToAction(nameof(Index));
     }
 
