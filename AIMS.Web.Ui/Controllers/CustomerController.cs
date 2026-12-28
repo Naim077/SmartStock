@@ -180,7 +180,9 @@ public class CustomerController : Controller
                 return View(model);
             }
 
-            var needsPasswordSetup = existingProfile.MustChangePassword;
+            // An unverified public Customer identity must not retain immediate
+            // access after staff links it. Require a fresh one-time invitation first.
+            var needsPasswordSetup = existingProfile.MustChangePassword || !existingUser.EmailConfirmed;
             await using var linkTransaction = await _db.Database
                 .BeginTransactionAsync(IsolationLevel.Serializable);
             try
@@ -196,6 +198,7 @@ public class CustomerController : Controller
 
                 customer.UserId = existingUser.Id;
                 existingProfile.DisplayName = customer.Name;
+                existingProfile.MustChangePassword = needsPasswordSetup;
 
                 if (needsPasswordSetup)
                 {
@@ -204,6 +207,20 @@ public class CustomerController : Controller
                     {
                         await linkTransaction.RollbackAsync();
                         foreach (var error in stampResult.Errors)
+                            ModelState.AddModelError(string.Empty, error.Description);
+                        model.CanLinkExistingAccount = true;
+                        return View(model);
+                    }
+
+                    var lockoutEnabledResult = await _userManager.SetLockoutEnabledAsync(existingUser, true);
+                    var lockoutResult = lockoutEnabledResult.Succeeded
+                        ? await _userManager.SetLockoutEndDateAsync(existingUser, DateTimeOffset.MaxValue)
+                        : lockoutEnabledResult;
+
+                    if (!lockoutResult.Succeeded)
+                    {
+                        await linkTransaction.RollbackAsync();
+                        foreach (var error in lockoutResult.Errors)
                             ModelState.AddModelError(string.Empty, error.Description);
                         model.CanLinkExistingAccount = true;
                         return View(model);
