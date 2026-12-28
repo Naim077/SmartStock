@@ -438,6 +438,56 @@ public class PaymentController : Controller
         return RedirectToAction(nameof(Details), new { id = result.PaymentDocumentId });
     }
 
+    [Authorize(Roles = "Owner")]
+    [HttpGet]
+    public async Task<IActionResult> RecordCustomerOpeningReceipt(long? customerId)
+    {
+        var model = new ManualPaymentEntryViewModel
+        {
+            CustomerId = customerId,
+            PaymentDate = DateTime.Today
+        };
+        await LoadCustomerOpeningReceiptSourcesAsync(model.CustomerId);
+        return View(model);
+    }
+
+    [Authorize(Roles = "Owner")]
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> RecordCustomerOpeningReceipt(ManualPaymentEntryViewModel model)
+    {
+        if (!model.CustomerId.HasValue)
+            ModelState.AddModelError(nameof(model.CustomerId), "Select a customer with an approved opening balance.");
+
+        if (model.Method != "Cash")
+            model.CashTenderedAmount = null;
+        else if (!model.CashTenderedAmount.HasValue || model.CashTenderedAmount.Value < model.Amount)
+            ModelState.AddModelError(nameof(model.CashTenderedAmount), "Cash tendered must be at least the receipt amount.");
+
+        if (!ModelState.IsValid)
+        {
+            await LoadCustomerOpeningReceiptSourcesAsync(model.CustomerId);
+            return View(model);
+        }
+
+        var actor = CurrentUserId();
+        if (actor == Guid.Empty)
+            return Forbid();
+
+        var result = await _manualPaymentPostingService.PostCustomerOpeningReceiptAsync(
+            model.CustomerId!.Value, model.Amount, model.Method, model.PaymentDate,
+            model.Reference, model.CashTenderedAmount, actor, model.RequestKey);
+        if (!result.Succeeded)
+        {
+            ModelState.AddModelError(string.Empty, result.Message);
+            await LoadCustomerOpeningReceiptSourcesAsync(model.CustomerId);
+            return View(model);
+        }
+
+        TempData["SuccessMessage"] = result.Message;
+        return RedirectToAction(nameof(Details), new { id = result.PaymentDocumentId });
+    }
+
     [Authorize(Roles = "Owner,Manager")]
     [HttpGet]
     public async Task<IActionResult> RecordSupplierPayment(long? supplierId)
@@ -1108,6 +1158,31 @@ public class PaymentController : Controller
 
         ViewBag.PaymentSources = options;
         ViewBag.SelectedSaleId = selectedSaleId;
+    }
+
+    private async Task LoadCustomerOpeningReceiptSourcesAsync(long? selectedCustomerId)
+    {
+        var customers = (await _customerFacade.GetCustomersAsync())
+            .Where(x => !x.IsWalkIn)
+            .OrderBy(x => x.Name)
+            .ToList();
+        var options = new List<PaymentSourceOptionViewModel>();
+        foreach (var customer in customers)
+        {
+            var due = await _manualPaymentPostingService.GetCustomerOpeningDueAsync(customer.CustomerId);
+            if (due <= 0m)
+                continue;
+
+            options.Add(new PaymentSourceOptionViewModel
+            {
+                Id = customer.CustomerId,
+                Outstanding = due,
+                Label = $"{customer.Name} · Opening balance due BDT {due:N2}"
+            });
+        }
+
+        ViewBag.PaymentSources = options;
+        ViewBag.SelectedCustomerId = selectedCustomerId;
     }
 
     private async Task LoadSupplierPaymentSourcesAsync(long? selectedSupplierId)
