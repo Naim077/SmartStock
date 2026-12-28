@@ -23,6 +23,7 @@ public class PaymentController : Controller
     private readonly IPaymentFacade _paymentFacade;
     private readonly ICustomerFacade _customerFacade;
     private readonly ISupplierFacade _supplierFacade;
+    private readonly IWarehouseFacade _warehouseFacade;
     private readonly IBusinessSettingsFacade _settingsFacade;
     private readonly ISslCommerzService _sslCommerz;
     private readonly SslCommerzOptions _sslOptions;
@@ -36,6 +37,7 @@ public class PaymentController : Controller
         IPaymentFacade paymentFacade,
         ICustomerFacade customerFacade,
         ISupplierFacade supplierFacade,
+        IWarehouseFacade warehouseFacade,
         IBusinessSettingsFacade settingsFacade,
         ISslCommerzService sslCommerz,
         IOptions<SslCommerzOptions> sslOptions,
@@ -48,6 +50,7 @@ public class PaymentController : Controller
         _paymentFacade = paymentFacade;
         _customerFacade = customerFacade;
         _supplierFacade = supplierFacade;
+        _warehouseFacade = warehouseFacade;
         _settingsFacade = settingsFacade;
         _sslCommerz = sslCommerz;
         _sslOptions = sslOptions.Value;
@@ -111,6 +114,20 @@ public class PaymentController : Controller
                 row.Payment.PaymentKind == "CustomerReceipt" &&
                 row.Payment.CustomerId.HasValue &&
                 row.Document.CreatedByUserId == actor).ToList();
+        }
+        else if (User.IsInRole("Manager"))
+        {
+            var actor = CurrentUserId();
+            if (actor == Guid.Empty)
+                return Forbid();
+            var allowedWarehouseIds = (await _warehouseFacade.GetAssignedWarehouseIdsAsync(actor)).ToHashSet();
+            var scopedRows = new List<PaymentRowViewModel>();
+            foreach (var row in rows)
+            {
+                if (await CanManagerViewPaymentAsync(row.Payment, row.Document, allowedWarehouseIds))
+                    scopedRows.Add(row);
+            }
+            rows = scopedRows;
         }
 
         if (!string.IsNullOrWhiteSpace(search))
@@ -441,9 +458,13 @@ public class PaymentController : Controller
         if (actor == Guid.Empty)
             return Forbid();
 
+        var warehouseScope = await GetSupplierPaymentWarehouseIdsAsync();
+        if (warehouseScope != null && warehouseScope.Count == 0)
+            return Forbid();
+
         var result = await _manualPaymentPostingService.PostSupplierPaymentAsync(
             model.SupplierId!.Value, model.Amount, model.Method, model.PaymentDate,
-            model.Reference, actor, model.RequestKey);
+            model.Reference, actor, model.RequestKey, warehouseScope);
         if (!result.Succeeded)
         {
             ModelState.AddModelError(string.Empty, result.Message);
@@ -466,6 +487,16 @@ public class PaymentController : Controller
         if (User.IsInRole("Sales Staff") &&
             (payment.PaymentKind != "CustomerReceipt" || !payment.CustomerId.HasValue || doc.CreatedByUserId != CurrentUserId()))
             return Forbid();
+
+        if (User.IsInRole("Manager"))
+        {
+            var actor = CurrentUserId();
+            if (actor == Guid.Empty)
+                return Forbid();
+            var allowedWarehouseIds = (await _warehouseFacade.GetAssignedWarehouseIdsAsync(actor)).ToHashSet();
+            if (!await CanManagerViewPaymentAsync(payment, doc, allowedWarehouseIds))
+                return Forbid();
+        }
 
         var events = await _db.PaymentSettlementEvents.AsNoTracking()
             .Where(x => x.PaymentId == id)
@@ -920,6 +951,84 @@ public class PaymentController : Controller
         return RedirectToAction(nameof(Details), new { id });
     }
 
+    private async Task<IReadOnlyCollection<long>?> GetSupplierPaymentWarehouseIdsAsync()
+    {
+        if (User.IsInRole("Owner"))
+            return null;
+        if (!User.IsInRole("Manager"))
+            return Array.Empty<long>();
+
+        var actor = CurrentUserId();
+        if (actor == Guid.Empty)
+            return Array.Empty<long>();
+
+        return await _warehouseFacade.GetAssignedWarehouseIdsAsync(actor);
+    }
+
+    private async Task<bool> CanManagerViewPaymentAsync(
+        Payment payment,
+        Document document,
+        HashSet<long> allowedWarehouseIds)
+    {
+        if (allowedWarehouseIds.Count == 0)
+            return false;
+
+        if (payment.PaymentKind == "CustomerReceipt")
+        {
+            if (!payment.AppliedToSaleId.HasValue)
+                return false;
+
+            var warehouseId = await _db.Sales.AsNoTracking()
+                .Where(x => x.DocumentId == payment.AppliedToSaleId.Value)
+                .Select(x => (long?)x.WarehouseId)
+                .SingleOrDefaultAsync();
+            return warehouseId.HasValue && allowedWarehouseIds.Contains(warehouseId.Value);
+        }
+
+        if (payment.PaymentKind != "SupplierPayment")
+            return false;
+
+        var postingId = await _db.Postings.AsNoTracking()
+            .Where(x => x.DocumentId == document.DocumentId && x.VersionNo == document.CurrentVersionNo)
+            .Select(x => (long?)x.PostingId)
+            .SingleOrDefaultAsync();
+        if (!postingId.HasValue)
+            return false;
+
+        var settlementEntryId = await _db.AccountEntries.AsNoTracking()
+            .Where(x => x.PostingId == postingId.Value &&
+                        x.SupplierId == payment.SupplierId &&
+                        x.EntryKind == "SupplierPayment" &&
+                        x.Side == "Debit")
+            .Select(x => (long?)x.AccountEntryId)
+            .SingleOrDefaultAsync();
+        if (!settlementEntryId.HasValue)
+            return false;
+
+        var allocations = await _db.AccountAllocations.AsNoTracking()
+            .Where(x => x.DebitEntryId == settlementEntryId.Value)
+            .Select(x => x.CreditEntryId)
+            .ToListAsync();
+        if (allocations.Count == 0)
+            return false;
+
+        var warehouseIds = await (
+            from entry in _db.AccountEntries.AsNoTracking()
+            join sourcePosting in _db.Postings.AsNoTracking() on entry.PostingId equals sourcePosting.PostingId
+            join sourceDocument in _db.Documents.AsNoTracking() on sourcePosting.DocumentId equals sourceDocument.DocumentId
+            join receipt in _db.GoodsReceipts.AsNoTracking() on sourceDocument.DocumentId equals receipt.DocumentId
+            join order in _db.PurchaseOrders.AsNoTracking() on receipt.PurchaseOrderId equals order.DocumentId
+            where allocations.Contains(entry.AccountEntryId) &&
+                  entry.SupplierId == payment.SupplierId &&
+                  entry.EntryKind == "SupplierReceipt" &&
+                  (sourceDocument.Status == "Posted" || sourceDocument.Status == "Reversed")
+            select new { entry.AccountEntryId, order.WarehouseId })
+            .ToListAsync();
+
+        return warehouseIds.Count == allocations.Distinct().Count() &&
+               warehouseIds.All(x => allowedWarehouseIds.Contains(x.WarehouseId));
+    }
+
     private Guid CurrentUserId() =>
         Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) ? userId : Guid.Empty;
 
@@ -964,7 +1073,9 @@ public class PaymentController : Controller
         var options = new List<PaymentSourceOptionViewModel>();
         foreach (var supplier in suppliers.OrderBy(x => x.Name))
         {
-            var payable = await _manualPaymentPostingService.GetSupplierPayableAsync(supplier.SupplierId);
+            var warehouseScope = await GetSupplierPaymentWarehouseIdsAsync();
+            var payable = await _manualPaymentPostingService.GetSupplierPayableAsync(
+                supplier.SupplierId, warehouseScope);
             if (payable <= 0m)
                 continue;
 
