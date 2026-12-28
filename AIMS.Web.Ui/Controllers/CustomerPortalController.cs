@@ -1283,9 +1283,6 @@ public sealed class CustomerPortalController : Controller
         if (customer != null)
             return customer;
 
-        // Repair Customer-role accounts created before the portal link was added.
-        // Prefer one unlinked business customer with the same email; otherwise
-        // create a new customer record for this self-registered portal account.
         var identity = await _userManager.FindByIdAsync(userId.ToString());
         if (identity == null)
             return null;
@@ -1294,8 +1291,8 @@ public sealed class CustomerPortalController : Controller
             .BeginTransactionAsync(IsolationLevel.Serializable);
         try
         {
-            // Recheck after acquiring the serializable transaction so parallel
-            // first visits cannot create two customer records for one login.
+            // Recheck inside the transaction so simultaneous first visits cannot
+            // create multiple customer records for the same portal identity.
             customer = await _db.Customers.SingleOrDefaultAsync(x => x.UserId == userId);
             if (customer != null)
             {
@@ -1303,42 +1300,32 @@ public sealed class CustomerPortalController : Controller
                 return customer;
             }
 
+            // Never infer ownership of an existing business customer from an
+            // unverified Identity email. A matching record must be linked by staff.
             var normalizedEmail = identity.Email?.Trim().ToUpperInvariant();
-            var matches = string.IsNullOrWhiteSpace(normalizedEmail)
-                ? new List<Customer>()
-                : await _db.Customers
-                    .Where(x => x.UserId == null && !x.IsWalkIn && x.IsActive &&
-                                x.Email != null && x.Email.ToUpper() == normalizedEmail)
-                    .Take(2)
-                    .ToListAsync();
-
-            if (matches.Count > 1)
+            if (!string.IsNullOrWhiteSpace(normalizedEmail) &&
+                await _db.Customers.AsNoTracking().AnyAsync(x =>
+                    x.Email != null && x.Email.ToUpper() == normalizedEmail))
             {
                 await transaction.RollbackAsync();
+                TempData["ErrorMessage"] =
+                    "Your login matches an existing business customer record that is not linked to this account. Please contact the business Owner or Manager to verify and link your portal access.";
                 return null;
             }
 
-            if (matches.Count == 1)
+            customer = new Customer
             {
-                customer = matches[0];
-                customer.UserId = userId;
-            }
-            else
-            {
-                customer = new Customer
-                {
-                    Name = string.IsNullOrWhiteSpace(profile.DisplayName)
-                        ? identity.Email ?? identity.UserName ?? "Customer"
-                        : profile.DisplayName,
-                    Email = identity.Email,
-                    CreditLimit = 0m,
-                    IsWalkIn = false,
-                    IsActive = true,
-                    UserId = userId
-                };
-                await _db.Customers.AddAsync(customer);
-            }
+                Name = string.IsNullOrWhiteSpace(profile.DisplayName)
+                    ? identity.Email ?? identity.UserName ?? "Customer"
+                    : profile.DisplayName,
+                Email = identity.Email,
+                CreditLimit = 0m,
+                IsWalkIn = false,
+                IsActive = true,
+                UserId = userId
+            };
 
+            await _db.Customers.AddAsync(customer);
             await _db.SaveChangesAsync();
             await transaction.CommitAsync();
             return customer;
@@ -1347,7 +1334,7 @@ public sealed class CustomerPortalController : Controller
         {
             await transaction.RollbackAsync();
 
-            // Another request may have created the one-to-one link first.
+            // Another request may have completed the one-to-one link first.
             if (customer != null && _db.Entry(customer).State != EntityState.Detached)
                 _db.Entry(customer).State = EntityState.Detached;
 
