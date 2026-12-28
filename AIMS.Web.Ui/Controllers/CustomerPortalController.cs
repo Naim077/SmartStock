@@ -5,7 +5,6 @@ using AIMS.Entities;
 using AIMS.Web.Ui.Services;
 using AIMS.Web.Ui.Validation;
 using AIMS.Web.Ui.Models;
-using AIMS.Web.Ui.Validation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
