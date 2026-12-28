@@ -298,7 +298,7 @@ public sealed class InventoryWorkflowController : Controller
                 ? "Purchase order short-closed. All remaining line quantities are now closed; received stock was not changed."
                 : "Purchase order cancelled. Its ordered quantities were closed; no stock or supplier ledger entries were changed.";
         }
-        catch (Exception exception)
+        catch (Exception)
         {
             await tx.RollbackAsync();
             _db.ChangeTracker.Clear();
