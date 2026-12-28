@@ -9,7 +9,7 @@
 <main class="main-content" id="main-content">
     <section class="page-heading">
         <div><span class="eyebrow">INVENTORY REPORT</span><h1>Stock ledger</h1><p class="page-description">Chronological stock movements with quantity and inventory-value deltas. Maximum 5,000 rows per query.</p></div>
-        <div class="page-actions"><a asp-action="ExportStockLedgerCsv" asp-route-fromDate="@Model.FromDate.ToString("yyyy-MM-dd")" asp-route-toDate="@Model.ToDate.ToString("yyyy-MM-dd")" asp-route-productId="@Model.ProductId" asp-route-warehouseId="@Model.WarehouseId" class="button button-secondary">Export CSV</a></div>
+        <div class="page-actions"><a asp-action="ExportStockLedgerCsv" asp-route-fromDate="@Model.FromDate.ToString("yyyy-MM-dd")" asp-route-toDate="@Model.ToDate.ToString("yyyy-MM-dd")" asp-route-productId="@Model.ProductId" asp-route-warehouseId="@Model.WarehouseId" class="button button-secondary">CSV</a><a asp-action="ExportStockLedgerExcel" asp-route-fromDate="@Model.FromDate.ToString("yyyy-MM-dd")" asp-route-toDate="@Model.ToDate.ToString("yyyy-MM-dd")" asp-route-productId="@Model.ProductId" asp-route-warehouseId="@Model.WarehouseId" class="button button-secondary">Excel</a><a asp-action="ExportStockLedgerPdf" asp-route-fromDate="@Model.FromDate.ToString("yyyy-MM-dd")" asp-route-toDate="@Model.ToDate.ToString("yyyy-MM-dd")" asp-route-productId="@Model.ProductId" asp-route-warehouseId="@Model.WarehouseId" class="button button-primary">PDF</a></div>
     </section>
     <section class="card" style="padding:20px">
         <form method="get" asp-action="StockLedger" class="form-grid">
