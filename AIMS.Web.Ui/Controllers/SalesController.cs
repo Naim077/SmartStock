@@ -254,7 +254,9 @@ public class SalesController : Controller
 
         var appliedAmount = invoiceEntryId.HasValue
             ? await _db.AccountAllocations.AsNoTracking()
-                .Where(x => x.DebitEntryId == invoiceEntryId.Value)
+                .Where(x => x.DebitEntryId == invoiceEntryId.Value &&
+                            x.ReversesAllocationId == null &&
+                            !_db.AccountAllocations.Any(reversal => reversal.ReversesAllocationId == x.AllocationId))
                 .SumAsync(x => (decimal?)x.Amount) ?? 0m
             : 0m;
         var dueAmount = Math.Max(0m,
