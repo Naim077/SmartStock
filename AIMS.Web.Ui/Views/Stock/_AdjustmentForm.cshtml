@@ -11,20 +11,30 @@
     <input asp-for="DocumentId" type="hidden" />
     <div asp-validation-summary="ModelOnly" class="text-danger"></div>
     <div class="form-grid">
-        <label>Change type
-            <select asp-for="ChangeKind" class="form-control" required>
-                <option value="CountAdjustment">Physical stock count</option>
-                <option value="Damage">Damage</option>
-                <option value="Loss">Loss</option>
-                <option value="Expiry">Expiry</option>
-                <option value="Found">Found stock</option>
-                <option value="Correction">Correction</option>
-                @if (User.IsInRole("Owner"))
-                {
-                    <option value="OpeningStock">Opening stock (Owner only)</option>
-                }
-            </select>
-        </label>
+        @if (ViewBag.IsCountSession == true)
+        {
+            <label>Change type
+                <input type="text" value="Physical stock count" class="form-control" readonly />
+                <input asp-for="ChangeKind" type="hidden" />
+            </label>
+        }
+        else
+        {
+            <label>Change type
+                <select asp-for="ChangeKind" class="form-control" required>
+                    <option value="CountAdjustment">Physical stock count</option>
+                    <option value="Damage">Damage</option>
+                    <option value="Loss">Loss</option>
+                    <option value="Expiry">Expiry</option>
+                    <option value="Found">Found stock</option>
+                    <option value="Correction">Correction</option>
+                    @if (User.IsInRole("Owner"))
+                    {
+                        <option value="OpeningStock">Opening stock (Owner only)</option>
+                    }
+                </select>
+            </label>
+        }
         <label>Evidence reference<input asp-for="EvidenceReference" class="form-control" /></label>
         <label style="grid-column:1/-1">Reason<textarea asp-for="Reason" class="form-control" rows="3" required></textarea></label>
     </div>
