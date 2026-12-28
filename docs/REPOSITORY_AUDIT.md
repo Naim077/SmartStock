@@ -1,13 +1,14 @@
 # SmartStock Repository Audit
 
-**Audit date:** 2026-11-29  
+**Audit date:** 2026-12-29 (follow-up review of `feature/database-backed-notifications`)  
 **Repository:** https://github.com/Naim077/SmartStock  
 **Baseline inspected:** `master` at `d39155f777acd572cd0c9ebb75f00e9bed05a032` (2026-11-27)  
-**Working branch:** `codex/role-authorization-hardening`
+**Historical working branch:** `codex/role-authorization-hardening`  
+**Current follow-up branch:** `feature/database-backed-notifications`
 
 ## Executive assessment
 
-SmartStock has a substantial domain-model and EF Core foundation, but the current repository is **not yet a complete or production-ready multi-warehouse inventory platform**. The UI contains an explicitly browser-local demo, several MVC workflows stop at draft creation, and the schema does not model warehouses. A production completion effort must treat the database and transaction workflows as the source of truth rather than simply finishing the demo screens.
+SmartStock has a substantial domain-model and EF Core foundation, role-aware MVC workflows, multi-warehouse data structures, and a growing automated test suite. It is **not yet production-ready**: several inventory and finance workflows remain incomplete or require live SQL Server acceptance testing. This document began as a historical audit of an earlier baseline; the follow-up notes below supersede stale statements where the implementation has since changed.
 
 ## Existing architecture
 
@@ -41,11 +42,11 @@ The feature branch now adds:
 
 **Boundary:** goods-receipt, sale-posting, movement, returns and transfer posting workflows are not fully implemented in the baseline project. Their future posting logic must verify that every batch belongs to the document's WarehouseId and update the composite balance and batch/bucket stock consistently. The new data model alone does not complete those workflows.
 
-### 2. The static UI is explicitly a browser-local demo
+### 2. A legacy browser-local preview asset remains in the repository
 
-The checked-in JavaScript describes itself as a local preview/sample-data implementation and persists its state using browser `localStorage`. The administration script explicitly states its demo profile roles do not change server permissions and its records do not perform authentication or money movement. The shared layout also labels the workspace as a local demo.
+`AIMS.Web.Ui/wwwroot/js/app.js` still contains seeded sample data and persists preview state with `localStorage`. The current shared MVC layouts load `site.js`, not `app.js`; the preview asset is therefore legacy code and must not be included in operational views. The active workspace layout identifies itself as database-backed.
 
-**Impact:** visible demo records, KPI counters, notifications, profile labels, and local CRUD interactions must not be treated as database-backed business operations. These screens need to be connected to server-side view models and authorized application workflows before the UI can be presented as operational.
+**Impact:** do not wire `app.js` into authenticated business pages or treat its sample records as persisted inventory. Remove the unused preview asset when its design/demo purpose is no longer needed.
 
 ### 3. Several operational workflows are incomplete
 
@@ -62,9 +63,11 @@ At the baseline, the business controllers generally used only `[Authorize]`. Tha
 
 **Impact:** an ordinary authenticated account could reach administration and operational routes beyond its intended responsibilities.
 
-### 5. No automated test project or CI workflow was found
+### 5. Automated tests and CI now exist, but coverage is incomplete
 
-The tracked tree had no test project or CI workflow. The feature branch now adds a .NET 10 GitHub Actions build workflow; there is still no automated test project. Core inventory invariants need unit/integration/authorization tests before release, especially duplicate-operation, transaction rollback, negative-stock, warehouse isolation and concurrency cases.
+The current branch contains `AIMS.Tests` with xUnit tests for report exports, SMTP fallback, selected role-boundary metadata, stock-count calculations, valuation, batch allocation, sale-pricing approval, and customer credit-limit rules. GitHub Actions runs .NET 10 restore, build, and tests. The latest checked run (`52372934594`, commit `542cedbc`) passed all three steps before the follow-up warehouse-scope fix.
+
+**Remaining gap:** notification authorization/read-state, migration execution, real SQL Server transactions, payment callback idempotency, customer ownership and complete warehouse isolation still need dedicated integration/acceptance tests.
 
 ## Changes made on this branch
 
@@ -106,17 +109,27 @@ The role matrix is documented in [AUTHORIZATION_MATRIX.md](AUTHORIZATION_MATRIX.
 - Repository tree, project files, EF context, key entities, controllers, views, and JavaScript were inspected through the repository connection.
 - The branch changes were submitted through GitHub's file API.
 - A GitHub Actions .NET 10 Release build completed successfully for PR head `d8e00b92cebed35d15a7d12f872d80495381d386` (workflow run [#27](https://github.com/Naim077/SmartStock/actions/runs/46274564241)).
-- No automated test project exists yet; no unit, integration, authorization or concurrency tests were executed.
-- The migration has not been applied to a SQL Server database in this session. Backfill results, SQL execution and live role/warehouse isolation still require a non-production database verification.
+- An xUnit test project exists and is executed by CI. The current suite is useful but does not yet cover all high-risk authorization, migration, transaction and concurrency paths.
+- GitHub Actions run `52372934594` passed restore, build and tests at commit `542cedbc`; the subsequent warehouse-scope correction requires a fresh CI run.
+- The notification migration has not been applied to a SQL Server database in this session. Migration execution, read-receipt persistence and live role/warehouse isolation still require non-production database verification.
 - The local .NET CLI is unavailable in this environment; the successful build was performed by GitHub Actions, not on the local runtime.
 
 ## Recommended implementation order
 
 1. Complete the posting services so goods receipts, sales, returns, stock adjustments and stock transfers enforce document/batch warehouse consistency and update the composite aggregate balance.
-2. Replace browser-local demo data and local mutations with database-backed MVC view models and POST actions. Remove hardcoded demo KPI values from operational screens.
+2. Keep the legacy `app.js` preview isolated from operational views; remove it when no longer needed. Continue verifying that operational pages use database-backed view models and authorized POST actions rather than browser-local mutations.
 3. Add server-side warehouse scoping inside every future Facade/application service and audit sensitive cross-warehouse operations.
 4. Implement actual forecasting/replenishment/recommendation services with warehouse-scoped data, data-quality gates and human approval.
 5. Add integration tests for migration backfill, multiple warehouses, warehouse assignment enforcement, inventory isolation, idempotency and concurrency.
 6. Apply the migration to a non-production SQL Server database, run the .NET 10 CI build, then verify Owner/Manager/Sales Staff/Storekeeper workflows before production rollout.
 
 **Current assessment:** useful domain-model foundation, a multi-warehouse schema/assignment foundation, and a targeted security patch are in place on this branch. The branch is not yet production-ready: migration application/build verification, automated tests, stock posting, receiving, transfer and approval workflows remain outstanding.
+
+## Follow-up review: notification centre and live unread badge (2026-12-29)
+
+- Added per-user read receipts in `ss.NotificationRead`, with a composite (`AlertId`, `UserId`) key and UTC read timestamp.
+- Added authenticated Owner/Manager/Storekeeper notification routes, antiforgery-protected read actions, and a no-store unread-count endpoint.
+- The top-navigation badge refreshes on load, every 30 seconds, and when the tab becomes visible.
+- Follow-up code review found and corrected a warehouse-scope parsing defect for product-level stock-reconciliation alerts: their key is `StockReconciliation:Product:{warehouseId}:{productId}`, so the warehouse ID is the third segment, unlike low-stock keys.
+- CI passing before this correction does not validate the corrected commit; wait for its new workflow run.
+- Remaining verification: apply the migration to a non-production SQL Server database and test Owner, Manager, and Storekeeper accounts with different warehouse assignments.
