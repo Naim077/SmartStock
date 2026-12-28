@@ -29,7 +29,7 @@
     <h2 class="card-title" style="margin-top:24px">Sale items</h2>
     <div class="table-wrap">
         <table class="data-table">
-            <thead><tr><th>Product</th><th>Quantity</th><th>Unit price</th><th>Line discount</th><th></th></tr></thead>
+            <thead><tr><th>Product</th><th>Quantity</th><th style="min-width:280px">Recommended batch allocation</th><th>Unit price</th><th>Line discount</th><th></th></tr></thead>
             <tbody id="sale-lines">
                 @for (var i = 0; i < Model.Lines.Count; i++)
                 {
@@ -38,6 +38,7 @@
                             <option value="">Select product</option>
                             @foreach (var product in products) { <option value="@product.ProductId" selected="@(Model.Lines[i].ProductId == product.ProductId)">@product.Name (@product.Sku)</option> }
                         </select></td>
+                        <td><div class="batch-recommendation page-description" aria-live="polite">Choose a product and quantity to preview batch allocation.</div></td>
                         <td><input name="Lines[@i].Quantity" value="@Model.Lines[i].Quantity" type="number" min="0.01" step="0.01" class="form-control" required /></td>
                         <td><input name="Lines[@i].UnitPrice" value="@Model.Lines[i].UnitPrice" type="number" min="0" step="0.01" class="form-control" required /></td>
                         <td><input name="Lines[@i].DiscountAmount" value="@Model.Lines[i].DiscountAmount" type="number" min="0" step="0.01" class="form-control" required /></td>
@@ -53,6 +54,7 @@
                 <option value="">Select product</option>
                 @foreach (var product in products) { <option value="@product.ProductId">@product.Name (@product.Sku)</option> }
             </select></td>
+            <td><div class="batch-recommendation page-description" aria-live="polite">Choose a product and quantity to preview batch allocation.</div></td>
             <td><input name="Lines[__index__].Quantity" value="1" type="number" min="0.01" step="0.01" class="form-control" required /></td>
             <td><input name="Lines[__index__].UnitPrice" value="0" type="number" min="0" step="0.01" class="form-control" required /></td>
             <td><input name="Lines[__index__].DiscountAmount" value="0" type="number" min="0" step="0.01" class="form-control" required /></td>
@@ -61,7 +63,7 @@
     </template>
     <div class="page-actions" style="margin-top:16px">
         <button type="button" id="add-sale-line" class="button button-secondary">Add item</button>
-        <span class="page-description">This saves a Draft only. Stock is not reduced until your posting workflow is run.</span>
+        <span class="page-description">Batch allocation is automatic: FEFO for expiry-tracked products and FIFO for non-expiry products. The preview is advisory; stock is rechecked and batches are allocated when the sale is fulfilled.</span>
     </div>
     <div class="page-actions" style="margin-top:20px">
         <a asp-controller="Sales" asp-action="Index" class="button button-secondary">Cancel</a>
@@ -73,7 +75,120 @@
     const body = document.getElementById('sale-lines');
     const template = document.getElementById('sale-line-template');
     const add = document.getElementById('add-sale-line');
-    if (!body || !template || !add) return;
+    const warehouse = document.getElementById('WarehouseId');
+    const recommendationUrl = '@Url.Action("GetBatchRecommendations", "Sales")';
+    if (!body || !template || !add || !warehouse) return;
+
+    let nextRequestId = 0;
+    const debounceByRow = new WeakMap();
+
+    const renderMessage = (container, message, className = 'page-description') => {
+        container.replaceChildren();
+        const text = document.createElement('div');
+        text.className = className;
+        text.textContent = message;
+        container.appendChild(text);
+    };
+
+    const renderRecommendation = (container, data) => {
+        container.replaceChildren();
+
+        const strategy = document.createElement('strong');
+        strategy.textContent = data.strategyLabel + ' recommendation';
+        container.appendChild(strategy);
+
+        const disclaimer = document.createElement('div');
+        disclaimer.className = 'page-description';
+        disclaimer.textContent = 'Preview only — final allocation is recalculated at fulfilment.';
+        container.appendChild(disclaimer);
+
+        if (!data.batches || data.batches.length === 0) {
+            const empty = document.createElement('div');
+            empty.className = 'page-description';
+            empty.textContent = 'No eligible non-expired batch has Available stock.';
+            container.appendChild(empty);
+        } else {
+            const list = document.createElement('ol');
+            list.style.margin = '6px 0 0';
+            list.style.paddingLeft = '20px';
+            for (const batch of data.batches) {
+                const item = document.createElement('li');
+                const expiry = batch.expiryDate ? ' · Expires ' + batch.expiryDate : '';
+                const received = batch.firstReceivedDate ? ' · Received ' + batch.firstReceivedDate : '';
+                item.textContent = batch.BatchLabel + expiry +
+                    ' · Allocate ' + Number(batch.recommendedQuantity).toFixed(2) +
+                    ' / Available ' + Number(batch.availableQuantity).toFixed(2) + expiry;
+                item.title = received;
+                list.appendChild(item);
+            }
+            container.appendChild(list);
+        }
+
+        if (!data.canFulfil) {
+            const warning = document.createElement('div');
+            warning.className = 'text-danger';
+            warning.style.marginTop = '6px';
+            warning.textContent = 'Insufficient eligible stock. Short by ' +
+                Number(data.unallocatedQuantity).toFixed(2) + ' ' + data.productUnit + '.';
+            container.appendChild(warning);
+        } else {
+            const success = document.createElement('div');
+            success.className = 'page-description';
+            success.style.marginTop = '6px';
+            success.textContent = 'Requested quantity can be fulfilled from the recommended batches.';
+            container.appendChild(success);
+        }
+    };
+
+    const updateRecommendation = async row => {
+        const product = row.querySelector('.product-select');
+        const quantity = row.querySelector('.quantity-input');
+        const container = row.querySelector('.batch-recommendation');
+        if (!product || !quantity || !container) return;
+
+        const productId = product.value;
+        const warehouseId = warehouse.value;
+        const requestedQuantity = Number(quantity.value);
+        const requestId = ++nextRequestId;
+        row.dataset.recommendationRequestId = String(requestId);
+
+        if (!productId || !warehouseId || !Number.isFinite(requestedQuantity) || requestedQuantity <= 0) {
+            renderMessage(container, 'Choose a product, warehouse and positive quantity to preview batch allocation.');
+            return;
+        }
+
+        renderMessage(container, 'Checking available batches...', 'page-description');
+
+        try {
+            const query = new URLSearchParams({
+                productId,
+                warehouseId,
+                quantity: String(requestedQuantity)
+            });
+            const response = await fetch(recommendationUrl + '?' + query.toString(), {
+                headers: { 'Accept': 'application/json' },
+                credentials: 'same-origin'
+            });
+            const data = await response.json();
+            if (row.dataset.recommendationRequestId !== String(requestId)) return;
+            if (!response.ok) {
+                renderMessage(container, data.message || 'Unable to calculate the batch recommendation.', 'text-danger');
+                return;
+            }
+            renderRecommendation(container, data);
+        } catch {
+            if (row.dataset.recommendationRequestId === String(requestId)) {
+                renderMessage(container, 'Could not load batch recommendations. Check your connection and retry.', 'text-danger');
+            }
+        }
+    };
+
+    const scheduleRecommendation = row => {
+        const previous = debounceByRow.get(row);
+        if (previous) window.clearTimeout(previous);
+        debounceByRow.set(row, window.setTimeout(() => updateRecommendation(row), 250));
+    };
+
     const renumber = () => {
         [...body.querySelectorAll('tr.sale-line')].forEach((row, index) => {
             row.querySelectorAll('[name]').forEach(input => {
@@ -81,16 +196,40 @@
             });
         });
     };
+
+    body.addEventListener('change', event => {
+        const row = event.target.closest('tr.sale-line');
+        if (!row) return;
+        if (event.target.matches('.product-select') || event.target.matches('.quantity-input')) {
+            scheduleRecommendation(row);
+        }
+    });
+
+    body.addEventListener('input', event => {
+        if (event.target.matches('.quantity-input')) {
+            const row = event.target.closest('tr.sale-line');
+            if (row) scheduleRecommendation(row);
+        }
+    });
+
+    warehouse.addEventListener('change', () => {
+        body.querySelectorAll('tr.sale-line').forEach(scheduleRecommendation);
+    });
+
     add.addEventListener('click', () => {
         const index = body.querySelectorAll('tr.sale-line').length;
         body.insertAdjacentHTML('beforeend', template.innerHTML.replaceAll('__index__', index));
+        const row = body.lastElementChild;
+        scheduleRecommendation(row);
     });
+
     body.addEventListener('click', event => {
         const button = event.target.closest('.remove-sale-line');
-        if (!button) return;
-        if (body.querySelectorAll('tr.sale-line').length <= 1) return;
+        if (!button || body.querySelectorAll('tr.sale-line').length <= 1) return;
         button.closest('tr').remove();
         renumber();
     });
+
+    body.querySelectorAll('tr.sale-line').forEach(scheduleRecommendation);
 })();
 </script>
