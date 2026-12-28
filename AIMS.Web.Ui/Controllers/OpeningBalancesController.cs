@@ -405,7 +405,7 @@ public sealed class OpeningBalancesController : Controller
     }
 
     private Guid CurrentUserId() =>
-        Guid.TryParse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier), out var id) ? id : Guid.Empty;
+        Guid.TryParse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var id) ? id : Guid.Empty;
 
     private static OpeningBalanceImportPreviewViewModel Deserialize(string value) =>
         JsonSerializer.Deserialize<OpeningBalanceImportPreviewViewModel>(value, JsonOptions)
