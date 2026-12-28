@@ -1,0 +1,76 @@
+@model IReadOnlyList<AIMS.Entities.Alert>
+@{
+    ViewData["Title"] = "Notifications";
+    Layout = "_PrivateLayout";
+    var openCount = (int)(ViewBag.OpenCount ?? 0);
+    var unacknowledgedCount = (int)(ViewBag.UnacknowledgedCount ?? 0);
+}
+<main class="page-shell" id="main-content">
+    <header class="page-header">
+        <div>
+            <p class="eyebrow">WORKSPACE UPDATES</p>
+            <h1>Notifications</h1>
+            <p class="page-description">Active inventory alerts for your permitted warehouses.</p>
+        </div>
+        <div class="page-header-actions">
+            <span class="status-pill">@unacknowledgedCount unacknowledged</span>
+        </div>
+    </header>
+
+    <section class="metric-grid" aria-label="Notification summary">
+        <article class="metric-card">
+            <span class="metric-label">Open alerts</span>
+            <strong class="metric-value">@openCount</strong>
+        </article>
+        <article class="metric-card">
+            <span class="metric-label">Needs acknowledgement</span>
+            <strong class="metric-value">@unacknowledgedCount</strong>
+        </article>
+    </section>
+
+    <section class="content-card">
+        <div class="section-heading">
+            <div><h2>Active inventory alerts</h2><p>Alerts are raised by the scheduled inventory health check.</p></div>
+        </div>
+        @if (Model.Count == 0)
+        {
+            <div class="empty-state">
+                <h3>You're all caught up</h3>
+                <p>There are no active inventory alerts in your accessible warehouses.</p>
+            </div>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead><tr><th>Alert</th><th>Severity</th><th>Raised</th><th>Last checked</th><th>Status</th><th class="text-right">Action</th></tr></thead>
+                    <tbody>
+                    @foreach (var alert in Model)
+                    {
+                        <tr>
+                            <td>
+                                <strong>@alert.AlertKind</strong>
+                                <div class="table-secondary">@alert.SafeMessage</div>
+                            </td>
+                            <td><span class="status-pill">@alert.Severity</span></td>
+                            <td>@alert.RaisedUtc.ToLocalTime().ToString("dd MMM yyyy, HH:mm")</td>
+                            <td>@alert.LastObservedUtc.ToLocalTime().ToString("dd MMM yyyy, HH:mm")</td>
+                            <td>@(alert.AcknowledgedUtc.HasValue ? "Acknowledged" : "New")</td>
+                            <td class="text-right">
+                                @if (!alert.AcknowledgedUtc.HasValue)
+                                {
+                                    <form asp-action="Acknowledge" method="post">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@alert.AlertId" />
+                                        <button class="button button-secondary button-sm" type="submit">Acknowledge</button>
+                                    </form>
+                                }
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+</main>
