@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace AIMS.DataAccess.Migrations;
 
 [DbContext(typeof(ApplicationDbContext))]
-[Migration("20261228240000_AddWalkInSaleCheckoutTender")]
+[Migration("20261228235900_AddWalkInSaleCheckoutTender")]
 public sealed class AddWalkInSaleCheckoutTender : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder)
