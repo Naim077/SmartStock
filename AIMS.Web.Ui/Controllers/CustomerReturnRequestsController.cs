@@ -23,21 +23,42 @@ public sealed class CustomerReturnRequestsController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index(string? status)
+    public async Task<IActionResult> Index(string? status, int page = 1)
     {
-        var requests = await (
+        const int pageSize = 10;
+        var requestQuery =
             from request in _db.CustomerReturnRequests.AsNoTracking()
             join customer in _db.Customers.AsNoTracking() on request.CustomerId equals customer.CustomerId
             join sale in _db.Sales.AsNoTracking() on request.OriginalSaleId equals sale.DocumentId
             join invoice in _db.Documents.AsNoTracking() on sale.DocumentId equals invoice.DocumentId
             where string.IsNullOrWhiteSpace(status) || status == "All" || request.Status == status
-            orderby request.CreatedUtc descending
             select new
             {
                 Request = request,
                 CustomerName = customer.Name,
                 InvoiceNumber = invoice.DocumentNo
-            }).ToListAsync();
+            };
+
+        var totalRequests = await requestQuery.CountAsync();
+        var totalPages = Math.Max(1, (int)Math.Ceiling(totalRequests / (double)pageSize));
+        page = Math.Clamp(page, 1, totalPages);
+
+        var requests = await requestQuery
+            .OrderByDescending(x => x.Request.CreatedUtc)
+            .ThenByDescending(x => x.Request.CustomerReturnRequestId)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync();
+
+        ViewBag.Pagination = new PaginationViewModel
+        {
+            Page = page,
+            PageSize = pageSize,
+            TotalItems = totalRequests,
+            Controller = "CustomerReturnRequests",
+            Action = nameof(Index),
+            RouteValues = new Dictionary<string, string> { ["status"] = status ?? "Submitted" }
+        };
 
         var ids = requests.Select(x => x.Request.CustomerReturnRequestId).ToArray();
         var lines = await _db.CustomerReturnRequestLines.AsNoTracking()
