@@ -93,13 +93,23 @@ public sealed class PaymentReversalService
             if (payment.Amount != settlementEntry.Amount)
                 return await FailAsync(tx, "The recorded payment amount does not match its posted ledger entry. Reconcile the payment before reversal.");
 
-            var originalAllocations = await _db.AccountAllocations
-                .FromSqlInterpolated(
-                    isCustomerReceipt
-                        ? $"SELECT * FROM [ss].[AccountAllocation] WITH (UPDLOCK, HOLDLOCK) WHERE [CreditEntryId] = {settlementEntry.AccountEntryId} AND [ReversesAllocationId] IS NULL"
-                        : $"SELECT * FROM [ss].[AccountAllocation] WITH (UPDLOCK, HOLDLOCK) WHERE [DebitEntryId] = {settlementEntry.AccountEntryId} AND [ReversesAllocationId] IS NULL")
-                .OrderBy(x => x.AllocationId)
-                .ToListAsync();
+            List<AccountAllocation> originalAllocations;
+            if (isCustomerReceipt)
+            {
+                originalAllocations = await _db.AccountAllocations
+                    .FromSqlInterpolated(
+                        $"SELECT * FROM [ss].[AccountAllocation] WITH (UPDLOCK, HOLDLOCK) WHERE [CreditEntryId] = {settlementEntry.AccountEntryId} AND [ReversesAllocationId] IS NULL")
+                    .OrderBy(x => x.AllocationId)
+                    .ToListAsync();
+            }
+            else
+            {
+                originalAllocations = await _db.AccountAllocations
+                    .FromSqlInterpolated(
+                        $"SELECT * FROM [ss].[AccountAllocation] WITH (UPDLOCK, HOLDLOCK) WHERE [DebitEntryId] = {settlementEntry.AccountEntryId} AND [ReversesAllocationId] IS NULL")
+                    .OrderBy(x => x.AllocationId)
+                    .ToListAsync();
+            }
 
             if (originalAllocations.Count == 0 ||
                 originalAllocations.Any(x => x.Amount <= 0m) ||
