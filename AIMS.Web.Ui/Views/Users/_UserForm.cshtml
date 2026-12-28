@@ -34,7 +34,7 @@
         <label class="form-grid-full">Assigned warehouses
             <select asp-for="WarehouseIds" asp-items="@(new MultiSelectList((IEnumerable<AIMS.Entities.Warehouse>)ViewBag.WarehouseList, "WarehouseId", "Name"))" class="form-control" multiple size="5"></select>
             <span asp-validation-for="WarehouseIds" class="text-danger"></span>
-            <small class="page-description">Managers, Sales Staff and Storekeepers must be assigned at least one active warehouse. Owners automatically have business-wide access.</small>
+            <small class="page-description">Managers, Sales Staff and Storekeepers must be assigned at least one active warehouse. Owners automatically have business-wide access. Customer accounts do not require warehouse assignments unless promoted to an operational role.</small>
         </label>
     </div>
     <p class="page-description">Account deletion is replaced with deactivation to preserve historical transaction and audit references.</p>
