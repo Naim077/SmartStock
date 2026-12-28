@@ -406,3 +406,177 @@ public sealed class BatchAllocationPlannerTests
             FirstReceivedUtc = firstReceivedUtc
         };
 }
+
+
+public sealed class SalePricingApprovalRulesTests
+{
+    [Fact]
+    public void DiscountedSale_RequiresDiscountApproval()
+    {
+        var sale = new Sale
+        {
+            DocumentId = 41,
+            CustomerId = 10,
+            WarehouseId = 2,
+            TotalAmount = 90m
+        };
+        var line = new SaleLine
+        {
+            LineId = 1,
+            DocumentId = 41,
+            ProductId = 7,
+            Quantity = 1m,
+            UnitPrice = 100m,
+            GrossAmount = 100m,
+            ExplicitDiscountAmount = 10m,
+            InvoiceDiscountAllocation = 0m,
+            NetAmount = 90m
+        };
+
+        var assessment = SalePricingApprovalRules.Assess(
+            sale, 3, new[] { line }, new Dictionary<long, decimal> { [7] = 50m });
+
+        Assert.True(assessment.HasDiscount);
+        Assert.False(assessment.HasBelowCostLine);
+        Assert.True(assessment.RequiresApproval);
+    }
+
+    [Fact]
+    public void BelowCostSale_RequiresOwnerApprovalEvenWithoutDiscount()
+    {
+        var sale = new Sale
+        {
+            DocumentId = 42,
+            CustomerId = 10,
+            WarehouseId = 2,
+            TotalAmount = 80m
+        };
+        var line = new SaleLine
+        {
+            LineId = 2,
+            DocumentId = 42,
+            ProductId = 8,
+            Quantity = 2m,
+            UnitPrice = 40m,
+            GrossAmount = 80m,
+            ExplicitDiscountAmount = 0m,
+            InvoiceDiscountAllocation = 0m,
+            NetAmount = 80m
+        };
+
+        var assessment = SalePricingApprovalRules.Assess(
+            sale, 1, new[] { line }, new Dictionary<long, decimal> { [8] = 45m });
+
+        Assert.False(assessment.HasDiscount);
+        Assert.True(assessment.HasBelowCostLine);
+        Assert.True(assessment.RequiresApproval);
+    }
+
+    [Fact]
+    public void FullDiscount_IsDetectedAndPricedBelowPositiveCost()
+    {
+        var sale = new Sale
+        {
+            DocumentId = 43,
+            CustomerId = 10,
+            WarehouseId = 2,
+            TotalAmount = 50m
+        };
+        var freeLine = new SaleLine
+        {
+            LineId = 3,
+            DocumentId = 43,
+            ProductId = 9,
+            Quantity = 1m,
+            UnitPrice = 50m,
+            GrossAmount = 50m,
+            ExplicitDiscountAmount = 50m,
+            InvoiceDiscountAllocation = 0m,
+            NetAmount = 0m
+        };
+        var paidLine = new SaleLine
+        {
+            LineId = 4,
+            DocumentId = 43,
+            ProductId = 10,
+            Quantity = 1m,
+            UnitPrice = 50m,
+            GrossAmount = 50m,
+            ExplicitDiscountAmount = 0m,
+            InvoiceDiscountAllocation = 0m,
+            NetAmount = 50m
+        };
+
+        var assessment = SalePricingApprovalRules.Assess(
+            sale, 1, new[] { freeLine, paidLine },
+            new Dictionary<long, decimal> { [9] = 12m, [10] = 20m });
+
+        Assert.True(assessment.HasDiscount);
+        Assert.True(assessment.HasBelowCostLine);
+        Assert.True(assessment.RequiresApproval);
+    }
+
+    [Fact]
+    public void PricingSnapshot_ChangesWhenCostOrSaleVersionChanges()
+    {
+        var sale = new Sale
+        {
+            DocumentId = 44,
+            CustomerId = 10,
+            WarehouseId = 2,
+            TotalAmount = 90m
+        };
+        var line = new SaleLine
+        {
+            LineId = 5,
+            DocumentId = 44,
+            ProductId = 11,
+            Quantity = 1m,
+            UnitPrice = 100m,
+            GrossAmount = 100m,
+            ExplicitDiscountAmount = 10m,
+            NetAmount = 90m
+        };
+
+        var first = SalePricingApprovalRules.Assess(
+            sale, 1, new[] { line }, new Dictionary<long, decimal> { [11] = 50m });
+        var changedCost = SalePricingApprovalRules.Assess(
+            sale, 1, new[] { line }, new Dictionary<long, decimal> { [11] = 55m });
+        var changedVersion = SalePricingApprovalRules.Assess(
+            sale, 2, new[] { line }, new Dictionary<long, decimal> { [11] = 50m });
+
+        Assert.False(first.PayloadHash.SequenceEqual(changedCost.PayloadHash));
+        Assert.False(first.PayloadHash.SequenceEqual(changedVersion.PayloadHash));
+    }
+
+    [Fact]
+    public void UndiscountedSaleAboveCost_DoesNotNeedPricingApproval()
+    {
+        var sale = new Sale
+        {
+            DocumentId = 45,
+            CustomerId = 10,
+            WarehouseId = 2,
+            TotalAmount = 100m
+        };
+        var line = new SaleLine
+        {
+            LineId = 6,
+            DocumentId = 45,
+            ProductId = 12,
+            Quantity = 1m,
+            UnitPrice = 100m,
+            GrossAmount = 100m,
+            ExplicitDiscountAmount = 0m,
+            InvoiceDiscountAllocation = 0m,
+            NetAmount = 100m
+        };
+
+        var assessment = SalePricingApprovalRules.Assess(
+            sale, 1, new[] { line }, new Dictionary<long, decimal> { [12] = 60m });
+
+        Assert.False(assessment.HasDiscount);
+        Assert.False(assessment.HasBelowCostLine);
+        Assert.False(assessment.RequiresApproval);
+    }
+}
