@@ -10,6 +10,13 @@ public sealed class AddWalkInSaleCheckoutTender : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.AddColumn<decimal>(
+            name: "CheckoutPaymentAmount",
+            schema: "ss",
+            table: "Sale",
+            type: "decimal(18, 2)",
+            nullable: true);
+
         migrationBuilder.AddColumn<string>(
             name: "CheckoutPaymentMethod",
             schema: "ss",
@@ -34,6 +41,11 @@ public sealed class AddWalkInSaleCheckoutTender : Migration
 
     protected override void Down(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.DropColumn(
+            name: "CheckoutPaymentAmount",
+            schema: "ss",
+            table: "Sale");
+
         migrationBuilder.DropColumn(
             name: "CheckoutPaymentMethod",
             schema: "ss",
