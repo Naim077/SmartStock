@@ -29,17 +29,17 @@
     <h2 class="card-title" style="margin-top:24px">Sale items</h2>
     <div class="table-wrap">
         <table class="data-table">
-            <thead><tr><th>Product</th><th>Quantity</th><th style="min-width:280px">Recommended batch allocation</th><th>Unit price</th><th>Line discount</th><th></th></tr></thead>
+            <thead><tr><th>Product</th><th style="min-width:280px">Recommended batch allocation</th><th>Quantity</th><th>Unit price</th><th>Line discount</th><th></th></tr></thead>
             <tbody id="sale-lines">
                 @for (var i = 0; i < Model.Lines.Count; i++)
                 {
                     <tr class="sale-line">
-                        <td><select name="Lines[@i].ProductId" class="form-control" required>
+                        <td><select name="Lines[@i].ProductId" class="form-control product-select" required>
                             <option value="">Select product</option>
                             @foreach (var product in products) { <option value="@product.ProductId" selected="@(Model.Lines[i].ProductId == product.ProductId)">@product.Name (@product.Sku)</option> }
                         </select></td>
                         <td><div class="batch-recommendation page-description" aria-live="polite">Choose a product and quantity to preview batch allocation.</div></td>
-                        <td><input name="Lines[@i].Quantity" value="@Model.Lines[i].Quantity" type="number" min="0.01" step="0.01" class="form-control" required /></td>
+                        <td><input name="Lines[@i].Quantity" value="@Model.Lines[i].Quantity" type="number" min="0.01" step="0.01" class="form-control quantity-input" required /></td>
                         <td><input name="Lines[@i].UnitPrice" value="@Model.Lines[i].UnitPrice" type="number" min="0" step="0.01" class="form-control" required /></td>
                         <td><input name="Lines[@i].DiscountAmount" value="@Model.Lines[i].DiscountAmount" type="number" min="0" step="0.01" class="form-control" required /></td>
                         <td><button type="button" class="button button-secondary remove-sale-line">Remove</button></td>
@@ -50,12 +50,12 @@
     </div>
     <template id="sale-line-template">
         <tr class="sale-line">
-            <td><select name="Lines[__index__].ProductId" class="form-control" required>
+            <td><select name="Lines[__index__].ProductId" class="form-control product-select" required>
                 <option value="">Select product</option>
                 @foreach (var product in products) { <option value="@product.ProductId">@product.Name (@product.Sku)</option> }
             </select></td>
             <td><div class="batch-recommendation page-description" aria-live="polite">Choose a product and quantity to preview batch allocation.</div></td>
-            <td><input name="Lines[__index__].Quantity" value="1" type="number" min="0.01" step="0.01" class="form-control" required /></td>
+            <td><input name="Lines[__index__].Quantity" value="1" type="number" min="0.01" step="0.01" class="form-control quantity-input" required /></td>
             <td><input name="Lines[__index__].UnitPrice" value="0" type="number" min="0" step="0.01" class="form-control" required /></td>
             <td><input name="Lines[__index__].DiscountAmount" value="0" type="number" min="0" step="0.01" class="form-control" required /></td>
             <td><button type="button" class="button button-secondary remove-sale-line">Remove</button></td>
@@ -115,9 +115,9 @@
                 const item = document.createElement('li');
                 const expiry = batch.expiryDate ? ' · Expires ' + batch.expiryDate : '';
                 const received = batch.firstReceivedDate ? ' · Received ' + batch.firstReceivedDate : '';
-                item.textContent = batch.BatchLabel + expiry +
+                item.textContent = batch.batchLabel + expiry +
                     ' · Allocate ' + Number(batch.recommendedQuantity).toFixed(2) +
-                    ' / Available ' + Number(batch.availableQuantity).toFixed(2) + expiry;
+                    ' / Available ' + Number(batch.availableQuantity).toFixed(2);
                 item.title = received;
                 list.appendChild(item);
             }
