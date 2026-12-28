@@ -315,6 +315,154 @@ public class SalesController : Controller
         }
     }
 
+    [Authorize(Roles = "Owner,Manager")]
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ApprovePricing(long id, string reason)
+    {
+        var actorId = CurrentUserId();
+        if (actorId == Guid.Empty)
+            return Forbid();
+        if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length < 5 || reason.Trim().Length > 1000)
+        {
+            TempData["ErrorMessage"] = "Enter an approval reason between 5 and 1,000 characters.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        await using var transaction = await _db.Database.BeginTransactionAsync(
+            System.Data.IsolationLevel.Serializable);
+        try
+        {
+            var document = await _db.Documents
+                .FromSqlInterpolated($"SELECT * FROM [ss].[Document] WITH (UPDLOCK,HOLDLOCK) WHERE [DocumentId]={id}")
+                .SingleOrDefaultAsync();
+            var sale = await _db.Sales
+                .FromSqlInterpolated($"SELECT * FROM [ss].[Sale] WITH (UPDLOCK,HOLDLOCK) WHERE [DocumentId]={id}")
+                .SingleOrDefaultAsync();
+
+            if (document == null || sale == null || !IsSaleDocument(document) || !IsDraft(document))
+            {
+                await transaction.RollbackAsync();
+                return NotFound();
+            }
+
+            if (!(await GetAccessibleWarehousesAsync()).Any(x => x.WarehouseId == sale.WarehouseId))
+            {
+                await transaction.RollbackAsync();
+                return Forbid();
+            }
+
+            // A manager cannot approve their own sale. An Owner may act as the
+            // independent approver when the business has no second Owner account.
+            if (!User.IsInRole("Owner") && document.CreatedByUserId == actorId)
+            {
+                await transaction.RollbackAsync();
+                return Forbid();
+            }
+
+            var lines = await _db.SaleLines.AsNoTracking()
+                .Where(x => x.DocumentId == id)
+                .OrderBy(x => x.LineId)
+                .ToListAsync();
+            if (lines.Count == 0)
+            {
+                await transaction.RollbackAsync();
+                TempData["ErrorMessage"] = "A sale without lines cannot be approved.";
+                return RedirectToAction(nameof(Index));
+            }
+
+            var unitCosts = await GetCurrentUnitCostsAsync(sale.WarehouseId, lines);
+            var assessment = SalePricingApprovalRules.Assess(
+                sale, document.CurrentVersionNo, lines, unitCosts);
+
+            if (!assessment.RequiresApproval)
+            {
+                await transaction.RollbackAsync();
+                TempData["ErrorMessage"] = "This sale does not currently require discount or below-cost approval.";
+                return RedirectToAction(nameof(Index));
+            }
+
+            if (assessment.HasBelowCostLine && !User.IsInRole("Owner"))
+            {
+                await transaction.RollbackAsync();
+                TempData["ErrorMessage"] = "A sale priced below inventory cost requires Owner approval.";
+                return RedirectToAction(nameof(Index));
+            }
+
+            var snapshot = await _db.DocumentVersions
+                .FromSqlInterpolated($"SELECT * FROM [ss].[DocumentVersion] WITH (UPDLOCK,HOLDLOCK) WHERE [DocumentId]={id} AND [VersionNo]={document.CurrentVersionNo}")
+                .SingleOrDefaultAsync();
+
+            if (snapshot != null &&
+                !CryptographicOperations.FixedTimeEquals(snapshot.PayloadHash, assessment.PayloadHash))
+            {
+                // The inventory WAC or sale pricing changed after a previous
+                // review. Start a fresh version instead of rewriting audit data.
+                document.CurrentVersionNo++;
+                await _db.SaveChangesAsync();
+                assessment = SalePricingApprovalRules.Assess(
+                    sale, document.CurrentVersionNo, lines, unitCosts);
+                snapshot = null;
+            }
+
+            if (snapshot == null)
+            {
+                _db.DocumentVersions.Add(new DocumentVersion
+                {
+                    DocumentId = id,
+                    VersionNo = document.CurrentVersionNo,
+                    PayloadHash = assessment.PayloadHash,
+                    SnapshotJson = assessment.SnapshotJson,
+                    CapturedByUserId = actorId,
+                    CapturedUtc = DateTime.UtcNow
+                });
+            }
+
+            var purposes = new List<string>();
+            if (assessment.HasDiscount)
+                purposes.Add("SalesDiscount");
+            if (assessment.HasBelowCostLine)
+                purposes.Add("BelowCostSale");
+
+            foreach (var purpose in purposes)
+            {
+                var alreadyApproved = await _db.Approvals.AnyAsync(x =>
+                    x.DocumentId == id &&
+                    x.VersionNo == document.CurrentVersionNo &&
+                    x.Purpose == purpose &&
+                    x.Decision == "Approved");
+                if (alreadyApproved)
+                    continue;
+
+                _db.Approvals.Add(new Approval
+                {
+                    DocumentId = id,
+                    VersionNo = document.CurrentVersionNo,
+                    Purpose = purpose,
+                    Decision = "Approved",
+                    Reason = reason.Trim(),
+                    ReviewedByUserId = actorId,
+                    ReviewedUtc = DateTime.UtcNow
+                });
+            }
+
+            await _db.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            TempData["SuccessMessage"] = assessment.HasBelowCostLine
+                ? "Owner pricing approval recorded. The sale can be fulfilled if stock and credit checks still pass."
+                : "Discount approval recorded. The sale can be fulfilled if stock and credit checks still pass.";
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            _db.ChangeTracker.Clear();
+            TempData["ErrorMessage"] = "Pricing approval could not be recorded. No approval was committed.";
+        }
+
+        return RedirectToAction(nameof(Index));
+    }
+
     [HttpGet]
     public async Task<IActionResult> Invoice(long id)
     {
