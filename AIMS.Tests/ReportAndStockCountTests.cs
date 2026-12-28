@@ -580,3 +580,76 @@ public sealed class SalePricingApprovalRulesTests
         Assert.False(assessment.RequiresApproval);
     }
 }
+
+
+public sealed class CustomerCreditLimitRulesTests
+{
+    [Fact]
+    public void SaleAtCreditLimit_IsAllowed()
+    {
+        var result = CustomerCreditLimitRules.Assess(
+            currentDue: 400m,
+            saleAmount: 100m,
+            checkoutPaymentAmount: 0m,
+            creditLimit: 500m);
+
+        Assert.True(result.IsWithinLimit);
+        Assert.Equal(500m, result.ProjectedDue);
+    }
+
+    [Fact]
+    public void SaleAboveCreditLimit_IsRejected()
+    {
+        var result = CustomerCreditLimitRules.Assess(
+            currentDue: 450m,
+            saleAmount: 100m,
+            checkoutPaymentAmount: 0m,
+            creditLimit: 500m);
+
+        Assert.False(result.IsWithinLimit);
+        Assert.Equal(550m, result.ProjectedDue);
+    }
+
+    [Fact]
+    public void CheckoutReceipt_ReducesProjectedCreditExposure()
+    {
+        var result = CustomerCreditLimitRules.Assess(
+            currentDue: 450m,
+            saleAmount: 100m,
+            checkoutPaymentAmount: 60m,
+            creditLimit: 500m);
+
+        Assert.True(result.IsWithinLimit);
+        Assert.Equal(490m, result.ProjectedDue);
+    }
+
+    [Fact]
+    public void FullyPaidWalkInSale_DoesNotCreateCreditExposure()
+    {
+        var result = CustomerCreditLimitRules.Assess(
+            currentDue: 0m,
+            saleAmount: 250m,
+            checkoutPaymentAmount: 250m,
+            creditLimit: 0m);
+
+        Assert.True(result.IsWithinLimit);
+        Assert.Equal(0m, result.ProjectedDue);
+    }
+
+    [Fact]
+    public void ZeroCreditLimit_AllowsOnlyFullySettledSaleWhenNoPreviousDue()
+    {
+        var settled = CustomerCreditLimitRules.Assess(0m, 75m, 75m, 0m);
+        var unpaid = CustomerCreditLimitRules.Assess(0m, 75m, 0m, 0m);
+
+        Assert.True(settled.IsWithinLimit);
+        Assert.False(unpaid.IsWithinLimit);
+    }
+
+    [Fact]
+    public void Assessment_RejectsPaymentGreaterThanInvoice()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            CustomerCreditLimitRules.Assess(0m, 100m, 101m, 500m));
+    }
+}
