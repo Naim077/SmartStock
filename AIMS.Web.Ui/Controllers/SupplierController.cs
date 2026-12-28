@@ -63,7 +63,8 @@ public class SupplierController : Controller
             join posting in _db.Postings.AsNoTracking() on entry.PostingId equals posting.PostingId
             join document in _db.Documents.AsNoTracking() on posting.DocumentId equals document.DocumentId
             where entry.SupplierId == id && entry.EntryKind == "SupplierReceipt" &&
-                  entry.Side == "Credit" && document.Status == "Posted"
+                  entry.Side == "Credit" &&
+                  (document.Status == "Posted" || document.Status == "Reversed")
             orderby posting.PostedUtc descending, entry.AccountEntryId descending
             select new
             {
@@ -71,6 +72,7 @@ public class SupplierController : Controller
                 document.DocumentId,
                 DocumentNo = document.DocumentNo ?? ("GRN-" + document.DocumentId),
                 document.CurrencyCode,
+                document.Status,
                 entry.Amount,
                 posting.PostedUtc
             }).ToListAsync();
@@ -93,6 +95,7 @@ public class SupplierController : Controller
                 DocumentId = x.DocumentId,
                 DocumentNo = x.DocumentNo,
                 CurrencyCode = x.CurrencyCode,
+                Status = x.Status,
                 PostedUtc = x.PostedUtc,
                 ReceiptAmount = x.Amount,
                 AllocatedAmount = allocated,
@@ -145,6 +148,7 @@ public class SupplierController : Controller
         }).ToList();
 
         var totalReceipts = receiptRows.Sum(x => x.ReceiptAmount);
+        var totalReversed = receiptRows.Where(x => x.Status == "Reversed").Sum(x => x.ReceiptAmount);
         var outstanding = receiptRows.Sum(x => x.OutstandingAmount);
         var totalPaid = paymentRows.Sum(x => x.AllocatedAmount);
 
@@ -154,6 +158,7 @@ public class SupplierController : Controller
             Receipts = receiptRows,
             Payments = paymentRows,
             TotalReceipts = totalReceipts,
+            TotalReversed = totalReversed,
             TotalPaid = totalPaid,
             Outstanding = outstanding
         });
