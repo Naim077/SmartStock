@@ -31,6 +31,7 @@ public class PaymentController : Controller
     private readonly CustomerPaymentPostingService _customerPaymentPostingService;
     private readonly SslCommerzReconciliationService _reconciliationService;
     private readonly ManualPaymentPostingService _manualPaymentPostingService;
+    private readonly PaymentReversalService _paymentReversalService;
 
     public PaymentController(
         ApplicationDbContext db,
@@ -44,7 +45,8 @@ public class PaymentController : Controller
         ILogger<PaymentController> logger,
         CustomerPaymentPostingService customerPaymentPostingService,
         SslCommerzReconciliationService reconciliationService,
-        ManualPaymentPostingService manualPaymentPostingService)
+        ManualPaymentPostingService manualPaymentPostingService,
+        PaymentReversalService paymentReversalService)
     {
         _db = db;
         _paymentFacade = paymentFacade;
@@ -58,6 +60,7 @@ public class PaymentController : Controller
         _customerPaymentPostingService = customerPaymentPostingService;
         _reconciliationService = reconciliationService;
         _manualPaymentPostingService = manualPaymentPostingService;
+        _paymentReversalService = paymentReversalService;
     }
 
     [HttpGet]
@@ -575,14 +578,36 @@ public class PaymentController : Controller
             }
         }
 
+        var reversal = await _db.PaymentReversals.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.OriginalPaymentId == id);
+        var reversalDocument = reversal == null
+            ? null
+            : await _db.Documents.AsNoTracking().SingleOrDefaultAsync(x => x.DocumentId == reversal.DocumentId);
+
         return View(new PaymentDetailsViewModel
         {
             Payment = payment,
             Document = doc,
             CounterpartyName = counterparty,
             Events = events,
-            Allocations = allocations
+            Allocations = allocations,
+            Reversal = reversal,
+            ReversalDocument = reversalDocument
         });
+    }
+
+    [Authorize(Roles = "Owner")]
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ReversePayment(long id, string reason)
+    {
+        var actor = CurrentUserId();
+        if (actor == Guid.Empty)
+            return Forbid();
+
+        var result = await _paymentReversalService.ReverseAsync(id, actor, reason);
+        TempData[result.Succeeded ? "SuccessMessage" : "ErrorMessage"] = result.Message;
+        return RedirectToAction(nameof(Details), new { id });
     }
 
     [AllowAnonymous]
