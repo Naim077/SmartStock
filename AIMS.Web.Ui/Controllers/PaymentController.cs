@@ -551,7 +551,8 @@ public class PaymentController : Controller
                         SourceDocumentKind = sourceDocument.DocumentKind,
                         Amount = allocation.Amount,
                         PostedUtc = sourcePosting.PostedUtc,
-                        AllocationKind = allocation.AllocationKind
+                        AllocationKind = allocation.AllocationKind,
+                        IsReversed = _db.AccountAllocations.Any(reversal => reversal.ReversesAllocationId == allocation.AllocationId)
                     }).ToListAsync();
             }
             else if (settlementEntry != null && payment.PaymentKind == "SupplierPayment")
@@ -573,7 +574,8 @@ public class PaymentController : Controller
                         SourceDocumentKind = sourceDocument.DocumentKind,
                         Amount = allocation.Amount,
                         PostedUtc = sourcePosting.PostedUtc,
-                        AllocationKind = allocation.AllocationKind
+                        AllocationKind = allocation.AllocationKind,
+                        IsReversed = _db.AccountAllocations.Any(reversal => reversal.ReversesAllocationId == allocation.AllocationId)
                     }).ToListAsync();
             }
         }
