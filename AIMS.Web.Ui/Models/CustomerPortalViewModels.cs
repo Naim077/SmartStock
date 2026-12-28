@@ -199,7 +199,7 @@ public sealed class CustomerPortalProfileViewModel
     [Required, StringLength(200)]
     public string Name { get; set; } = string.Empty;
 
-    [Required, StringLength(11)]
+    [StringLength(11)]
     public string Phone { get; set; } = string.Empty;
 
     [StringLength(500)]
