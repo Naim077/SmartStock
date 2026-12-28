@@ -57,10 +57,16 @@ public class CustomerController : Controller
             .Where(x => x.UserId.HasValue)
             .Select(x => x.UserId!.Value)
             .ToArray();
-        ViewBag.PendingInvitationUserIds = await _db.UserProfiles.AsNoTracking()
+        var customerRoleUserIds = (await _userManager.GetUsersInRoleAsync("Customer"))
+            .Select(x => x.Id)
+            .ToHashSet();
+        var pendingProfiles = await _db.UserProfiles.AsNoTracking()
             .Where(x => linkedUserIds.Contains(x.UserId) && x.MustChangePassword)
             .Select(x => x.UserId)
-            .ToHashSetAsync();
+            .ToListAsync();
+        ViewBag.PendingInvitationUserIds = pendingProfiles
+            .Where(customerRoleUserIds.Contains)
+            .ToHashSet();
 
         var filteredCustomers = customers.OrderBy(c => c.Name).ToList();
         const int pageSize = 10;
@@ -112,12 +118,14 @@ public class CustomerController : Controller
             return RedirectToAction(nameof(Index));
         }
 
-        return View(new CustomerInvitationViewModel
+        var model = new CustomerInvitationViewModel
         {
             CustomerId = customer.CustomerId,
             CustomerName = customer.Name,
             Email = customer.Email
-        });
+        };
+        await PopulateExistingAccountStateAsync(model);
+        return View(model);
     }
 
     [HttpPost]
@@ -139,13 +147,94 @@ public class CustomerController : Controller
             ModelState.AddModelError(string.Empty, "This customer is already linked to a portal account.");
 
         if (!ModelState.IsValid)
+        {
+            await PopulateExistingAccountStateAsync(model);
             return View(model);
+        }
 
         var normalizedEmail = customer.Email!.Trim();
-        if (await _userManager.FindByEmailAsync(normalizedEmail) != null)
+        var existingUser = await _userManager.FindByEmailAsync(normalizedEmail);
+
+        if (existingUser != null)
         {
-            ModelState.AddModelError(string.Empty, "This email already belongs to an Identity account. Use a unique customer email; an employee account cannot be converted to a customer account.");
-            return View(model);
+            // Staff may link an already existing Customer identity to this business
+            // customer. Employee accounts and identities already linked elsewhere
+            // must never be converted or re-assigned.
+            var isCustomerRole = await _userManager.IsInRoleAsync(existingUser, "Customer");
+            var existingProfile = await _db.UserProfiles
+                .SingleOrDefaultAsync(x => x.UserId == existingUser.Id);
+            var alreadyLinked = await _db.Customers.AsNoTracking()
+                .AnyAsync(x => x.UserId == existingUser.Id);
+
+            if (!isCustomerRole || existingProfile == null ||
+                !existingProfile.IsActive || alreadyLinked)
+            {
+                ModelState.AddModelError(
+                    string.Empty,
+                    !isCustomerRole
+                        ? "This email belongs to a non-customer account. Employee accounts cannot be converted into customer accounts."
+                        : alreadyLinked
+                            ? "This customer login is already linked to another business customer record."
+                            : "The existing customer login has no active user profile. Ask the Owner to repair that account first.");
+                model.HasConflictingAccount = true;
+                return View(model);
+            }
+
+            var needsPasswordSetup = existingProfile.MustChangePassword;
+            await using var linkTransaction = await _db.Database
+                .BeginTransactionAsync(IsolationLevel.Serializable);
+            try
+            {
+                // Recheck one-to-one ownership under the transaction before attaching.
+                if (await _db.Customers.AnyAsync(x => x.UserId == existingUser.Id))
+                {
+                    await linkTransaction.RollbackAsync();
+                    ModelState.AddModelError(string.Empty, "This customer login was linked by another operation. Refresh the customer directory.");
+                    model.HasConflictingAccount = true;
+                    return View(model);
+                }
+
+                customer.UserId = existingUser.Id;
+                existingProfile.DisplayName = customer.Name;
+
+                if (needsPasswordSetup)
+                {
+                    var stampResult = await _userManager.UpdateSecurityStampAsync(existingUser);
+                    if (!stampResult.Succeeded)
+                    {
+                        await linkTransaction.RollbackAsync();
+                        foreach (var error in stampResult.Errors)
+                            ModelState.AddModelError(string.Empty, error.Description);
+                        model.CanLinkExistingAccount = true;
+                        return View(model);
+                    }
+                }
+
+                await _db.SaveChangesAsync();
+                await linkTransaction.CommitAsync();
+            }
+            catch
+            {
+                await linkTransaction.RollbackAsync();
+                ModelState.AddModelError(string.Empty, "The existing customer account could not be linked. No changes were committed.");
+                model.CanLinkExistingAccount = true;
+                return View(model);
+            }
+
+            if (needsPasswordSetup)
+            {
+                var token = await _userManager.GeneratePasswordResetTokenAsync(existingUser);
+                model.InvitationUrl = Url.Action(
+                    "AcceptInvitation",
+                    "Account",
+                    new { userId = existingUser.Id, token },
+                    Request.Scheme);
+                model.CanLinkExistingAccount = false;
+                return View(model);
+            }
+
+            TempData["SuccessMessage"] = "The existing Customer login was securely linked to this business customer. The customer can sign in using their current password.";
+            return RedirectToAction(nameof(Index));
         }
 
         var temporaryPassword = "XxA1!" + Convert.ToBase64String(RandomNumberGenerator.GetBytes(24));
@@ -190,7 +279,16 @@ public class CustomerController : Controller
 
             customer.UserId = user.Id;
             await _db.SaveChangesAsync();
-            await _userManager.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue);
+
+            var lockoutResult = await _userManager.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue);
+            if (!lockoutResult.Succeeded)
+            {
+                await transaction.RollbackAsync();
+                foreach (var error in lockoutResult.Errors)
+                    ModelState.AddModelError(string.Empty, error.Description);
+                return View(model);
+            }
+
             await transaction.CommitAsync();
         }
         catch
@@ -200,11 +298,11 @@ public class CustomerController : Controller
             return View(model);
         }
 
-        var token = await _userManager.GeneratePasswordResetTokenAsync(user);
+        var invitationToken = await _userManager.GeneratePasswordResetTokenAsync(user);
         model.InvitationUrl = Url.Action(
             "AcceptInvitation",
             "Account",
-            new { userId = user.Id, token },
+            new { userId = user.Id, token = invitationToken },
             Request.Scheme);
 
         return View(model);
@@ -460,6 +558,28 @@ public class CustomerController : Controller
             : "Customer archived successfully. The linked customer can still view their account history in read-only mode.";
 
         return RedirectToAction(nameof(Index));
+    }
+
+    private async Task PopulateExistingAccountStateAsync(CustomerInvitationViewModel model)
+    {
+        model.CanLinkExistingAccount = false;
+        model.HasConflictingAccount = false;
+
+        if (string.IsNullOrWhiteSpace(model.Email))
+            return;
+
+        var existingUser = await _userManager.FindByEmailAsync(model.Email.Trim());
+        if (existingUser == null)
+            return;
+
+        var isCustomerRole = await _userManager.IsInRoleAsync(existingUser, "Customer");
+        var profileIsActive = await _db.UserProfiles.AsNoTracking()
+            .AnyAsync(x => x.UserId == existingUser.Id && x.IsActive);
+        var alreadyLinked = await _db.Customers.AsNoTracking()
+            .AnyAsync(x => x.UserId == existingUser.Id);
+
+        model.CanLinkExistingAccount = isCustomerRole && profileIsActive && !alreadyLinked;
+        model.HasConflictingAccount = !model.CanLinkExistingAccount;
     }
 
     private void ValidateCustomer(Customer customer)
