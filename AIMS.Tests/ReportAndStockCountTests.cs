@@ -1,3 +1,4 @@
+using AIMS.DataAccess.Implementation;
 using System.IO.Compression;
 using System.Text;
 using System.Xml.Linq;
@@ -195,5 +196,102 @@ public sealed class StockCountSessionLineViewModelTests
         };
 
         Assert.True(model.IsStale);
+    }
+}
+
+
+public sealed class StockAdjustmentValuationCalculatorTests
+{
+    [Fact]
+    public void BucketTransferAcrossLines_PreservesAggregateQuantityAndInventoryValue()
+    {
+        // Moving the last 10 available units into Damaged must not temporarily
+        // reset WAC to the default cost before the second batch/bucket line.
+        var lines = new[]
+        {
+            new StockAdjustmentValuationLine(-10m, null, null),
+            new StockAdjustmentValuationLine(10m, null, null)
+        };
+
+        var succeeded = StockAdjustmentValuationCalculator.TryCalculate(
+            10m, 100m, 17m, lines, out var result, out var error);
+
+        Assert.True(succeeded, error);
+        Assert.NotNull(result);
+        Assert.Equal(10m, result!.EndingQuantity);
+        Assert.Equal(100m, result.EndingInventoryValue);
+        Assert.Equal(new[] { -100m, 100m }, result.LineValueDeltas);
+        Assert.Equal(10m, result.UnitCosts[0]);
+        Assert.Equal(10m, result.UnitCosts[1]);
+    }
+
+    [Fact]
+    public void MultipleBatchLines_UseOneOpeningWeightedAverageCost()
+    {
+        var lines = new[]
+        {
+            new StockAdjustmentValuationLine(3m, null, null),
+            new StockAdjustmentValuationLine(-1m, null, null)
+        };
+
+        var succeeded = StockAdjustmentValuationCalculator.TryCalculate(
+            10m, 100m, 15m, lines, out var result, out var error);
+
+        Assert.True(succeeded, error);
+        Assert.NotNull(result);
+        Assert.Equal(12m, result!.EndingQuantity);
+        Assert.Equal(120m, result.EndingInventoryValue);
+        Assert.Equal(new[] { 30m, -10m }, result.LineValueDeltas);
+    }
+
+    [Fact]
+    public void FullStockReduction_RemovesExactRemainingCarryingValue()
+    {
+        var lines = new[]
+        {
+            new StockAdjustmentValuationLine(-3.33m, null, null)
+        };
+
+        var succeeded = StockAdjustmentValuationCalculator.TryCalculate(
+            3.33m, 10.01m, 4m, lines, out var result, out var error);
+
+        Assert.True(succeeded, error);
+        Assert.NotNull(result);
+        Assert.Equal(0m, result!.EndingQuantity);
+        Assert.Equal(0m, result.EndingInventoryValue);
+        Assert.Equal(-10.01m, result.LineValueDeltas.Single());
+    }
+
+    [Fact]
+    public void PositiveAdjustmentFromZeroStock_UsesDefaultPurchaseCost()
+    {
+        var lines = new[]
+        {
+            new StockAdjustmentValuationLine(5m, null, null)
+        };
+
+        var succeeded = StockAdjustmentValuationCalculator.TryCalculate(
+            0m, 0m, 7.5m, lines, out var result, out var error);
+
+        Assert.True(succeeded, error);
+        Assert.NotNull(result);
+        Assert.Equal(5m, result!.EndingQuantity);
+        Assert.Equal(37.5m, result.EndingInventoryValue);
+    }
+
+    [Fact]
+    public void Calculator_RejectsAdjustmentThatWouldMakeProductStockNegative()
+    {
+        var lines = new[]
+        {
+            new StockAdjustmentValuationLine(-11m, null, null)
+        };
+
+        var succeeded = StockAdjustmentValuationCalculator.TryCalculate(
+            10m, 100m, 10m, lines, out var result, out var error);
+
+        Assert.False(succeeded);
+        Assert.Null(result);
+        Assert.Contains("negative", error, StringComparison.OrdinalIgnoreCase);
     }
 }
