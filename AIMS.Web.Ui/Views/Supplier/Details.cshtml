@@ -22,7 +22,7 @@
     }
 
     <section class="stats-grid">
-        <article class="stat-card"><div class="stat-label">Posted receipts</div><div class="stat-value">BDT @Model.TotalReceipts.ToString("N2")</div></article>
+        <article class="stat-card"><div class="stat-label">Gross receipts</div><div class="stat-value">BDT @Model.TotalReceipts.ToString("N2")</div></article>
         <article class="stat-card"><div class="stat-label">Supplier payments</div><div class="stat-value">BDT @Model.TotalPaid.ToString("N2")</div></article>
         <article class="stat-card"><div class="stat-label">Reversed receipts</div><div class="stat-value">BDT @Model.TotalReversed.ToString("N2")</div></article>
         <article class="stat-card"><div class="stat-label">Outstanding payable</div><div class="stat-value">BDT @Model.Outstanding.ToString("N2")</div></article>
@@ -35,7 +35,7 @@
         </div>
         <div class="table-wrap">
             <table class="data-table">
-                <thead><tr><th>Receipt</th><th>Posting date</th><th>Status</th><th class="text-right">Payable</th><th class="text-right">Allocated / reversed</th><th class="text-right">Outstanding</th></tr></thead>
+                <thead><tr><th>Receipt</th><th>Posting date</th><th>Status</th><th class="text-right">Gross payable</th><th class="text-right">Allocated / reversed</th><th class="text-right">Outstanding</th></tr></thead>
                 <tbody>
                 @if (!Model.Receipts.Any())
                 {
