@@ -25,6 +25,7 @@ public sealed class CustomerReturnRequestsController : Controller
     [HttpGet]
     public async Task<IActionResult> Index(string? status, int page = 1)
     {
+        status = string.IsNullOrWhiteSpace(status) ? "Submitted" : status;
         const int pageSize = 10;
         var requestQuery =
             from request in _db.CustomerReturnRequests.AsNoTracking()
