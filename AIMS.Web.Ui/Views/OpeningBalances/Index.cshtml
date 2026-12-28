@@ -1,0 +1,24 @@
+@model List<AIMS.Web.Ui.Models.OpeningBalanceImportPreviewViewModel>
+@using AIMS.Entities
+@{
+    ViewData["Title"] = "Opening account balances";
+    Layout = "_PrivateLayout";
+    var posted = ViewBag.PostedBalances as List<OpeningAccountBalance> ?? new();
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div><span class="eyebrow">OWNER FINANCE SETUP</span><h1>Opening account balances</h1><p class="page-description">Import verified customer receivables and supplier payables as separately approved ledger entries. They do not create sales invoices or goods receipts.</p></div>
+        <a asp-action="Import" class="button button-primary">Import CSV</a>
+    </section>
+    @if (TempData["SuccessMessage"] != null) { <div class="notice notice-success">@TempData["SuccessMessage"]</div> }
+    @if (TempData["InfoMessage"] != null) { <div class="notice notice-info">@TempData["InfoMessage"]</div> }
+    @if (TempData["ErrorMessage"] != null) { <div class="notice notice-warning">@TempData["ErrorMessage"]</div> }
+    <section class="card"><div class="card-header"><h2 class="card-title">Import batches</h2></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Batch</th><th>Source file</th><th>Rows</th><th>Validation</th><th>Posted</th><th></th></tr></thead><tbody>
+    @if (!Model.Any()) { <tr><td colspan="6">No opening-balance imports yet.</td></tr> }
+    @foreach (var batch in Model) { <tr><td>#@batch.ImportBatchId</td><td>@batch.SourceName</td><td>@batch.SourceRowCount</td><td>@batch.ValidationStatus</td><td>@(batch.IsConfirmed ? "Yes" : "No")</td><td><a asp-action="Preview" asp-route-id="@batch.ImportBatchId" class="button button-secondary">Review</a></td></tr> }
+    </tbody></table></div></section>
+    <section class="card"><div class="card-header"><h2 class="card-title">Posted opening balance entries</h2></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Document</th><th>Counterparty</th><th>Amount</th><th>Source</th><th>Import row</th></tr></thead><tbody>
+    @if (!posted.Any()) { <tr><td colspan="5">No balances posted yet.</td></tr> }
+    @foreach (var x in posted) { <tr><td>OB-@x.DocumentId</td><td>@(x.CustomerId.HasValue ? $"Customer #{x.CustomerId}" : $"Supplier #{x.SupplierId}")</td><td>BDT @x.Amount.ToString("N2")</td><td>@x.SourceReference</td><td>@x.SourceRowNumber</td></tr> }
+    </tbody></table></div></section>
+</main>
