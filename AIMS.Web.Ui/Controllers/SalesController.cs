@@ -1,6 +1,8 @@
 using System.Security.Claims;
 using AIMS.DataAccess;
 using AIMS.DataAccess.Implementation;
+using System.Security.Cryptography;
+using AIMS.DataAccess.Implementation;
 using AIMS.Entities;
 using AIMS.Facade.Interface;
 using AIMS.Web.Ui.Models;
@@ -244,6 +246,9 @@ public class SalesController : Controller
         var productLookup = products.Where(x => x.IsActive).ToDictionary(x => x.ProductId);
         ValidateSelectedProducts(model, productLookup);
         ApplyServerPricesAndValidate(model, productLookup);
+        var calculatedTotal = CalculateTotal(model, productLookup);
+        if (customer != null)
+            ValidateCheckoutPayment(model, customer, calculatedTotal);
 
         var accessibleWarehouses = await GetAccessibleWarehousesAsync();
         var selectedWarehouse = accessibleWarehouses.FirstOrDefault(x => x.WarehouseId == model.WarehouseId);
@@ -285,7 +290,13 @@ public class SalesController : Controller
                 WarehouseId = selectedWarehouse.WarehouseId,
                 CustomerNameSnapshot = customer.Name,
                 InvoiceDiscountAmount = 0m,
-                TotalAmount = CalculateTotal(model, productLookup)
+                TotalAmount = calculatedTotal,
+                CheckoutPaymentAmount = model.CheckoutPaymentAmount,
+                CheckoutPaymentMethod = model.CheckoutPaymentAmount > 0m ? model.CheckoutPaymentMethod : null,
+                CheckoutPaymentReference = model.CheckoutPaymentAmount > 0m ? model.CheckoutPaymentReference : null,
+                CheckoutCashTenderedAmount = model.CheckoutPaymentAmount > 0m && model.CheckoutPaymentMethod == "Cash"
+                    ? model.CheckoutCashTenderedAmount
+                    : null
             };
             await _saleFacade.AddSaleAsync(sale);
 
