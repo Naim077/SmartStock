@@ -26,13 +26,9 @@
         </div>
         <div class="page-actions">
             <a asp-action="Index" class="button button-secondary">All reports</a>
-            <a asp-action="ExportOperationalCsv"
-               asp-route-report="@Model.ReportKey"
-               asp-route-fromDate="@(useDateRange ? Model.FromDate.ToString("yyyy-MM-dd") : null)"
-               asp-route-toDate="@(useDateRange ? Model.ToDate.ToString("yyyy-MM-dd") : null)"
-               asp-route-asOfDate="@(useAsOfDate ? Model.AsOfDate.ToString("yyyy-MM-dd") : null)"
-               asp-route-warehouseId="@Model.WarehouseId"
-               class="button button-primary">Export CSV</a>
+            <a asp-action="ExportOperationalCsv" asp-route-report="@Model.ReportKey" asp-route-fromDate="@(useDateRange ? Model.FromDate.ToString("yyyy-MM-dd") : null)" asp-route-toDate="@(useDateRange ? Model.ToDate.ToString("yyyy-MM-dd") : null)" asp-route-asOfDate="@(useAsOfDate ? Model.AsOfDate.ToString("yyyy-MM-dd") : null)" asp-route-warehouseId="@Model.WarehouseId" class="button button-secondary">CSV</a>
+            <a asp-action="ExportOperationalExcel" asp-route-report="@Model.ReportKey" asp-route-fromDate="@(useDateRange ? Model.FromDate.ToString("yyyy-MM-dd") : null)" asp-route-toDate="@(useDateRange ? Model.ToDate.ToString("yyyy-MM-dd") : null)" asp-route-asOfDate="@(useAsOfDate ? Model.AsOfDate.ToString("yyyy-MM-dd") : null)" asp-route-warehouseId="@Model.WarehouseId" class="button button-secondary">Excel</a>
+            <a asp-action="ExportOperationalPdf" asp-route-report="@Model.ReportKey" asp-route-fromDate="@(useDateRange ? Model.FromDate.ToString("yyyy-MM-dd") : null)" asp-route-toDate="@(useDateRange ? Model.ToDate.ToString("yyyy-MM-dd") : null)" asp-route-asOfDate="@(useAsOfDate ? Model.AsOfDate.ToString("yyyy-MM-dd") : null)" asp-route-warehouseId="@Model.WarehouseId" class="button button-primary">PDF</a>
         </div>
     </section>
 
