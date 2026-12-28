@@ -419,6 +419,10 @@ public class SalesController : Controller
             DocumentId = id,
             WarehouseId = sale.WarehouseId,
             CustomerId = sale.CustomerId,
+            CheckoutPaymentAmount = sale.CheckoutPaymentAmount ?? 0m,
+            CheckoutPaymentMethod = sale.CheckoutPaymentMethod,
+            CheckoutPaymentReference = sale.CheckoutPaymentReference,
+            CheckoutCashTenderedAmount = sale.CheckoutCashTenderedAmount,
             Lines = saleLines.Select(x => new SaleEntryLineViewModel
             {
                 ProductId = x.ProductId,
@@ -456,6 +460,9 @@ public class SalesController : Controller
         var productLookup = products.Where(x => x.IsActive).ToDictionary(x => x.ProductId);
         ValidateSelectedProducts(model, productLookup);
         ApplyServerPricesAndValidate(model, productLookup);
+        var calculatedTotal = CalculateTotal(model, productLookup);
+        if (customer != null)
+            ValidateCheckoutPayment(model, customer, calculatedTotal);
 
         var accessibleWarehouses = await GetAccessibleWarehousesAsync();
         var selectedWarehouse = accessibleWarehouses.FirstOrDefault(x => x.WarehouseId == model.WarehouseId);
@@ -477,8 +484,19 @@ public class SalesController : Controller
             sale.WarehouseId = selectedWarehouse.WarehouseId;
             sale.CustomerNameSnapshot = customer.Name;
             sale.InvoiceDiscountAmount = 0m;
-            sale.TotalAmount = CalculateTotal(model, productLookup);
+            sale.TotalAmount = calculatedTotal;
+            sale.CheckoutPaymentAmount = model.CheckoutPaymentAmount;
+            sale.CheckoutPaymentMethod = model.CheckoutPaymentAmount > 0m ? model.CheckoutPaymentMethod : null;
+            sale.CheckoutPaymentReference = model.CheckoutPaymentAmount > 0m ? model.CheckoutPaymentReference : null;
+            sale.CheckoutCashTenderedAmount = model.CheckoutPaymentAmount > 0m && model.CheckoutPaymentMethod == "Cash"
+                ? model.CheckoutCashTenderedAmount
+                : null;
+
+            // Every edit starts a new approval version. Earlier discount/below-cost
+            // approvals remain in the audit trail but cannot authorize changed lines.
+            document.CurrentVersionNo++;
             await _saleFacade.UpdateSaleAsync(sale);
+            await _db.SaveChangesAsync();
 
             await DeleteSaleLines(id);
             await ReplaceSaleLines(id, model, productLookup);
