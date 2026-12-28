@@ -86,6 +86,27 @@ public class AccountController : Controller
                 return View(model);
             }
 
+            // A public Customer sign-up should link to an existing active, unlinked
+            // business customer with the same email when there is exactly one.
+            // Ambiguous matches are never linked automatically.
+            var matchingCustomers = assignedRole == "Customer"
+                ? await _context.Customers
+                    .Where(x => x.UserId == null && !x.IsWalkIn && x.IsActive &&
+                                x.Email != null && x.Email.ToUpper() == email.ToUpper())
+                    .Take(2)
+                    .ToListAsync()
+                : new List<Customer>();
+
+            if (matchingCustomers.Count > 1)
+            {
+                await transaction.RollbackAsync();
+                ModelState.AddModelError(
+                    string.Empty,
+                    "More than one business customer uses this email. Please contact the business to link your portal account.");
+                SetRegistrationAvailability(false);
+                return View(model);
+            }
+
             user = new IdentityUser<Guid>
             {
                 Id = Guid.NewGuid(),
@@ -118,6 +139,30 @@ public class AccountController : Controller
             await _context.UserProfiles.AddAsync(profile);
             await _context.SaveChangesAsync();
 
+            if (assignedRole == "Customer")
+            {
+                var linkedCustomer = matchingCustomers.SingleOrDefault();
+                if (linkedCustomer == null)
+                {
+                    linkedCustomer = new Customer
+                    {
+                        Name = displayName,
+                        Email = email,
+                        CreditLimit = 0m,
+                        IsWalkIn = false,
+                        IsActive = true,
+                        UserId = user.Id
+                    };
+                    await _context.Customers.AddAsync(linkedCustomer);
+                }
+                else
+                {
+                    linkedCustomer.UserId = user.Id;
+                }
+
+                await _context.SaveChangesAsync();
+            }
+
             // The role is selected exclusively by the server, never by posted form data.
             var roleResult = await _userManager.AddToRoleAsync(user, assignedRole);
             if (!roleResult.Succeeded)
@@ -145,7 +190,7 @@ public class AccountController : Controller
 
         return assignedRole == "Owner"
             ? RedirectToAction("Index", "Dashboard")
-            : RedirectToAction("Products", "CustomerPortal");
+            : RedirectToAction("Index", "CustomerPortal");
     }
 
     [HttpGet]
