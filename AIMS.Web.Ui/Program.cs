@@ -111,7 +111,9 @@ builder.Services.AddDataProtection()
 builder.Services.Configure<AiServiceApiOptions>(
     builder.Configuration.GetSection(AiServiceApiOptions.SectionName));
 builder.Services.AddSingleton<AiApiKeyProtector>();
-builder.Services.AddScoped<IInvitationEmailSender, SmtpInvitationEmailSender>();
+builder.Services.AddScoped<SmtpInvitationEmailSender>();
+builder.Services.AddScoped<IInvitationEmailSender>(sp => sp.GetRequiredService<SmtpInvitationEmailSender>());
+builder.Services.AddScoped<IAccountRecoveryEmailSender>(sp => sp.GetRequiredService<SmtpInvitationEmailSender>());
 builder.Services.AddHttpClient("AiServicesApi");
 builder.Services.AddScoped<IAiAssistantService, AiServicesApiClient>();
 
