@@ -23,12 +23,31 @@ public sealed class CustomerOrderRequestsController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index(string? status)
+    public async Task<IActionResult> Index(string? status, int page = 1)
     {
-        var requests = await _db.CustomerOrderRequests.AsNoTracking()
-            .Where(x => string.IsNullOrWhiteSpace(status) || status == "All" || x.Status == status)
+        const int pageSize = 10;
+        var requestQuery = _db.CustomerOrderRequests.AsNoTracking()
+            .Where(x => string.IsNullOrWhiteSpace(status) || status == "All" || x.Status == status);
+        var totalRequests = await requestQuery.CountAsync();
+        var totalPages = Math.Max(1, (int)Math.Ceiling(totalRequests / (double)pageSize));
+        page = Math.Clamp(page, 1, totalPages);
+
+        var requests = await requestQuery
             .OrderByDescending(x => x.CreatedUtc)
+            .ThenByDescending(x => x.CustomerOrderRequestId)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
             .ToListAsync();
+
+        ViewBag.Pagination = new PaginationViewModel
+        {
+            Page = page,
+            PageSize = pageSize,
+            TotalItems = totalRequests,
+            Controller = "CustomerOrderRequests",
+            Action = nameof(Index),
+            RouteValues = new Dictionary<string, string> { ["status"] = status ?? "Submitted" }
+        };
 
         var ids = requests.Select(x => x.CustomerOrderRequestId).ToArray();
         var customerIds = requests.Select(x => x.CustomerId).Distinct().ToArray();
