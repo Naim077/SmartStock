@@ -10,7 +10,7 @@
         <div>
             <span class="eyebrow">SUPPLIER SETTLEMENT</span>
             <h1>Record supplier payment</h1>
-            <p class="page-description">Record a counter or bank settlement and allocate it to outstanding posted goods receipts, oldest first. Supplier advances are not supported.</p>
+            <p class="page-description">Record a counter or bank settlement. Owner payments may settle posted receipt payables and approved opening supplier balances; Managers remain restricted to assigned-warehouse receipt payables. Supplier advances are not supported.</p>
         </div>
         <div class="page-actions">
             <a asp-controller="Payment" asp-action="Index" class="button button-secondary">Back to payments</a>
@@ -55,7 +55,7 @@
         </div>
         @if (sources.Count == 0)
         {
-            <div class="notice notice-info" style="margin-top:16px">No supplier has a posted receipt payable available for settlement. Opening supplier balances are not supported yet.</div>
+            <div class="notice notice-info" style="margin-top:16px">No supplier has an outstanding posted payable in your permitted scope.</div>
         }
         <div class="page-actions" style="margin-top:20px">
             <a asp-controller="Payment" asp-action="Index" class="button button-secondary">Cancel</a>
