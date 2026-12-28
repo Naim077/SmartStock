@@ -124,6 +124,10 @@ builder.Services.AddHttpClient<ISslCommerzService, SslCommerzService>();
 builder.Services.AddScoped<SslCommerzReconciliationService>();
 builder.Services.AddHostedService<SslCommerzReconciliationWorker>();
 
+// Periodic inventory health checks create and resolve low-stock and expiry alerts.
+builder.Services.AddScoped<InventoryAlertCheckService>();
+builder.Services.AddHostedService<InventoryAlertCheckWorker>();
+
 // Daily stock reconciliation compares movement history with balance projections.
 // It raises Owner-visible alerts but never adjusts stock automatically.
 builder.Services.AddScoped<StockReconciliationService>();
