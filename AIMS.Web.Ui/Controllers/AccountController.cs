@@ -86,23 +86,17 @@ public class AccountController : Controller
                 return View(model);
             }
 
-            // A public Customer sign-up should link to an existing active, unlinked
-            // business customer with the same email when there is exactly one.
-            // Ambiguous matches are never linked automatically.
-            var matchingCustomers = assignedRole == "Customer"
-                ? await _context.Customers
-                    .Where(x => x.UserId == null && !x.IsWalkIn && x.IsActive &&
-                                x.Email != null && x.Email.ToUpper() == email.ToUpper())
-                    .Take(2)
-                    .ToListAsync()
-                : new List<Customer>();
-
-            if (matchingCustomers.Count > 1)
+            // Public sign-up must never claim an existing business customer record
+            // solely because the registrant typed the same, still-unverified email.
+            // Existing records are linked only through the staff-controlled invitation flow.
+            if (assignedRole == "Customer" &&
+                await _context.Customers.AnyAsync(x =>
+                    x.Email != null && x.Email.ToUpper() == email.ToUpper()))
             {
                 await transaction.RollbackAsync();
                 ModelState.AddModelError(
                     string.Empty,
-                    "More than one business customer uses this email. Please contact the business to link your portal account.");
+                    "This email is already registered with the business. Contact the business to receive a secure customer portal invitation.");
                 SetRegistrationAvailability(false);
                 return View(model);
             }
@@ -141,25 +135,17 @@ public class AccountController : Controller
 
             if (assignedRole == "Customer")
             {
-                var linkedCustomer = matchingCustomers.SingleOrDefault();
-                if (linkedCustomer == null)
+                // This is a genuinely new customer identity. Existing business records
+                // must be explicitly linked by an Owner/Manager after verification.
+                await _context.Customers.AddAsync(new Customer
                 {
-                    linkedCustomer = new Customer
-                    {
-                        Name = displayName,
-                        Email = email,
-                        CreditLimit = 0m,
-                        IsWalkIn = false,
-                        IsActive = true,
-                        UserId = user.Id
-                    };
-                    await _context.Customers.AddAsync(linkedCustomer);
-                }
-                else
-                {
-                    linkedCustomer.UserId = user.Id;
-                }
-
+                    Name = displayName,
+                    Email = email,
+                    CreditLimit = 0m,
+                    IsWalkIn = false,
+                    IsActive = true,
+                    UserId = user.Id
+                });
                 await _context.SaveChangesAsync();
             }
 
