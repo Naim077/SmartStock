@@ -145,6 +145,7 @@ public class StockController : Controller
         var warehouseNames = (await GetAccessibleWarehousesAsync())
             .ToDictionary(x => x.WarehouseId, x => x.Name);
         var batchWarehouseIds = accessibleBatches.ToDictionary(x => x.ProductBatchId, x => x.WarehouseId);
+        var batchesById = accessibleBatches.ToDictionary(x => x.ProductBatchId);
 
         ViewBag.WarehouseByDocument = visibleLines
             .Where(x => batchWarehouseIds.ContainsKey(x.ProductBatchId))
@@ -174,7 +175,16 @@ public class StockController : Controller
                 var items = group.Take(8).Select(line =>
                 {
                     var productName = productNames.GetValueOrDefault(line.ProductId, "Product " + line.ProductId);
-                    return $"{productName} · {line.QuantityDelta:N2} [{line.Bucket}]";
+                    if (!batchesById.TryGetValue(line.ProductBatchId, out var batch))
+                        return $"{productName} · Batch #{line.ProductBatchId} · {line.QuantityDelta:+0.00;-0.00;0.00} [{line.Bucket}]";
+
+                    var batchLabel = batch.IsUnbatched
+                        ? "Unbatched"
+                        : batch.BatchNumber ?? $"Batch #{batch.ProductBatchId}";
+                    var expiry = batch.ExpiryDate.HasValue
+                        ? $" · Exp {batch.ExpiryDate.Value:dd MMM yyyy}"
+                        : string.Empty;
+                    return $"{productName} · {batchLabel}{expiry} · {line.QuantityDelta:+0.00;-0.00;0.00} [{line.Bucket}]";
                 }).ToList();
                 if (group.Count() > 8)
                     items.Add($"+{group.Count() - 8} more line(s)");
