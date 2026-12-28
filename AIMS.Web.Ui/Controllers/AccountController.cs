@@ -1,4 +1,6 @@
 using System.Data;
+using System.Security.Cryptography;
+using System.Text;
 using AIMS.DataAccess;
 using AIMS.DataAccess.Implementation;
 using AIMS.Entities;
@@ -20,19 +22,22 @@ public class AccountController : Controller
     private readonly ApplicationDbContext _context;
     private readonly ILogger<AccountController> _logger;
     private readonly AuditTrailWriter _auditTrailWriter;
+    private readonly IConfiguration _configuration;
 
     public AccountController(
         UserManager<IdentityUser<Guid>> userManager,
         SignInManager<IdentityUser<Guid>> signInManager,
         ApplicationDbContext context,
         ILogger<AccountController> logger,
-        AuditTrailWriter auditTrailWriter)
+        AuditTrailWriter auditTrailWriter,
+        IConfiguration configuration)
     {
         _userManager = userManager;
         _signInManager = signInManager;
         _context = context;
         _logger = logger;
         _auditTrailWriter = auditTrailWriter;
+        _configuration = configuration;
     }
 
     [AllowAnonymous]
@@ -68,6 +73,18 @@ public class AccountController : Controller
         {
             var isInitialOwner = !await _userManager.Users.AnyAsync();
             assignedRole = isInitialOwner ? "Owner" : "Customer";
+
+            // Protect the public first-user bootstrap from being claimed by an arbitrary visitor.
+            // The key is supplied through server configuration and is never stored in the database.
+            if (isInitialOwner && !IsValidInitialOwnerSetupKey(model.InitialOwnerSetupKey))
+            {
+                await transaction.RollbackAsync();
+                ModelState.AddModelError(
+                    string.Empty,
+                    "The initial Owner setup key is invalid or has not been configured on the server.");
+                await SetRegistrationAvailabilityAsync();
+                return View(model);
+            }
 
             user = new IdentityUser<Guid>
             {
@@ -327,6 +344,17 @@ public class AccountController : Controller
     {
         await _signInManager.SignOutAsync();
         return RedirectToAction("Login", "Account");
+    }
+
+    private bool IsValidInitialOwnerSetupKey(string? providedKey)
+    {
+        var configuredKey = _configuration["InitialOwner:SetupKey"];
+        if (string.IsNullOrWhiteSpace(configuredKey) || string.IsNullOrWhiteSpace(providedKey))
+            return false;
+
+        var expectedHash = SHA256.HashData(Encoding.UTF8.GetBytes(configuredKey));
+        var providedHash = SHA256.HashData(Encoding.UTF8.GetBytes(providedKey));
+        return CryptographicOperations.FixedTimeEquals(expectedHash, providedHash);
     }
 
     private async Task SetRegistrationAvailabilityAsync()
