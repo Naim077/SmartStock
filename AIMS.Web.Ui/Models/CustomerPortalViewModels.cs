@@ -19,6 +19,8 @@ public sealed class CustomerInvitationViewModel
     public string CustomerName { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;
     public string? InvitationUrl { get; set; }
+    public bool CanLinkExistingAccount { get; set; }
+    public bool HasConflictingAccount { get; set; }
 }
 
 public sealed class AcceptInvitationViewModel
