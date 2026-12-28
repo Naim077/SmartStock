@@ -1012,12 +1012,14 @@ public class SalesController : Controller
         SaleEntryViewModel model,
         IReadOnlyDictionary<long, Product> products)
     {
-        return model.Lines.Sum(x =>
-        {
-            var gross = Money(x.Quantity * products[x.ProductId].SellingUnitPrice);
-            var discount = Money(x.DiscountAmount);
-            return Money(gross - discount);
-        });
+        return model.Lines
+            .Where(line => line.ProductId > 0 && products.ContainsKey(line.ProductId))
+            .Sum(line =>
+            {
+                var gross = Money(line.Quantity * products[line.ProductId].SellingUnitPrice);
+                var discount = Money(line.DiscountAmount);
+                return Money(gross - discount);
+            });
     }
 
     private static decimal Money(decimal value) =>
