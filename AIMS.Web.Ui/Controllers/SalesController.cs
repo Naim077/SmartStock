@@ -112,6 +112,84 @@ public class SalesController : Controller
                     items.Add($"+{group.Count() - 8} more item(s)");
                 return string.Join("; ", items);
             });
+
+        var draftSales = sales
+            .Where(sale => documents[sale.DocumentId].Status.Equals("Draft", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var pricingStatuses = new Dictionary<long, string>();
+        var canApprovePricing = new Dictionary<long, bool>();
+        if (draftSales.Count > 0)
+        {
+            var draftIds = draftSales.Select(x => x.DocumentId).ToArray();
+            var draftLines = saleLines.Where(x => draftIds.Contains(x.DocumentId)).ToList();
+            var productIds = draftLines.Select(x => x.ProductId).Distinct().ToArray();
+            var productRows = await _db.Products.AsNoTracking()
+                .Where(x => productIds.Contains(x.ProductId))
+                .ToDictionaryAsync(x => x.ProductId);
+            var balanceRows = await _db.ProductStockBalances.AsNoTracking()
+                .Where(x => accessibleWarehouseIds.Contains(x.WarehouseId) && productIds.Contains(x.ProductId))
+                .ToListAsync();
+            var balancesByKey = balanceRows.ToDictionary(x => (x.WarehouseId, x.ProductId));
+            var versionRows = await _db.DocumentVersions.AsNoTracking()
+                .Where(x => draftIds.Contains(x.DocumentId))
+                .ToListAsync();
+            var versionsByKey = versionRows.ToDictionary(x => (x.DocumentId, x.VersionNo));
+            var approvalRows = await _db.Approvals.AsNoTracking()
+                .Where(x => draftIds.Contains(x.DocumentId) &&
+                            (x.Purpose == "SalesDiscount" || x.Purpose == "BelowCostSale"))
+                .ToListAsync();
+            var owner = User.IsInRole("Owner");
+            var manager = User.IsInRole("Manager");
+            var actor = CurrentUserId();
+
+            foreach (var draft in draftSales)
+            {
+                var currentLines = draftLines.Where(x => x.DocumentId == draft.DocumentId).ToList();
+                var costs = productRows.ToDictionary(
+                    pair => pair.Key,
+                    pair =>
+                    {
+                        if (balancesByKey.TryGetValue((draft.WarehouseId, pair.Key), out var balance) &&
+                            balance.Quantity > 0m)
+                            return Money(balance.InventoryValue / balance.Quantity);
+                        return Money(pair.Value.DefaultPurchaseUnitCost);
+                    });
+                var assessment = SalePricingApprovalRules.Assess(
+                    draft, documents[draft.DocumentId].CurrentVersionNo, currentLines, costs);
+
+                if (!assessment.RequiresApproval)
+                {
+                    pricingStatuses[draft.DocumentId] = "Not required";
+                    canApprovePricing[draft.DocumentId] = false;
+                    continue;
+                }
+
+                var versionNo = documents[draft.DocumentId].CurrentVersionNo;
+                var hasValidSnapshot = versionsByKey.TryGetValue((draft.DocumentId, versionNo), out var version) &&
+                    CryptographicOperations.FixedTimeEquals(version.PayloadHash, assessment.PayloadHash);
+                var approvedPurposes = approvalRows
+                    .Where(x => x.DocumentId == draft.DocumentId && x.VersionNo == versionNo &&
+                                x.Decision == "Approved")
+                    .Select(x => x.Purpose)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var discountApproved = !assessment.HasDiscount || approvedPurposes.Contains("SalesDiscount");
+                var belowCostApproved = !assessment.HasBelowCostLine || approvedPurposes.Contains("BelowCostSale");
+                var fullyApproved = hasValidSnapshot && discountApproved && belowCostApproved;
+
+                pricingStatuses[draft.DocumentId] = fullyApproved
+                    ? "Approved"
+                    : assessment.HasBelowCostLine
+                        ? "Owner approval required (below cost)"
+                        : "Discount approval required";
+                canApprovePricing[draft.DocumentId] =
+                    !fullyApproved &&
+                    (owner || (manager && !assessment.HasBelowCostLine)) &&
+                    (owner || documents[draft.DocumentId].CreatedByUserId != actor);
+            }
+        }
+
+        ViewBag.PricingApprovalStatus = pricingStatuses;
+        ViewBag.CanApprovePricing = canApprovePricing;
         ViewBag.Search = search ?? string.Empty;
         ViewBag.SelectedStatus = status ?? "All";
         ViewBag.Statuses = documents.Values.Select(x => x.Status).Distinct().OrderBy(x => x).ToList();
