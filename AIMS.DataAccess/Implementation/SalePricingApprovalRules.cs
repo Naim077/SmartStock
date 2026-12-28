@@ -111,6 +111,47 @@ public static class SalePricingApprovalRules
 /// are included. Pending/failed payment documents have no ledger posting and
 /// are therefore excluded.
 /// </summary>
+public sealed record CustomerCreditLimitAssessment(
+    decimal CurrentDue,
+    decimal SaleAmount,
+    decimal CheckoutPaymentAmount,
+    decimal ProjectedDue,
+    decimal CreditLimit)
+{
+    public bool IsWithinLimit => ProjectedDue <= CreditLimit;
+}
+
+/// <summary>
+/// Applies the credit policy against the net customer ledger exposure after
+/// any receipt captured at this sale's checkout.
+/// </summary>
+public static class CustomerCreditLimitRules
+{
+    public static CustomerCreditLimitAssessment Assess(
+        decimal currentDue,
+        decimal saleAmount,
+        decimal checkoutPaymentAmount,
+        decimal creditLimit)
+    {
+        if (currentDue < 0m)
+            currentDue = 0m;
+        if (saleAmount < 0m || checkoutPaymentAmount < 0m ||
+            checkoutPaymentAmount > saleAmount || creditLimit < 0m)
+            throw new ArgumentOutOfRangeException(nameof(saleAmount),
+                "Sale amount, checkout payment and credit limit must be valid non-negative values.");
+
+        static decimal Money(decimal value) =>
+            decimal.Round(value, 2, MidpointRounding.AwayFromZero);
+
+        return new CustomerCreditLimitAssessment(
+            Money(currentDue),
+            Money(saleAmount),
+            Money(checkoutPaymentAmount),
+            Money(Money(currentDue) + Money(saleAmount) - Money(checkoutPaymentAmount)),
+            Money(creditLimit));
+    }
+}
+
 public static class CustomerLedgerBalance
 {
     public static async Task<decimal> GetOutstandingAsync(
