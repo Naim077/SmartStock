@@ -20,6 +20,10 @@
                 <a asp-action="Refunds" class="button button-secondary">Refund obligations</a>
             }
             <a asp-controller="Payment" asp-action="RecordCustomerReceipt" class="button button-primary">Record customer receipt</a>
+            @if (User.IsInRole("Owner"))
+            {
+                <a asp-controller="Payment" asp-action="RecordCustomerOpeningReceipt" class="button button-secondary">Settle opening customer debt</a>
+            }
             @if (User.IsInRole("Owner") || User.IsInRole("Manager"))
             {
                 <a asp-controller="Payment" asp-action="RecordSupplierPayment" class="button button-secondary">Record supplier payment</a>
