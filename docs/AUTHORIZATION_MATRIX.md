@@ -124,3 +124,11 @@ The following items are still incomplete or have not been demonstrated against a
 ## Scope decision to resolve
 
 The SRS v1.5 describes a single-business, single-location system and excludes warehouse transfers. The current implementation contains multi-warehouse and stock-transfer concepts. This differs from earlier project requirements that requested multiple warehouses. The intended release scope should be formally confirmed before removing or accepting those capabilities; this status document does not silently change the product scope.
+
+
+## Inventory notification centre
+
+- The authenticated employee notification centre is available to Owner, Manager and Storekeeper at `/Notifications`.
+- Owner can view active inventory alerts across warehouses. Manager and Storekeeper can view alerts only for assigned warehouses. Low-stock alert scope is derived from its warehouse-qualified condition key; expiry alerts are scoped through the related product batch.
+- Acknowledge and Acknowledge all are POST-only and require antiforgery validation. The current `Alert.AcknowledgedByUserId/AcknowledgedUtc` fields represent a shared operational acknowledgement, not an individual per-user read receipt. The feature does not expose customer notifications or email-delivery controls.
+- Notification delivery tracking remains separate from this in-app inventory alert centre. Purchase/sales event notifications and per-user read state are follow-up work, not implied by this first release.
