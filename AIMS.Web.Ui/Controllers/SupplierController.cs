@@ -96,7 +96,9 @@ public class SupplierController : Controller
         var receiptAllocations = receiptEntryIds.Length == 0
             ? new Dictionary<long, decimal>()
             : await _db.AccountAllocations.AsNoTracking()
-                .Where(x => receiptEntryIds.Contains(x.CreditEntryId))
+                .Where(x => receiptEntryIds.Contains(x.CreditEntryId) &&
+                            x.ReversesAllocationId == null &&
+                            !_db.AccountAllocations.Any(reversal => reversal.ReversesAllocationId == x.AllocationId))
                 .GroupBy(x => x.CreditEntryId)
                 .Select(g => new { EntryId = g.Key, Amount = g.Sum(x => x.Amount) })
                 .ToDictionaryAsync(x => x.EntryId, x => x.Amount);
@@ -127,7 +129,7 @@ public class SupplierController : Controller
             join entry in _db.AccountEntries.AsNoTracking() on posting.PostingId equals entry.PostingId
             where payment.SupplierId == id && payment.PaymentKind == "SupplierPayment" &&
                   entry.SupplierId == id && entry.EntryKind == "SupplierPayment" &&
-                  entry.Side == "Debit" && document.Status == "Paid"
+                  entry.Side == "Debit" && (document.Status == "Paid" || document.Status == "Reversed")
             orderby posting.PostedUtc descending, payment.DocumentId descending
             select new
             {
@@ -177,7 +179,9 @@ public class SupplierController : Controller
         var settlementAllocations = settlementEntryIds.Length == 0
             ? new Dictionary<long, decimal>()
             : await _db.AccountAllocations.AsNoTracking()
-                .Where(x => settlementEntryIds.Contains(x.DebitEntryId))
+                .Where(x => settlementEntryIds.Contains(x.DebitEntryId) &&
+                            x.ReversesAllocationId == null &&
+                            !_db.AccountAllocations.Any(reversal => reversal.ReversesAllocationId == x.AllocationId))
                 .GroupBy(x => x.DebitEntryId)
                 .Select(g => new { EntryId = g.Key, Amount = g.Sum(x => x.Amount) })
                 .ToDictionaryAsync(x => x.EntryId, x => x.Amount);
