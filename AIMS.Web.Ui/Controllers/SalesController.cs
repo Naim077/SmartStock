@@ -144,6 +144,13 @@ public class SalesController : Controller
             foreach (var draft in draftSales)
             {
                 var currentLines = draftLines.Where(x => x.DocumentId == draft.DocumentId).ToList();
+                if (currentLines.Count == 0 || currentLines.Any(line => line.Quantity <= 0m))
+                {
+                    pricingStatuses[draft.DocumentId] = "Cannot assess pricing — edit this draft";
+                    canApprovePricing[draft.DocumentId] = false;
+                    continue;
+                }
+
                 var costs = productRows.ToDictionary(
                     pair => pair.Key,
                     pair =>
@@ -755,6 +762,15 @@ public class SalesController : Controller
 
         if (!(await GetAccessibleWarehousesAsync()).Any(x => x.WarehouseId == sale.WarehouseId))
             return Forbid();
+
+        // Preserve pricing-review and approval evidence. A reviewed draft must
+        // be edited into a new version rather than deleted with its audit trail.
+        if (await _db.Approvals.AnyAsync(x => x.DocumentId == id) ||
+            await _db.DocumentVersions.AnyAsync(x => x.DocumentId == id))
+        {
+            TempData["ErrorMessage"] = "This sale has pricing review or document-version history and cannot be deleted. Edit it to create a new version; previous approvals remain in the audit trail.";
+            return RedirectToAction(nameof(Index));
+        }
 
         await using var transaction = await _db.Database.BeginTransactionAsync();
         try
