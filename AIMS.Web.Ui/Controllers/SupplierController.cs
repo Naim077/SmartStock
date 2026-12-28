@@ -1,3 +1,4 @@
+using System.Security.Claims;
 ﻿using AIMS.Entities;
 using AIMS.DataAccess;
 using AIMS.Web.Ui.Models;
@@ -14,11 +15,16 @@ public class SupplierController : Controller
 {
     private readonly ISupplierFacade _supplierFacade;
     private readonly ApplicationDbContext _db;
+    private readonly IWarehouseFacade _warehouseFacade;
 
-    public SupplierController(ISupplierFacade supplierFacade, ApplicationDbContext db)
+    public SupplierController(
+        ISupplierFacade supplierFacade,
+        ApplicationDbContext db,
+        IWarehouseFacade warehouseFacade)
     {
         _supplierFacade = supplierFacade;
         _db = db;
+        _warehouseFacade = warehouseFacade;
     }
 
     [HttpGet]
@@ -58,13 +64,22 @@ public class SupplierController : Controller
         if (supplier == null)
             return NotFound();
 
+        var allowedWarehouseIds = User.IsInRole("Owner")
+            ? (await _warehouseFacade.GetWarehousesAsync(includeInactive: true)).Select(x => x.WarehouseId).ToHashSet()
+            : (Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var managerId) && managerId != Guid.Empty
+                ? (await _warehouseFacade.GetAssignedWarehouseIdsAsync(managerId)).ToHashSet()
+                : new HashSet<long>());
+
         var receiptEntries = await (
             from entry in _db.AccountEntries.AsNoTracking()
             join posting in _db.Postings.AsNoTracking() on entry.PostingId equals posting.PostingId
             join document in _db.Documents.AsNoTracking() on posting.DocumentId equals document.DocumentId
+            join receipt in _db.GoodsReceipts.AsNoTracking() on document.DocumentId equals receipt.DocumentId
+            join order in _db.PurchaseOrders.AsNoTracking() on receipt.PurchaseOrderId equals order.DocumentId
             where entry.SupplierId == id && entry.EntryKind == "SupplierReceipt" &&
                   entry.Side == "Credit" &&
-                  (document.Status == "Posted" || document.Status == "Reversed")
+                  (document.Status == "Posted" || document.Status == "Reversed") &&
+                  allowedWarehouseIds.Contains(order.WarehouseId)
             orderby posting.PostedUtc descending, entry.AccountEntryId descending
             select new
             {
@@ -127,6 +142,38 @@ public class SupplierController : Controller
             }).ToListAsync();
 
         var settlementEntryIds = supplierPayments.Select(x => x.SettlementEntryId).ToArray();
+        if (!User.IsInRole("Owner") && settlementEntryIds.Length > 0)
+        {
+            var paymentAllocations = await _db.AccountAllocations.AsNoTracking()
+                .Where(x => settlementEntryIds.Contains(x.DebitEntryId))
+                .Select(x => new { x.DebitEntryId, x.CreditEntryId })
+                .ToListAsync();
+            var sourceCreditIds = paymentAllocations.Select(x => x.CreditEntryId).Distinct().ToArray();
+            var sourceWarehouseRows = await (
+                from entry in _db.AccountEntries.AsNoTracking()
+                join posting in _db.Postings.AsNoTracking() on entry.PostingId equals posting.PostingId
+                join sourceDocument in _db.Documents.AsNoTracking() on posting.DocumentId equals sourceDocument.DocumentId
+                join receipt in _db.GoodsReceipts.AsNoTracking() on sourceDocument.DocumentId equals receipt.DocumentId
+                join order in _db.PurchaseOrders.AsNoTracking() on receipt.PurchaseOrderId equals order.DocumentId
+                where sourceCreditIds.Contains(entry.AccountEntryId) &&
+                      entry.SupplierId == id && entry.EntryKind == "SupplierReceipt"
+                select new { entry.AccountEntryId, order.WarehouseId })
+                .ToListAsync();
+            var sourceWarehouseByEntry = sourceWarehouseRows.ToDictionary(x => x.AccountEntryId, x => x.WarehouseId);
+
+            supplierPayments = supplierPayments.Where(payment =>
+            {
+                var allocations = paymentAllocations
+                    .Where(x => x.DebitEntryId == payment.SettlementEntryId)
+                    .ToList();
+                return allocations.Count > 0 &&
+                       allocations.All(x =>
+                           sourceWarehouseByEntry.TryGetValue(x.CreditEntryId, out var warehouseId) &&
+                           allowedWarehouseIds.Contains(warehouseId));
+            }).ToList();
+            settlementEntryIds = supplierPayments.Select(x => x.SettlementEntryId).ToArray();
+        }
+
         var settlementAllocations = settlementEntryIds.Length == 0
             ? new Dictionary<long, decimal>()
             : await _db.AccountAllocations.AsNoTracking()
