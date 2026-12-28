@@ -71,6 +71,8 @@ public sealed class PaymentDetailsViewModel
     public string CounterpartyName { get; set; } = string.Empty;
     public List<PaymentSettlementEvent> Events { get; set; } = new();
     public List<PaymentAllocationRowViewModel> Allocations { get; set; } = new();
+    public PaymentReversal? Reversal { get; set; }
+    public Document? ReversalDocument { get; set; }
 }
 
 public sealed class PaymentAllocationRowViewModel
