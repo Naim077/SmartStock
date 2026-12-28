@@ -825,7 +825,8 @@ public class ReportsController : Controller
             join order in _db.PurchaseOrders.AsNoTracking() on receipt.PurchaseOrderId equals order.DocumentId
             join supplier in _db.Suppliers.AsNoTracking() on entry.SupplierId equals supplier.SupplierId
             where entry.SupplierId != null && entry.EntryKind == "SupplierReceipt" &&
-                  entry.Side == "Credit" && document.Status == "Posted" &&
+                  entry.Side == "Credit" &&
+                  (document.Status == "Posted" || document.Status == "Reversed") &&
                   posting.BusinessDate < asOfDate.AddDays(1) && accessible.Contains(order.WarehouseId)
             orderby posting.BusinessDate descending
             select new
