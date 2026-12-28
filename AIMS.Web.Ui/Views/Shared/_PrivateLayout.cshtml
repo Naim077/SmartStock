@@ -19,23 +19,12 @@
     }
     var currentRole = User.Claims.FirstOrDefault(x => x.Type == ClaimTypes.Role)?.Value ?? "User";
     var currentController = ViewContext.RouteData.Values["controller"]?.ToString() ?? string.Empty;
-    var currentAction = ViewContext.RouteData.Values["action"]?.ToString() ?? string.Empty;
     string NavClass(string controller) =>
         string.Equals(currentController, controller, StringComparison.OrdinalIgnoreCase)
             ? "nav-link is-active"
             : "nav-link";
     string? NavCurrent(string controller) =>
         string.Equals(currentController, controller, StringComparison.OrdinalIgnoreCase)
-            ? "page"
-            : null;
-    string NavActionClass(string controller, string action) =>
-        string.Equals(currentController, controller, StringComparison.OrdinalIgnoreCase) &&
-        string.Equals(currentAction, action, StringComparison.OrdinalIgnoreCase)
-            ? "nav-link is-active"
-            : "nav-link";
-    string? NavActionCurrent(string controller, string action) =>
-        string.Equals(currentController, controller, StringComparison.OrdinalIgnoreCase) &&
-        string.Equals(currentAction, action, StringComparison.OrdinalIgnoreCase)
             ? "page"
             : null;
     bool CustomerNavIsActive(string section)
