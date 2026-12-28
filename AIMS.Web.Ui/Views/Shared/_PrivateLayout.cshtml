@@ -514,7 +514,7 @@
                 <div class="topbar-actions">
                     @if (User.IsInRole("Owner") || User.IsInRole("Manager") || User.IsInRole("Storekeeper"))
                     {
-                        <a asp-controller="Stock" asp-action="Index" class="icon-button notification-button" aria-label="Open stock overview and inventory alerts" title="Stock overview and inventory alerts">
+                        <a asp-controller="Notifications" asp-action="Index" class="icon-button notification-button" aria-label="Open notifications" title="Notifications">
                             <svg class="icon" aria-hidden="true"><use href="#i-bell"></use></svg>
                         </a>
                     }
