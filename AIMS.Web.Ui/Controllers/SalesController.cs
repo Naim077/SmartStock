@@ -2,7 +2,6 @@ using System.Security.Claims;
 using AIMS.DataAccess;
 using AIMS.DataAccess.Implementation;
 using System.Security.Cryptography;
-using AIMS.DataAccess.Implementation;
 using AIMS.Entities;
 using AIMS.Facade.Interface;
 using AIMS.Web.Ui.Models;
