@@ -184,7 +184,9 @@ public sealed class CustomerPaymentPostingService
             }
 
             var allocated = await _db.AccountAllocations
-                .Where(x => x.DebitEntryId == invoiceEntry.AccountEntryId)
+                .Where(x => x.DebitEntryId == invoiceEntry.AccountEntryId &&
+                            x.ReversesAllocationId == null &&
+                            !_db.AccountAllocations.Any(reversal => reversal.ReversesAllocationId == x.AllocationId))
                 .SumAsync(x => (decimal?)x.Amount) ?? 0m;
             var outstanding = Math.Max(0m, decimal.Round(
                 invoiceEntry.Amount - allocated, 2, MidpointRounding.AwayFromZero));
