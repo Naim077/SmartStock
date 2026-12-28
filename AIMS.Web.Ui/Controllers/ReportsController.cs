@@ -871,6 +871,146 @@ public class ReportsController : Controller
         return new SupplierPayableReportViewModel { AsOfDate = asOfDate, Rows = rows, TotalOutstanding = rows.Sum(x => x.OutstandingAmount) };
     }
 
+    [HttpGet]
+    public Task<IActionResult> ExportOperationalExcel(string report, DateTime? fromDate, DateTime? toDate, DateTime? asOfDate, long? warehouseId) =>
+        ConvertCsvExportAsync(ExportOperationalCsv(report, fromDate, toDate, asOfDate, warehouseId), "xlsx");
+
+    [HttpGet]
+    public Task<IActionResult> ExportOperationalPdf(string report, DateTime? fromDate, DateTime? toDate, DateTime? asOfDate, long? warehouseId) =>
+        ConvertCsvExportAsync(ExportOperationalCsv(report, fromDate, toDate, asOfDate, warehouseId), "pdf");
+
+    [HttpGet]
+    public Task<IActionResult> ExportCustomerDuesExcel(DateTime? asOfDate) =>
+        ConvertCsvExportAsync(ExportCustomerDuesCsv(asOfDate), "xlsx");
+
+    [HttpGet]
+    public Task<IActionResult> ExportCustomerDuesPdf(DateTime? asOfDate) =>
+        ConvertCsvExportAsync(ExportCustomerDuesCsv(asOfDate), "pdf");
+
+    [HttpGet]
+    public Task<IActionResult> ExportSupplierPayablesExcel(DateTime? asOfDate) =>
+        ConvertCsvExportAsync(ExportSupplierPayablesCsv(asOfDate), "xlsx");
+
+    [HttpGet]
+    public Task<IActionResult> ExportSupplierPayablesPdf(DateTime? asOfDate) =>
+        ConvertCsvExportAsync(ExportSupplierPayablesCsv(asOfDate), "pdf");
+
+    [HttpGet]
+    public Task<IActionResult> ExportStockLedgerExcel(DateTime? fromDate, DateTime? toDate, long? productId, long? warehouseId) =>
+        ConvertCsvExportAsync(ExportStockLedgerCsv(fromDate, toDate, productId, warehouseId), "xlsx");
+
+    [HttpGet]
+    public Task<IActionResult> ExportStockLedgerPdf(DateTime? fromDate, DateTime? toDate, long? productId, long? warehouseId) =>
+        ConvertCsvExportAsync(ExportStockLedgerCsv(fromDate, toDate, productId, warehouseId), "pdf");
+
+    [HttpGet]
+    public Task<IActionResult> ExportSalesExcel(DateTime? fromDate, DateTime? toDate, long? warehouseId) =>
+        ConvertCsvExportAsync(ExportSalesCsv(fromDate, toDate, warehouseId), "xlsx");
+
+    [HttpGet]
+    public Task<IActionResult> ExportSalesPdf(DateTime? fromDate, DateTime? toDate, long? warehouseId) =>
+        ConvertCsvExportAsync(ExportSalesCsv(fromDate, toDate, warehouseId), "pdf");
+
+    [HttpGet]
+    public Task<IActionResult> ExportPurchaseReceiptsExcel(DateTime? fromDate, DateTime? toDate, long? warehouseId) =>
+        ConvertCsvExportAsync(ExportPurchaseReceiptsCsv(fromDate, toDate, warehouseId), "xlsx");
+
+    [HttpGet]
+    public Task<IActionResult> ExportPurchaseReceiptsPdf(DateTime? fromDate, DateTime? toDate, long? warehouseId) =>
+        ConvertCsvExportAsync(ExportPurchaseReceiptsCsv(fromDate, toDate, warehouseId), "pdf");
+
+    [HttpGet]
+    public Task<IActionResult> ExportExpiringStockExcel() =>
+        ConvertCsvExportAsync(ExportExpiringStockCsv(), "xlsx");
+
+    [HttpGet]
+    public Task<IActionResult> ExportExpiringStockPdf() =>
+        ConvertCsvExportAsync(ExportExpiringStockCsv(), "pdf");
+
+    [HttpGet]
+    public Task<IActionResult> ExportDeadStockExcel() =>
+        ConvertCsvExportAsync(ExportDeadStockCsv(), "xlsx");
+
+    [HttpGet]
+    public Task<IActionResult> ExportDeadStockPdf() =>
+        ConvertCsvExportAsync(ExportDeadStockCsv(), "pdf");
+
+    private async Task<IActionResult> ConvertCsvExportAsync(Task<IActionResult> csvTask, string format)
+    {
+        var result = await csvTask;
+        if (result is not FileContentResult csvFile)
+            return result;
+
+        if (format is not ("xlsx" or "pdf"))
+            return BadRequest("Unsupported report export format.");
+
+        var csvText = Encoding.UTF8.GetString(csvFile.FileContents).TrimStart('\uFEFF');
+        var rows = ParseReportCsv(csvText);
+        var title = Path.GetFileNameWithoutExtension(csvFile.FileDownloadName ?? "Report");
+        var extension = format == "xlsx" ? ".xlsx" : ".pdf";
+        var fileName = Path.ChangeExtension(csvFile.FileDownloadName ?? "Report.csv", extension);
+
+        if (format == "xlsx")
+        {
+            var bytes = AIMS.Web.Ui.Services.ReportFileExporter.ToXlsx(title, rows);
+            return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
+        }
+
+        var pdf = AIMS.Web.Ui.Services.ReportFileExporter.ToPdf(title, rows);
+        return File(pdf, "application/pdf", fileName);
+    }
+
+    private static List<IReadOnlyList<string>> ParseReportCsv(string input)
+    {
+        var rows = new List<IReadOnlyList<string>>();
+        var row = new List<string>();
+        var field = new StringBuilder();
+        var quoted = false;
+
+        for (var i = 0; i < input.Length; i++)
+        {
+            var ch = input[i];
+            if (quoted)
+            {
+                if (ch == '"' && i + 1 < input.Length && input[i + 1] == '"')
+                {
+                    field.Append('"');
+                    i++;
+                }
+                else if (ch == '"')
+                    quoted = false;
+                else
+                    field.Append(ch);
+            }
+            else if (ch == '"' && field.Length == 0)
+                quoted = true;
+            else if (ch == ',')
+            {
+                row.Add(field.ToString());
+                field.Clear();
+            }
+            else if (ch is '\r' or '\n')
+            {
+                if (ch == '\r' && i + 1 < input.Length && input[i + 1] == '\n')
+                    i++;
+                row.Add(field.ToString());
+                field.Clear();
+                if (row.Count > 1 || row.Any(x => x.Length > 0))
+                    rows.Add(row.ToArray());
+                row.Clear();
+            }
+            else
+                field.Append(ch);
+        }
+
+        if (quoted)
+            throw new InvalidDataException("The generated report CSV contains an invalid quoted field.");
+        row.Add(field.ToString());
+        if (row.Count > 1 || row.Any(x => x.Length > 0))
+            rows.Add(row.ToArray());
+        return rows;
+    }
+
     private static string Csv(string? value)
     {
         var safe = value ?? string.Empty;
