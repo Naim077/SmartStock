@@ -1345,11 +1345,15 @@ namespace AIMS.DataAccess.Migrations
 
                     b.HasKey("DocumentId");
 
-                    b.HasIndex("CustomerId");
+                    b.HasIndex("CustomerId")
+                        .IsUnique()
+                        .HasFilter("[CustomerId] IS NOT NULL");
 
                     b.HasIndex("ImportBatchId");
 
-                    b.HasIndex("SupplierId");
+                    b.HasIndex("SupplierId")
+                        .IsUnique()
+                        .HasFilter("[SupplierId] IS NOT NULL");
 
                     b.ToTable("OpeningAccountBalance", "ss");
                 });
