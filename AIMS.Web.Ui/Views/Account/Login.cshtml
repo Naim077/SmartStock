@@ -101,7 +101,14 @@
                 <span>Your account is protected with secure sign-in.</span>
             </div>
 
-            <p class="register-prompt">New to SmartStock? <a asp-controller="Account" asp-action="Register">Create a customer account</a></p>
+            @if (ViewBag.IsInitialOwnerBootstrap == true)
+            {
+                <p class="register-prompt">Setting up SmartStock for the first time? <a asp-controller="Account" asp-action="Register">Create the initial Owner account</a></p>
+            }
+            else
+            {
+                <p class="register-prompt">New to SmartStock? <a asp-controller="Account" asp-action="Register">Create a customer account</a></p>
+            }
             <p class="form-footer">© @DateTime.UtcNow.Year SmartStock. All rights reserved.</p>
         </div>
     </main>
