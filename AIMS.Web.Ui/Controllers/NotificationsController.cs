@@ -21,6 +21,24 @@ public sealed class NotificationsController : Controller
     }
 
     [HttpGet]
+    [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
+    public async Task<IActionResult> UnreadCount(CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentUserId(out var userId))
+            return Forbid();
+
+        var alerts = await GetVisibleActiveAlertsAsync(cancellationToken);
+        if (alerts.Count == 0)
+            return Json(new { count = 0 });
+
+        var alertIds = alerts.Select(x => x.AlertId).ToArray();
+        var readCount = await _db.NotificationReads.AsNoTracking()
+            .CountAsync(x => x.UserId == userId && alertIds.Contains(x.AlertId), cancellationToken);
+
+        return Json(new { count = Math.Max(0, alerts.Count - readCount) });
+    }
+
+    [HttpGet]
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
