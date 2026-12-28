@@ -19,6 +19,7 @@
     }
     var currentRole = User.Claims.FirstOrDefault(x => x.Type == ClaimTypes.Role)?.Value ?? "User";
     var currentController = ViewContext.RouteData.Values["controller"]?.ToString() ?? string.Empty;
+    var currentAction = ViewContext.RouteData.Values["action"]?.ToString() ?? string.Empty;
     string NavClass(string controller) =>
         string.Equals(currentController, controller, StringComparison.OrdinalIgnoreCase)
             ? "nav-link is-active"
