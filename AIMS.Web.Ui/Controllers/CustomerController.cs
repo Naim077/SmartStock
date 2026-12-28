@@ -473,6 +473,14 @@ public class CustomerController : Controller
         {
             if (linkedIdentity != null)
             {
+                var profile = await _db.UserProfiles.SingleOrDefaultAsync(x => x.UserId == linkedIdentity.Id);
+                if (profile == null)
+                {
+                    ModelState.AddModelError(string.Empty, "The linked customer profile is missing. Repair the account link before editing this customer.");
+                    await transaction.RollbackAsync();
+                    return View(customer);
+                }
+
                 var emailChanged = newEmail != null &&
                     !string.Equals(linkedIdentity.Email, newEmail, StringComparison.OrdinalIgnoreCase);
 
@@ -505,14 +513,26 @@ public class CustomerController : Controller
                         await transaction.RollbackAsync();
                         return View(customer);
                     }
+
+                    // Treat an email change as a new portal activation. The customer
+                    // must accept a fresh invitation sent to the new address.
+                    profile.MustChangePassword = true;
+                    var lockoutEnabledResult = await _userManager.SetLockoutEnabledAsync(linkedIdentity, true);
+                    var lockoutResult = lockoutEnabledResult.Succeeded
+                        ? await _userManager.SetLockoutEndDateAsync(linkedIdentity, DateTimeOffset.MaxValue)
+                        : lockoutEnabledResult;
+
+                    if (!lockoutResult.Succeeded)
+                    {
+                        foreach (var error in lockoutResult.Errors)
+                            ModelState.AddModelError(nameof(customer.Email), error.Description);
+                        await transaction.RollbackAsync();
+                        return View(customer);
+                    }
                 }
 
-                var profile = await _db.UserProfiles.SingleOrDefaultAsync(x => x.UserId == linkedIdentity.Id);
-                if (profile != null && profile.DisplayName != customer.Name.Trim())
-                {
-                    profile.DisplayName = customer.Name.Trim();
-                    await _db.SaveChangesAsync();
-                }
+                profile.DisplayName = customer.Name.Trim();
+                await _db.SaveChangesAsync();
             }
 
             existing.Name = customer.Name.Trim();
