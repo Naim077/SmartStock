@@ -1260,6 +1260,24 @@ namespace AIMS.DataAccess.Migrations
                     b.ToTable("JobRun", "ss");
                 });
 
+            modelBuilder.Entity("AIMS.Entities.NotificationRead", b =>
+                {
+                    b.Property<long>("AlertId")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("ReadUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("AlertId", "UserId");
+
+                    b.HasIndex("UserId", "ReadUtc");
+
+                    b.ToTable("NotificationRead", "ss");
+                });
+
             modelBuilder.Entity("AIMS.Entities.NotificationDelivery", b =>
                 {
                     b.Property<long>("DeliveryId")
@@ -3253,6 +3271,21 @@ namespace AIMS.DataAccess.Migrations
                         .WithMany()
                         .HasForeignKey("RequestedByUserId")
                         .OnDelete(DeleteBehavior.NoAction);
+                });
+
+            modelBuilder.Entity("AIMS.Entities.NotificationRead", b =>
+                {
+                    b.HasOne("AIMS.Entities.Alert", null)
+                        .WithMany()
+                        .HasForeignKey("AlertId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("AIMS.Entities.UserProfile", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("AIMS.Entities.NotificationDelivery", b =>
