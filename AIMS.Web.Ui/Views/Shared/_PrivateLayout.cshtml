@@ -369,6 +369,10 @@
                             <svg class="icon" aria-hidden="true"><use href="#i-stock"></use></svg>
                             <span>Stock overview</span>
                         </a>
+                        <a class="@NavClass("StockCounts")" asp-controller="StockCounts" asp-action="Index" aria-current="@NavCurrent("StockCounts")">
+                            <svg class="icon" aria-hidden="true"><use href="#i-activity"></use></svg>
+                            <span>Physical counts</span>
+                        </a>
                     }
                     <a class="@NavClass("InventoryWorkflow")" asp-controller="InventoryWorkflow" asp-action="Index" aria-current="@NavCurrent("InventoryWorkflow")">
                         <svg class="icon" aria-hidden="true"><use href="#i-sliders"></use></svg>
@@ -450,6 +454,10 @@
                         <a class="@NavClass("StockReconciliation")" asp-controller="StockReconciliation" asp-action="Index" aria-current="@NavCurrent("StockReconciliation")">
                             <svg class="icon" aria-hidden="true"><use href="#i-activity"></use></svg>
                             <span>Stock integrity</span>
+                        </a>
+                        <a class="@NavClass("OpeningBalances")" asp-controller="OpeningBalances" asp-action="Index" aria-current="@NavCurrent("OpeningBalances")">
+                            <svg class="icon" aria-hidden="true"><use href="#i-credit-card"></use></svg>
+                            <span>Opening balances</span>
                         </a>
                         <a class="@NavClass("AuditLog")" asp-controller="AuditLog" asp-action="Index" aria-current="@NavCurrent("AuditLog")">
                             <svg class="icon" aria-hidden="true"><use href="#i-history"></use></svg>
