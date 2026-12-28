@@ -1,4 +1,5 @@
 using AIMS.DataAccess.Implementation;
+using AIMS.Entities;
 using System.IO.Compression;
 using System.Text;
 using System.Xml.Linq;
