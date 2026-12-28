@@ -1,0 +1,106 @@
+@model AIMS.Web.Ui.Models.GoodsReceiptReversalViewModel
+@{
+    ViewData["Title"] = "Reverse goods receipt";
+    Layout = "_PrivateLayout";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div>
+            <span class="eyebrow">PURCHASE CONTROL</span>
+            <h1>Reverse @Model.ReceiptNumber</h1>
+            <p class="page-description">Create a full, traceable reversal of the original goods receipt. This operation cannot be partially reversed.</p>
+        </div>
+        <a asp-controller="InventoryWorkflow" asp-action="Receipts" class="button button-secondary">Back to goods receipts</a>
+    </section>
+
+    @if (TempData["ErrorMessage"] is string errorMessage)
+    {
+        <div class="notice notice-warning" role="alert">@errorMessage</div>
+    }
+    @if (TempData["SuccessMessage"] is string successMessage)
+    {
+        <div class="notice notice-success" role="status">@successMessage</div>
+    }
+
+    <section class="stats-grid">
+        <article class="stat-card">
+            <div class="stat-label">Supplier</div>
+            <div class="stat-value" style="font-size:1.1rem">@Model.SupplierName</div>
+        </article>
+        <article class="stat-card">
+            <div class="stat-label">Warehouse</div>
+            <div class="stat-value" style="font-size:1.1rem">@Model.WarehouseName</div>
+        </article>
+        <article class="stat-card">
+            <div class="stat-label">Received quantity</div>
+            <div class="stat-value">@Model.ReceivedQuantity.ToString("N2")</div>
+        </article>
+        <article class="stat-card">
+            <div class="stat-label">Supplier payable</div>
+            <div class="stat-value">BDT @Model.PayableAmount.ToString("N2")</div>
+        </article>
+    </section>
+
+    @if (Model.AlreadyReversed)
+    {
+        <section class="card">
+            <div class="card-body">
+                <div class="notice notice-info" role="status">
+                    This goods receipt has already been reversed. No further reversal can be created.
+                </div>
+                <p><strong>Reversal document:</strong> @Model.ReversalDocumentId</p>
+                <p><strong>Status:</strong> @Model.ReversalStatus</p>
+                <p><strong>Reason:</strong> @Model.ExistingReason</p>
+            </div>
+        </section>
+    }
+    else
+    {
+        <section class="card">
+            <div class="card-header">
+                <div>
+                    <h2 class="card-title">Confirm full reversal</h2>
+                    <p class="card-subtitle">The system will verify that the receipt's batches have not moved and its supplier payable has not been settled.</p>
+                </div>
+            </div>
+            <div class="card-body">
+                @if (Model.HasDraftReversal)
+                {
+                    <div class="notice notice-warning" role="status">
+                        An earlier reversal attempt created draft document #@Model.ReversalDocumentId but did not post. Submitting again will resume that same draft; it will not create another reversal.
+                    </div>
+                    <p><strong>Saved reversal reason:</strong> @Model.ExistingReason</p>
+                }
+                else
+                {
+                    <div class="notice notice-warning" role="alert">
+                        Reversal is blocked when any quantity from the original batches has been sold, transferred, adjusted, returned or otherwise moved after this receipt. A supplier payment allocated to this receipt must be reversed first.
+                    </div>
+                }
+
+                <form asp-controller="InventoryWorkflow" asp-action="ReverseReceipt" method="post" class="form-stack">
+                    @Html.AntiForgeryToken()
+                    <input asp-for="OriginalGoodsReceiptId" type="hidden" />
+                    <div asp-validation-summary="ModelOnly" class="validation-summary-errors" role="alert"></div>
+                    @if (!Model.HasDraftReversal)
+                    {
+                        <div class="field">
+                            <label asp-for="Reason">Reversal reason</label>
+                            <textarea asp-for="Reason" class="form-control" rows="4" maxlength="500" required placeholder="Explain why the complete goods receipt must be reversed."></textarea>
+                            <span asp-validation-for="Reason" class="field-validation-error"></span>
+                        </div>
+                    }
+                    <div class="page-actions" style="margin-top:18px">
+                        <a asp-controller="InventoryWorkflow" asp-action="Receipts" class="button button-secondary">Cancel</a>
+                        <button type="submit" class="button button-danger">
+                            @(Model.HasDraftReversal ? "Resume reversal posting" : "Reverse entire goods receipt")
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </section>
+    }
+</main>
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}
