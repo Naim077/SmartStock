@@ -124,8 +124,8 @@ public sealed class InventoryAlertCheckService
                 IsolationLevel.Serializable, cancellationToken))
             {
                 var activeAlerts = await _db.Alerts
-                    .FromSqlInterpolated(
-                        $"SELECT * FROM [ss].[Alert] WITH (UPDLOCK,HOLDLOCK) WHERE [AlertKind] IN ({LowStockKind},{ExpiryKind}) AND [ResolvedUtc] IS NULL")
+                    .Where(x => (x.AlertKind == LowStockKind || x.AlertKind == ExpiryKind) &&
+                                x.ResolvedUtc == null)
                     .ToListAsync(cancellationToken);
 
                 var activeByKey = activeAlerts
