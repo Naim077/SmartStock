@@ -1,0 +1,55 @@
+@model List<AIMS.Web.Ui.Models.StockCountSessionRowViewModel>
+@using AIMS.Entities
+@{
+    ViewData["Title"] = "Physical stock counts";
+    Layout = "_PrivateLayout";
+    var warehouses = ViewBag.Warehouses as List<Warehouse> ?? new();
+    var selectedStatus = ViewBag.SelectedStatus as string ?? string.Empty;
+    long? selectedWarehouseId = ViewBag.SelectedWarehouseId as long?;
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div><span class="eyebrow">INVENTORY CONTROL</span><h1>Physical stock counts</h1><p class="page-description">Count sessions capture expected stock, counted quantity, variance and movement versions. Only an approved, current snapshot can post stock changes.</p></div>
+        <div class="page-actions">
+            <a asp-controller="Stock" asp-action="Adjustments" class="button button-secondary">Stock adjustments</a>
+            <a asp-controller="InventoryWorkflow" asp-action="Approvals" class="button button-secondary">Approval queue</a>
+            <a asp-action="Create" class="button button-primary">New count session</a>
+        </div>
+    </section>
+    @if (TempData["SuccessMessage"] != null) { <div class="notice notice-success">@TempData["SuccessMessage"]</div> }
+    @if (TempData["ErrorMessage"] != null) { <div class="notice notice-warning">@TempData["ErrorMessage"]</div> }
+    <section class="card" style="padding:20px">
+        <form method="get" asp-action="Index" class="page-actions" style="align-items:end;flex-wrap:wrap">
+            <label>Status
+                <select name="status" class="form-control">
+                    <option value="">All statuses</option>
+                    @foreach (var status in new[] { "Draft", "Submitted", "Approved", "Posted", "Rejected", "Reversed" }) { <option value="@status" selected="@(selectedStatus == status)">@status</option> }
+                </select>
+            </label>
+            <label>Warehouse
+                <select name="warehouseId" class="form-control">
+                    <option value="">All assigned warehouses</option>
+                    @foreach (var warehouse in warehouses) { <option value="@warehouse.WarehouseId" selected="@(selectedWarehouseId == warehouse.WarehouseId)">@warehouse.Name</option> }
+                </select>
+            </label>
+            <button type="submit" class="button button-secondary">Filter</button>
+        </form>
+    </section>
+    <section class="card">
+        <div class="card-header"><h2 class="card-title">Count sessions</h2><span class="text-muted">@Model.Count session(s), up to 500 shown</span></div>
+        <div class="table-wrap"><table class="data-table">
+            <thead><tr><th>Session</th><th>Warehouse</th><th>Reason</th><th>Lines</th><th>Status</th><th>Snapshot</th><th>Created</th><th></th></tr></thead>
+            <tbody>
+            @if (!Model.Any()) { <tr><td colspan="8">No physical count sessions found in your permitted warehouses.</td></tr> }
+            @foreach (var row in Model) {
+                <tr>
+                    <td>@row.DocumentNo</td><td>@row.WarehouseName</td><td>@row.Reason</td><td>@row.LineCount</td><td>@row.Status</td>
+                    <td>@if (row.IsStale) { <span class="notice notice-warning">Stale – recount required</span> } else { <span>Current / historical</span> }</td>
+                    <td>@row.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
+                    <td><a asp-action="Details" asp-route-id="@row.DocumentId" class="button button-secondary">Details</a></td>
+                </tr>
+            }
+            </tbody>
+        </table></div>
+    </section>
+</main>
