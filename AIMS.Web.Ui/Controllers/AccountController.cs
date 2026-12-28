@@ -356,8 +356,12 @@ public class AccountController : Controller
 
     [Authorize]
     [HttpGet]
-    public IActionResult ChangePassword()
+    public async Task<IActionResult> ChangePassword()
     {
+        var user = await _userManager.GetUserAsync(User);
+        if (user != null && await RequiresCustomerInvitationAsync(user))
+            ViewBag.RequiresCustomerInvitation = true;
+
         return View(new CustomerChangePasswordViewModel());
     }
 
@@ -366,12 +370,18 @@ public class AccountController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> ChangePassword(CustomerChangePasswordViewModel model)
     {
-        if (!ModelState.IsValid)
-            return View(model);
-
         var user = await _userManager.GetUserAsync(User);
         if (user == null)
             return Challenge();
+
+        if (await RequiresCustomerInvitationAsync(user))
+        {
+            TempData["ErrorMessage"] = "This unverified customer login must be activated using the current one-time invitation link. Ask the business Owner or Manager to resend the invitation.";
+            return RedirectToAction(nameof(ChangePassword));
+        }
+
+        if (!ModelState.IsValid)
+            return View(model);
 
         var result = await _userManager.ChangePasswordAsync(user, model.CurrentPassword, model.NewPassword);
         if (!result.Succeeded)
@@ -409,6 +419,15 @@ public class AccountController : Controller
     {
         await _signInManager.SignOutAsync();
         return RedirectToAction("Login", "Account");
+    }
+
+    private async Task<bool> RequiresCustomerInvitationAsync(IdentityUser<Guid> user)
+    {
+        if (user.EmailConfirmed || !await _userManager.IsInRoleAsync(user, "Customer"))
+            return false;
+
+        return await _context.UserProfiles.AsNoTracking()
+            .AnyAsync(x => x.UserId == user.Id && x.IsActive && x.MustChangePassword);
     }
 
     private bool IsValidInitialOwnerSetupKey(string? providedKey)
