@@ -784,7 +784,9 @@ public sealed class InventoryPostingService : IInventoryPostingService
             }
 
             var alreadyAllocated = await _db.AccountAllocations
-                .Where(x => x.DebitEntryId == invoiceEntry.AccountEntryId)
+                .Where(x => x.DebitEntryId == invoiceEntry.AccountEntryId &&
+                            x.ReversesAllocationId == null &&
+                            !_db.AccountAllocations.Any(reversal => reversal.ReversesAllocationId == x.AllocationId))
                 .SumAsync(x => (decimal?)x.Amount) ?? 0m;
             var remainingDue = Math.Max(0m, Money(invoiceEntry.Amount - alreadyAllocated));
             var appliedCredit = Math.Min(remainingDue, Money(returnCredit));
