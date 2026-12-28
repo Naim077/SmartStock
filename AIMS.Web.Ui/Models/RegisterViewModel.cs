@@ -19,6 +19,10 @@ namespace AIMS.Web.Ui.Models
         [MinLength(12)]
         public string Password { get; set; } = string.Empty;
 
+        [DataType(DataType.Password)]
+        [Display(Name = "Initial Owner setup key")]
+        public string? InitialOwnerSetupKey { get; set; }
+
         [Required]
         [DataType(DataType.Password)]
         [Compare(nameof(Password),
