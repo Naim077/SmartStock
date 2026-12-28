@@ -406,9 +406,10 @@ public sealed class InventoryPostingService : IInventoryPostingService
                            poLineMap[x.PurchaseOrderLineId].NetReceivedQuantity < x.Quantity))
             return "The purchase order's received quantities no longer match this goods receipt.";
 
+        var originalLineIds = lines.Select(line => line.LineId).ToArray();
         var originalMovements = await _db.StockMovements.AsNoTracking()
             .Where(x => x.PostingId == originalPosting.PostingId &&
-                        lines.Select(line => line.LineId).Contains(x.SourceLineId))
+                        originalLineIds.Contains(x.SourceLineId))
             .ToListAsync();
         if (originalMovements.Count != lines.Count ||
             lines.Any(line => !originalMovements.Any(movement =>
