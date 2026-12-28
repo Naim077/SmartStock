@@ -83,10 +83,10 @@ As of this branch update, the repository changes can be validated by GitHub Acti
 
 - Sign in as Owner and open the bell in the private top bar. Verify active low-stock, out-of-stock, and expiring-batch alerts are listed and resolved alerts are hidden.
 - Sign in as Manager and Storekeeper with assignments to different warehouses. Verify each account sees only alerts for its assigned warehouses; attempt to POST an alert ID from an unassigned warehouse and verify access is denied.
-- Verify Acknowledge and Acknowledge all are POST requests with antiforgery tokens, update the acknowledgement state, and do not change stock balances.
+- Verify Mark as read and Mark all as read are POST requests with antiforgery tokens, update only the signed-in user's read receipts, and do not change shared alert acknowledgement state or stock balances.
 - Verify a user with Sales Staff or Customer role cannot access `/Notifications`.
 - Confirm the page remains usable when there are no active alerts and when the alert list is large.
-- Note: acknowledgement is currently a shared operational alert acknowledgement, not an individual per-user read receipt. This version does not yet send email or generate purchase/sales workflow notifications.
+- Note: personal read receipts are separate from the shared operational acknowledgement metadata. This version does not yet send email or generate purchase/sales workflow notifications.
 
 
 ### 7.1 Per-user read/unread regression
