@@ -14,7 +14,7 @@
             <button type="submit" class="button button-primary">Apply</button>
         </form>
     </section>
-    <section class="stats-grid"><article class="stat-card"><div class="stat-label">Outstanding customer dues</div><div class="stat-value">BDT @Model.TotalDue.ToString("N2")</div></article><article class="stat-card"><div class="stat-label">Open invoices</div><div class="stat-value">@Model.Rows.Count</div></article></section>
+    <section class="stats-grid"><article class="stat-card"><div class="stat-label">Outstanding customer dues</div><div class="stat-value">BDT @Model.TotalDue.ToString("N2")</div></article><article class="stat-card"><div class="stat-label">Open receivable entries</div><div class="stat-value">@Model.Rows.Count</div></article></section>
     <section class="card">
         <div class="card-header"><h2 class="card-title">Open invoice balances</h2><span class="text-muted">As of @Model.AsOfDate.ToString("dd MMM yyyy")</span></div>
         <div class="table-wrap"><table class="data-table">
