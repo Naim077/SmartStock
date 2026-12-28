@@ -16,7 +16,10 @@
         </div>
         <div class="page-actions">
             <a asp-controller="Stock" asp-action="Adjustments" class="button button-secondary">Stock adjustments</a>
-            <a asp-controller="InventoryWorkflow" asp-action="Approvals" class="button button-secondary">Approval queue</a>
+            @if (User.IsInRole("Owner") || User.IsInRole("Manager"))
+            {
+                <a asp-controller="InventoryWorkflow" asp-action="Approvals" class="button button-secondary">Approval queue</a>
+            }
             <a asp-action="Create" class="button button-primary">
                 <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
                 New count session
