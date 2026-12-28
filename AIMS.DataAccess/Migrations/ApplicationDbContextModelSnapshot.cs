@@ -1497,7 +1497,8 @@ namespace AIMS.DataAccess.Migrations
 
                     b.HasKey("DocumentId");
 
-                    b.HasIndex("OriginalPaymentId");
+                    b.HasIndex("OriginalPaymentId")
+                        .IsUnique();
 
                     b.HasIndex("PostingId", "DocumentId");
 
