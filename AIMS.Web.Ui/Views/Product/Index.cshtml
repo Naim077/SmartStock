@@ -162,18 +162,26 @@
                                 ? "product-chip-warning"
                                 : "product-chip-danger";
 
+                        var canViewStockDetails = !User.IsInRole("Sales Staff");
                         var qvItems = new List<object>
                         {
                             new { label = "SKU", value = p.Sku },
                             new { label = "Barcode", value = p.Barcode ?? "—" },
                             new { label = "Category", value = row.CategoryName },
                             new { label = "Base unit", value = p.BaseUnit },
-                            new { label = "On hand", value = $"{row.OnHandQuantity:N2} {p.BaseUnit}" },
-                            new { label = "Reorder point", value = p.ManualReorderPoint.ToString("N2") },
                             new { label = "Pack / MOQ", value = $"{p.PackQuantity:N2} / {p.MinimumOrderQuantity:N2}" },
                             new { label = "Expiry tracked", value = p.ExpiryTracked ? "Yes" : "No" },
                             new { label = "Status", value = p.IsActive ? "Active" : "Archived" }
                         };
+                        if (canViewStockDetails)
+                        {
+                            qvItems.Insert(4, new { label = "On hand", value = $"{row.OnHandQuantity:N2} {p.BaseUnit}" });
+                            qvItems.Insert(5, new { label = "Reorder point", value = p.ManualReorderPoint.ToString("N2") });
+                        }
+                        else
+                        {
+                            qvItems.Add(new { label = "Availability", value = row.StockStatus });
+                        }
                         if (canViewSellingPrice)
                             qvItems.Add(new { label = "Selling price", value = $"{Model.CurrencyCode} {p.SellingUnitPrice:N2}" });
                         if (canViewFinancials)
@@ -227,10 +235,20 @@
                             <div class="product-card-body">
                                 <div class="product-card-title-row">
                                     <h3 class="product-card-title" title="@p.Name">@p.Name</h3>
-                                    <span class="product-card-rating-slot" title="On-hand quantity">
-                                        <span class="dot @stockDotClass"></span>
-                                        @row.OnHandQuantity.ToString("0.##")
-                                    </span>
+                                    @if (canViewStockDetails)
+                                    {
+                                        <span class="product-card-rating-slot" title="On-hand quantity">
+                                            <span class="dot @stockDotClass"></span>
+                                            @row.OnHandQuantity.ToString("0.##")
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <span class="product-card-rating-slot" title="Stock availability">
+                                            <span class="dot @stockDotClass"></span>
+                                            @row.StockStatus
+                                        </span>
+                                    }
                                 </div>
 
                                 <div class="product-card-meta" title="@p.Sku · @row.CategoryName@(string.IsNullOrWhiteSpace(p.Barcode) ? "" : $" · {p.Barcode}")">
