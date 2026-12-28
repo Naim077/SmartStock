@@ -83,7 +83,7 @@ public sealed class SmtpInvitationEmailSenderTests
 
         Assert.False(result.Succeeded);
         Assert.Equal(0, result.Attempts);
-        Assert.Contains("manual", result.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("one-time invitation link", result.Message, StringComparison.OrdinalIgnoreCase);
     }
 }
 
