@@ -186,7 +186,7 @@ public sealed class NotificationsController : Controller
             // StockReconciliation:Product:{warehouseId}:{productId}.
             // Unknown key formats fail closed so they cannot broaden warehouse access.
             var parts = alert.ConditionKey.Split(':');
-            long warehouseId;
+            long warehouseId = 0;
             var hasWarehouseScope =
                 parts.Length >= 3 &&
                 parts[0] == "LowStock" &&
