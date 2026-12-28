@@ -6,6 +6,9 @@ public class StockAdjustmentViewModel
 {
     public long DocumentId { get; set; }
 
+    [Range(1, long.MaxValue, ErrorMessage = "Select a warehouse.")]
+    public long WarehouseId { get; set; }
+
     [Required, StringLength(100)]
     public string ChangeKind { get; set; } = "CountAdjustment";
 
@@ -27,7 +30,7 @@ public class StockAdjustmentLineViewModel
     public long ProductBatchId { get; set; }
 
     [Required, StringLength(100)]
-    public string Bucket { get; set; } = string.Empty;
+    public string Bucket { get; set; } = "Available";
 
     [Range(typeof(decimal), "-999999999", "999999999")]
     public decimal QuantityDelta { get; set; }
