@@ -471,31 +471,44 @@ public class CustomerController : Controller
         await using var transaction = await _db.Database.BeginTransactionAsync();
         try
         {
-            if (linkedIdentity != null && newEmail != null)
+            if (linkedIdentity != null)
             {
-                var emailResult = await _userManager.SetEmailAsync(linkedIdentity, newEmail);
-                if (!emailResult.Succeeded)
-                {
-                    foreach (var error in emailResult.Errors)
-                        ModelState.AddModelError(nameof(customer.Email), error.Description);
-                    await transaction.RollbackAsync();
-                    return View(customer);
-                }
+                var emailChanged = newEmail != null &&
+                    !string.Equals(linkedIdentity.Email, newEmail, StringComparison.OrdinalIgnoreCase);
 
-                var nameResult = await _userManager.SetUserNameAsync(linkedIdentity, newEmail);
-                if (!nameResult.Succeeded)
+                if (emailChanged)
                 {
-                    foreach (var error in nameResult.Errors)
-                        ModelState.AddModelError(nameof(customer.Email), error.Description);
-                    await transaction.RollbackAsync();
-                    return View(customer);
-                }
+                    var emailResult = await _userManager.SetEmailAsync(linkedIdentity, newEmail!);
+                    if (!emailResult.Succeeded)
+                    {
+                        foreach (var error in emailResult.Errors)
+                            ModelState.AddModelError(nameof(customer.Email), error.Description);
+                        await transaction.RollbackAsync();
+                        return View(customer);
+                    }
 
-                linkedIdentity.EmailConfirmed = false;
-                await _userManager.UpdateSecurityStampAsync(linkedIdentity);
+                    var nameResult = await _userManager.SetUserNameAsync(linkedIdentity, newEmail!);
+                    if (!nameResult.Succeeded)
+                    {
+                        foreach (var error in nameResult.Errors)
+                            ModelState.AddModelError(nameof(customer.Email), error.Description);
+                        await transaction.RollbackAsync();
+                        return View(customer);
+                    }
+
+                    linkedIdentity.EmailConfirmed = false;
+                    var stampResult = await _userManager.UpdateSecurityStampAsync(linkedIdentity);
+                    if (!stampResult.Succeeded)
+                    {
+                        foreach (var error in stampResult.Errors)
+                            ModelState.AddModelError(nameof(customer.Email), error.Description);
+                        await transaction.RollbackAsync();
+                        return View(customer);
+                    }
+                }
 
                 var profile = await _db.UserProfiles.SingleOrDefaultAsync(x => x.UserId == linkedIdentity.Id);
-                if (profile != null)
+                if (profile != null && profile.DisplayName != customer.Name.Trim())
                 {
                     profile.DisplayName = customer.Name.Trim();
                     await _db.SaveChangesAsync();
@@ -551,22 +564,17 @@ public class CustomerController : Controller
             if (customer.UserId.HasValue)
             {
                 var linkedUser = await _userManager.FindByIdAsync(customer.UserId.Value.ToString());
-                var linkedProfile = await _db.UserProfiles.SingleOrDefaultAsync(x => x.UserId == customer.UserId.Value);
-                if (linkedUser == null || linkedProfile == null)
-                    return Conflict("The customer login link is incomplete. Repair the account link before changing status.");
-
-                // Archive is a business-record state, not an authentication deactivation.
-                // Keep the linked login/profile active so the Customer can still sign in
-                // and view invoices, payments, credits and due balance in read-only mode.
-                linkedProfile.IsActive = true;
-                linkedProfile.DeactivatedUtc = null;
-
-                if (linkedUser.EmailConfirmed)
+                var linkedProfileExists = await _db.UserProfiles.AsNoTracking()
+                    .AnyAsync(x => x.UserId == customer.UserId.Value);
+                if (linkedUser == null || !linkedProfileExists)
                 {
-                    await _userManager.SetLockoutEnabledAsync(linkedUser, true);
-                    await _userManager.SetLockoutEndDateAsync(linkedUser, null);
-                    await _userManager.UpdateSecurityStampAsync(linkedUser);
+                    await transaction.RollbackAsync();
+                    return Conflict("The customer login link is incomplete. Repair the account link before changing status.");
                 }
+
+                // Customer.IsActive controls business access and read-only history only.
+                // Do not reactivate or unlock an Identity account here: account-level
+                // deactivation and lockout remain under the Owner's user-management controls.
             }
 
             customer.IsActive = newIsActive;
