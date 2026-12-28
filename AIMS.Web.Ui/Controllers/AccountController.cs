@@ -37,16 +37,9 @@ public class AccountController : Controller
 
     [AllowAnonymous]
     [HttpGet]
-    public async Task<IActionResult> Register()
+    public IActionResult Register()
     {
-        // Public registration exists only for the initial Owner bootstrap.
-        if (await _userManager.Users.AnyAsync())
-        {
-            TempData["InfoMessage"] =
-                "Public sign-up is closed. Ask a SmartStock Owner to create your account from Users > Create.";
-            return RedirectToAction(nameof(Login));
-        }
-
+        // Anyone may create a customer account. Privileged roles are assigned only by an Owner.
         return View();
     }
 
@@ -55,55 +48,34 @@ public class AccountController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Register(RegisterViewModel model)
     {
-        // Reject public registration before validation as well as inside the
-        // serializable transaction below. The transaction check closes the race
-        // where two first-user requests arrive at nearly the same time.
-        if (await _userManager.Users.AnyAsync())
-        {
-            TempData["InfoMessage"] =
-                "Public sign-up is closed. Ask a SmartStock Owner to create your account from Users > Create.";
-            return RedirectToAction(nameof(Login));
-        }
-
         if (!ModelState.IsValid)
             return View(model);
 
         var email = model.Email.Trim();
         var displayName = model.DisplayName.Trim();
 
-        // Serialize the first-user check and all Identity/profile/role writes.
-        // UserManager is backed by this same scoped ApplicationDbContext.
+        // Registration never accepts a role from the browser. Every public registration is Customer.
         await using var transaction = await _context.Database
             .BeginTransactionAsync(IsolationLevel.Serializable);
 
         IdentityUser<Guid>? user = null;
         try
         {
-            // Recheck on POST inside the transaction; never trust the GET check.
-            if (await _userManager.Users.AnyAsync())
-            {
-                await transaction.RollbackAsync();
-                TempData["InfoMessage"] =
-                    "Public sign-up is closed. Ask a SmartStock Owner to create your account from Users > Create.";
-                return RedirectToAction(nameof(Login));
-            }
-
             user = new IdentityUser<Guid>
             {
                 Id = Guid.NewGuid(),
                 UserName = email,
                 Email = email,
-                EmailConfirmed = false
+                EmailConfirmed = false,
+                LockoutEnabled = true
             };
 
             var result = await _userManager.CreateAsync(user, model.Password);
             if (!result.Succeeded)
             {
                 await transaction.RollbackAsync();
-
                 foreach (var error in result.Errors)
                     ModelState.AddModelError(string.Empty, error.Description);
-
                 return View(model);
             }
 
@@ -115,19 +87,15 @@ public class AccountController : Controller
                 MustChangePassword = false,
                 CreatedUtc = DateTime.UtcNow
             };
-
             await _context.UserProfiles.AddAsync(profile);
             await _context.SaveChangesAsync();
 
-            // The one-time public bootstrap account is the initial Owner.
-            var roleResult = await _userManager.AddToRoleAsync(user, "Owner");
+            var roleResult = await _userManager.AddToRoleAsync(user, "Customer");
             if (!roleResult.Succeeded)
             {
                 await transaction.RollbackAsync();
-
                 foreach (var error in roleResult.Errors)
                     ModelState.AddModelError(string.Empty, error.Description);
-
                 return View(model);
             }
 
@@ -136,17 +104,13 @@ public class AccountController : Controller
         catch (Exception exception)
         {
             await transaction.RollbackAsync();
-            _logger.LogError(exception, "Initial Owner account bootstrap failed.");
-
-            ModelState.AddModelError(
-                string.Empty,
-                "Registration failed. Please try again.");
-
+            _logger.LogError(exception, "Customer self-registration failed.");
+            ModelState.AddModelError(string.Empty, "Registration failed. Please try again.");
             return View(model);
         }
 
         await _signInManager.SignInAsync(user, isPersistent: false);
-        return RedirectToAction("Index", "Dashboard");
+        return RedirectToAction("Products", "CustomerPortal");
     }
 
     [HttpGet]
@@ -349,7 +313,7 @@ public class AccountController : Controller
 
     private async Task SetRegistrationAvailabilityAsync()
     {
-        // Public registration is only available while bootstrapping the first Owner.
-        ViewBag.CanSelfRegister = !await _userManager.Users.AnyAsync();
+        // Public customer registration remains available regardless of existing accounts.
+        ViewBag.CanSelfRegister = true;
     }
 }
