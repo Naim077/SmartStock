@@ -78,3 +78,12 @@ Record the result and evidence for each role/action pair. These tests require ac
 ## Verification status
 
 As of this branch update, the repository changes can be validated by GitHub Actions and the automated tests in AIMS.Tests. Live SQL Server execution, mailbox delivery through a real SMTP provider, and SSLCommerz Sandbox callbacks have not been run from this session because deployment credentials and an accessible test environment were not provided. Record the date, test database, role used, outcome, and evidence for each checklist item before release.
+
+## 7. Inventory notification centre
+
+- Sign in as Owner and open the bell in the private top bar. Verify active low-stock, out-of-stock, and expiring-batch alerts are listed and resolved alerts are hidden.
+- Sign in as Manager and Storekeeper with assignments to different warehouses. Verify each account sees only alerts for its assigned warehouses; attempt to POST an alert ID from an unassigned warehouse and verify access is denied.
+- Verify Acknowledge and Acknowledge all are POST requests with antiforgery tokens, update the acknowledgement state, and do not change stock balances.
+- Verify a user with Sales Staff or Customer role cannot access `/Notifications`.
+- Confirm the page remains usable when there are no active alerts and when the alert list is large.
+- Note: acknowledgement is currently a shared operational alert acknowledgement, not an individual per-user read receipt. This version does not yet send email or generate purchase/sales workflow notifications.
