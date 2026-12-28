@@ -95,7 +95,7 @@ public sealed class CustomerPortalController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Products(string? search)
+    public async Task<IActionResult> Products(string? search, int page = 1)
     {
         var customer = await GetLinkedCustomerAsync();
         if (customer == null)
@@ -103,18 +103,29 @@ public sealed class CustomerPortalController : Controller
 
         ViewBag.IsReadOnly = !customer.IsActive;
 
-        var products = await _db.Products.AsNoTracking()
-            .Where(x => x.IsActive)
-            .OrderBy(x => x.Name)
-            .ToListAsync();
-
+        const int pageSize = 12;
+        var productQuery = _db.Products.AsNoTracking().Where(x => x.IsActive);
         if (!string.IsNullOrWhiteSpace(search))
         {
-            var term = search.Trim();
-            products = products.Where(x =>
-                x.Name.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                x.Sku.Contains(term, StringComparison.OrdinalIgnoreCase)).ToList();
+            search = search.Trim();
+            productQuery = productQuery.Where(x =>
+                x.Name.Contains(search) || x.Sku.Contains(search));
         }
+
+        var totalProducts = await productQuery.CountAsync();
+        page = NormalizePage(page, totalProducts, pageSize);
+        SetPagination(page, pageSize, totalProducts, nameof(Products),
+            new Dictionary<string, string>
+            {
+                ["search"] = search ?? string.Empty
+            });
+
+        var products = await productQuery
+            .OrderBy(x => x.Name)
+            .ThenBy(x => x.ProductId)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync();
 
         var productIds = products.Select(x => x.ProductId).ToArray();
         var today = DateTime.UtcNow.Date;
@@ -145,7 +156,7 @@ public sealed class CustomerPortalController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> OrderRequests()
+    public async Task<IActionResult> OrderRequests(int page = 1)
     {
         var customer = await GetLinkedCustomerAsync();
         if (customer == null)
@@ -153,9 +164,18 @@ public sealed class CustomerPortalController : Controller
 
         ViewBag.IsReadOnly = !customer.IsActive;
 
-        var requests = await _db.CustomerOrderRequests.AsNoTracking()
-            .Where(x => x.CustomerId == customer.CustomerId)
+        const int pageSize = 10;
+        var requestQuery = _db.CustomerOrderRequests.AsNoTracking()
+            .Where(x => x.CustomerId == customer.CustomerId);
+        var totalRequests = await requestQuery.CountAsync();
+        page = NormalizePage(page, totalRequests, pageSize);
+        SetPagination(page, pageSize, totalRequests, nameof(OrderRequests));
+
+        var requests = await requestQuery
             .OrderByDescending(x => x.CreatedUtc)
+            .ThenByDescending(x => x.CustomerOrderRequestId)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
             .ToListAsync();
 
         var ids = requests.Select(x => x.CustomerOrderRequestId).ToArray();
@@ -350,31 +370,43 @@ public sealed class CustomerPortalController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Invoices()
+    public async Task<IActionResult> Invoices(int page = 1)
     {
         var customer = await GetLinkedCustomerAsync();
         if (customer == null)
             return Forbid();
 
-        var rows = await (
+        const int pageSize = 10;
+        var invoiceQuery =
             from sale in _db.Sales.AsNoTracking()
             join document in _db.Documents.AsNoTracking()
                 on sale.DocumentId equals document.DocumentId
             where sale.CustomerId == customer.CustomerId &&
                   document.DocumentKind == "Sale" &&
                   document.Status == "Posted"
-            orderby document.CreatedUtc descending
-            select new CustomerPortalInvoiceRowViewModel
+            select new { Sale = sale, Document = document };
+
+        var totalInvoices = await invoiceQuery.CountAsync();
+        page = NormalizePage(page, totalInvoices, pageSize);
+        SetPagination(page, pageSize, totalInvoices, nameof(Invoices));
+
+        var rows = await invoiceQuery
+            .OrderByDescending(x => x.Document.CreatedUtc)
+            .ThenByDescending(x => x.Sale.DocumentId)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(x => new CustomerPortalInvoiceRowViewModel
             {
-                SaleId = sale.DocumentId,
-                InvoiceNumber = string.IsNullOrWhiteSpace(document.DocumentNo)
-                    ? "INV-" + sale.DocumentId
-                    : document.DocumentNo,
-                InvoiceUtc = document.CreatedUtc,
-                Status = document.Status,
-                CurrencyCode = document.CurrencyCode,
-                TotalAmount = sale.TotalAmount
-            }).ToListAsync();
+                SaleId = x.Sale.DocumentId,
+                InvoiceNumber = string.IsNullOrWhiteSpace(x.Document.DocumentNo)
+                    ? "INV-" + x.Sale.DocumentId
+                    : x.Document.DocumentNo,
+                InvoiceUtc = x.Document.CreatedUtc,
+                Status = x.Document.Status,
+                CurrencyCode = x.Document.CurrencyCode,
+                TotalAmount = x.Sale.TotalAmount
+            })
+            .ToListAsync();
 
         return View(rows);
     }
@@ -633,66 +665,90 @@ public sealed class CustomerPortalController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Payments()
+    public async Task<IActionResult> Payments(int page = 1)
     {
         var customer = await GetLinkedCustomerAsync();
         if (customer == null)
             return Forbid();
 
-        var rows = await (
+        const int pageSize = 10;
+        var paymentQuery =
             from payment in _db.Payments.AsNoTracking()
             join document in _db.Documents.AsNoTracking()
                 on payment.DocumentId equals document.DocumentId
             where payment.CustomerId == customer.CustomerId &&
                   payment.PaymentKind == "CustomerReceipt"
-            orderby document.CreatedUtc descending
-            select new CustomerPortalPaymentViewModel
+            select new { Payment = payment, Document = document };
+
+        var totalPayments = await paymentQuery.CountAsync();
+        page = NormalizePage(page, totalPayments, pageSize);
+        SetPagination(page, pageSize, totalPayments, nameof(Payments));
+
+        var rows = await paymentQuery
+            .OrderByDescending(x => x.Document.CreatedUtc)
+            .ThenByDescending(x => x.Payment.DocumentId)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(x => new CustomerPortalPaymentViewModel
             {
-                PaymentId = payment.DocumentId,
-                Reference = string.IsNullOrWhiteSpace(document.DocumentNo)
-                    ? "PAY-" + payment.DocumentId
-                    : document.DocumentNo,
-                CreatedUtc = document.CreatedUtc,
-                Amount = payment.Amount,
-                CurrencyCode = document.CurrencyCode,
-                Method = payment.Method,
-                Status = document.Status
-            }).ToListAsync();
+                PaymentId = x.Payment.DocumentId,
+                Reference = string.IsNullOrWhiteSpace(x.Document.DocumentNo)
+                    ? "PAY-" + x.Payment.DocumentId
+                    : x.Document.DocumentNo,
+                CreatedUtc = x.Document.CreatedUtc,
+                Amount = x.Payment.Amount,
+                CurrencyCode = x.Document.CurrencyCode,
+                Method = x.Payment.Method,
+                Status = x.Document.Status
+            })
+            .ToListAsync();
 
         return View(rows);
     }
 
     [HttpGet]
-    public async Task<IActionResult> Refunds()
+    public async Task<IActionResult> Refunds(int page = 1)
     {
         var customer = await GetLinkedCustomerAsync();
         if (customer == null)
             return Forbid();
 
-        var rows = await (
+        const int pageSize = 10;
+        var refundQuery =
             from refund in _db.RefundObligations.AsNoTracking()
             join source in _db.Documents.AsNoTracking()
                 on refund.SourceDocumentId equals source.DocumentId
             where refund.CustomerId == customer.CustomerId
-            orderby refund.CreatedUtc descending
-            select new CustomerPortalRefundViewModel
+            select new { Refund = refund, Source = source };
+
+        var totalRefunds = await refundQuery.CountAsync();
+        page = NormalizePage(page, totalRefunds, pageSize);
+        SetPagination(page, pageSize, totalRefunds, nameof(Refunds));
+
+        var rows = await refundQuery
+            .OrderByDescending(x => x.Refund.CreatedUtc)
+            .ThenByDescending(x => x.Refund.SourceDocumentId)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(x => new CustomerPortalRefundViewModel
             {
-                SourceDocumentId = refund.SourceDocumentId,
-                Reference = string.IsNullOrWhiteSpace(source.DocumentNo)
-                    ? "DOC-" + refund.SourceDocumentId
-                    : source.DocumentNo,
-                CreatedUtc = refund.CreatedUtc,
-                Amount = refund.Amount,
-                CurrencyCode = refund.CurrencyCode,
-                Reason = refund.Reason,
-                Status = refund.Status
-            }).ToListAsync();
+                SourceDocumentId = x.Refund.SourceDocumentId,
+                Reference = string.IsNullOrWhiteSpace(x.Source.DocumentNo)
+                    ? "DOC-" + x.Refund.SourceDocumentId
+                    : x.Source.DocumentNo,
+                CreatedUtc = x.Refund.CreatedUtc,
+                Amount = x.Refund.Amount,
+                CurrencyCode = x.Refund.CurrencyCode,
+                Reason = x.Refund.Reason,
+                Status = x.Refund.Status
+            })
+            .ToListAsync();
 
         return View(rows);
     }
 
     [HttpGet]
-    public async Task<IActionResult> ReturnRequests()
+    public async Task<IActionResult> ReturnRequests(int page = 1)
     {
         var customer = await GetLinkedCustomerAsync();
         if (customer == null)
@@ -700,13 +756,23 @@ public sealed class CustomerPortalController : Controller
 
         ViewBag.IsReadOnly = !customer.IsActive;
 
-        var requests = await (
+        const int pageSize = 10;
+        var requestQuery =
             from request in _db.CustomerReturnRequests.AsNoTracking()
             join sale in _db.Sales.AsNoTracking() on request.OriginalSaleId equals sale.DocumentId
             join invoice in _db.Documents.AsNoTracking() on sale.DocumentId equals invoice.DocumentId
             where request.CustomerId == customer.CustomerId
-            orderby request.CreatedUtc descending
-            select new { Request = request, InvoiceNumber = invoice.DocumentNo })
+            select new { Request = request, InvoiceNumber = invoice.DocumentNo };
+
+        var totalRequests = await requestQuery.CountAsync();
+        page = NormalizePage(page, totalRequests, pageSize);
+        SetPagination(page, pageSize, totalRequests, nameof(ReturnRequests));
+
+        var requests = await requestQuery
+            .OrderByDescending(x => x.Request.CreatedUtc)
+            .ThenByDescending(x => x.Request.CustomerReturnRequestId)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
             .ToListAsync();
 
         var ids = requests.Select(x => x.Request.CustomerReturnRequestId).ToArray();
@@ -930,13 +996,14 @@ public sealed class CustomerPortalController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Returns()
+    public async Task<IActionResult> Returns(int page = 1)
     {
         var customer = await GetLinkedCustomerAsync();
         if (customer == null)
             return Forbid();
 
-        var rows = await (
+        const int pageSize = 10;
+        var returnQuery =
             from salesReturn in _db.SalesReturns.AsNoTracking()
             join sale in _db.Sales.AsNoTracking()
                 on salesReturn.OriginalSaleId equals sale.DocumentId
@@ -945,7 +1012,6 @@ public sealed class CustomerPortalController : Controller
             join originalDocument in _db.Documents.AsNoTracking()
                 on sale.DocumentId equals originalDocument.DocumentId
             where sale.CustomerId == customer.CustomerId
-            orderby document.CreatedUtc descending
             select new
             {
                 salesReturn.DocumentId,
@@ -955,7 +1021,18 @@ public sealed class CustomerPortalController : Controller
                 document.Status,
                 document.CurrencyCode,
                 OriginalDocumentNo = originalDocument.DocumentNo
-            }).ToListAsync();
+            };
+
+        var totalReturns = await returnQuery.CountAsync();
+        page = NormalizePage(page, totalReturns, pageSize);
+        SetPagination(page, pageSize, totalReturns, nameof(Returns));
+
+        var rows = await returnQuery
+            .OrderByDescending(x => x.CreatedUtc)
+            .ThenByDescending(x => x.DocumentId)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync();
 
         var returnIds = rows.Select(x => x.DocumentId).ToArray();
         var creditByReturn = await _db.SalesReturnLines.AsNoTracking()
@@ -1166,6 +1243,30 @@ public sealed class CustomerPortalController : Controller
                 Unit = x.BaseUnit,
                 SellingPrice = x.SellingUnitPrice
             }).ToListAsync();
+    }
+
+    private static int NormalizePage(int page, int totalItems, int pageSize)
+    {
+        var totalPages = Math.Max(1, (int)Math.Ceiling(totalItems / (double)pageSize));
+        return Math.Clamp(page, 1, totalPages);
+    }
+
+    private void SetPagination(
+        int page,
+        int pageSize,
+        int totalItems,
+        string action,
+        Dictionary<string, string>? routeValues = null)
+    {
+        ViewBag.Pagination = new PaginationViewModel
+        {
+            Page = page,
+            PageSize = pageSize,
+            TotalItems = totalItems,
+            Controller = "CustomerPortal",
+            Action = action,
+            RouteValues = routeValues ?? new Dictionary<string, string>()
+        };
     }
 
     private async Task<Customer?> GetLinkedCustomerAsync()
