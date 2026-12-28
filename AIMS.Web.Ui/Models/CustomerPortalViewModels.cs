@@ -21,6 +21,10 @@ public sealed class CustomerInvitationViewModel
     public string? InvitationUrl { get; set; }
     public bool CanLinkExistingAccount { get; set; }
     public bool HasConflictingAccount { get; set; }
+    public bool EmailConfigured { get; set; }
+    public bool EmailSent { get; set; }
+    public int EmailAttemptCount { get; set; }
+    public string? EmailStatusMessage { get; set; }
 }
 
 public sealed class AcceptInvitationViewModel
