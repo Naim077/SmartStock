@@ -132,3 +132,10 @@ The SRS v1.5 describes a single-business, single-location system and excludes wa
 - Owner can view active inventory alerts across warehouses. Manager and Storekeeper can view alerts only for assigned warehouses. Low-stock alert scope is derived from its warehouse-qualified condition key; expiry alerts are scoped through the related product batch.
 - Acknowledge and Acknowledge all are POST-only and require antiforgery validation. The current `Alert.AcknowledgedByUserId/AcknowledgedUtc` fields represent a shared operational acknowledgement, not an individual per-user read receipt. The feature does not expose customer notifications or email-delivery controls.
 - Notification delivery tracking remains separate from this in-app inventory alert centre. Purchase/sales event notifications and per-user read state are follow-up work, not implied by this first release.
+
+
+## Per-user notification read state
+
+- Active inventory alerts have a separate `ss.NotificationRead` row for each employee who has read them. The composite key (`AlertId`, `UserId`) guarantees one read receipt per alert/account; the timestamp is stored in UTC.
+- Mark as read and Mark all as read affect only the signed-in Owner, Manager or Storekeeper. They do not modify the shared operational acknowledgement fields on `ss.Alert`.
+- Alert visibility remains warehouse-scoped for Managers and Storekeepers. A read receipt cannot be created through the notification endpoints for an alert outside the account's permitted warehouses.
