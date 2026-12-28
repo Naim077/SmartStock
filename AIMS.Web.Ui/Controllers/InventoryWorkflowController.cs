@@ -91,6 +91,15 @@ public sealed class InventoryWorkflowController : Controller
                 return Forbid();
             }
 
+            // Managers must not approve their own purchase orders. An Owner remains
+            // the final override when the business has no independent Manager.
+            if (!User.IsInRole("Owner") && doc.CreatedByUserId == actor)
+            {
+                await tx.RollbackAsync();
+                TempData["ErrorMessage"] = "Managers cannot approve their own purchase orders. Ask another Manager or the Owner to review this order.";
+                return RedirectToAction(nameof(PurchaseOrders));
+            }
+
             if (doc.Status != "Draft" || !await _db.PurchaseOrderLines.AnyAsync(x => x.DocumentId == id))
             {
                 await tx.RollbackAsync();
@@ -1320,6 +1329,11 @@ public sealed class InventoryWorkflowController : Controller
         var doc = await _db.Documents.FindAsync(id);
         if (change == null || doc == null || doc.DocumentKind != "StockChange" || change.ChangeKind == "Transfer")
             return NotFound();
+        if (!User.IsInRole("Owner") && doc.CreatedByUserId == actor)
+        {
+            TempData["ErrorMessage"] = "Managers cannot approve their own stock adjustments. Ask another Manager or the Owner to review this adjustment.";
+            return RedirectToAction(nameof(Approvals));
+        }
         if (string.Equals(change.ChangeKind, "OpeningStock", StringComparison.OrdinalIgnoreCase) &&
             !User.IsInRole("Owner"))
             return Forbid();
@@ -1365,6 +1379,13 @@ public sealed class InventoryWorkflowController : Controller
                 .FromSqlInterpolated($"SELECT * FROM [ss].[Document] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {id}")
                 .SingleOrDefaultAsync();
             var change = await _db.StockChanges.SingleOrDefaultAsync(x => x.DocumentId == id);
+            if (document != null && !User.IsInRole("Owner") && document.CreatedByUserId == actor)
+            {
+                await transaction.RollbackAsync();
+                TempData["ErrorMessage"] = "Managers cannot reject their own stock adjustments. Ask another Manager or the Owner to review this adjustment.";
+                return RedirectToAction(nameof(Approvals));
+            }
+
             if (document == null || change == null || document.DocumentKind != "StockChange" ||
                 (string.Equals(change.ChangeKind, "OpeningStock", StringComparison.OrdinalIgnoreCase) &&
                  !User.IsInRole("Owner")) ||
