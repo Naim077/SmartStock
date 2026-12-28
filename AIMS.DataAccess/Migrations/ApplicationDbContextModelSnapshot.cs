@@ -1081,7 +1081,8 @@ namespace AIMS.DataAccess.Migrations
 
                     b.HasKey("DocumentId");
 
-                    b.HasIndex("OriginalGoodsReceiptId");
+                    b.HasIndex("OriginalGoodsReceiptId")
+                        .IsUnique();
 
                     b.HasIndex("PostingId", "DocumentId");
 
