@@ -6,7 +6,7 @@
 <main class="main-content" id="main-content">
     <section class="page-heading">
         <div><span class="eyebrow">FINANCIAL REPORT</span><h1>Customer dues</h1><p class="page-description">Outstanding posted invoice balances after ledger allocations as of the selected date.</p></div>
-        <div class="page-actions"><a asp-action="ExportCustomerDuesCsv" asp-route-asOfDate="@Model.AsOfDate.ToString("yyyy-MM-dd")" class="button button-secondary">Export CSV</a></div>
+        <div class="page-actions"><a asp-action="ExportCustomerDuesCsv" asp-route-asOfDate="@Model.AsOfDate.ToString("yyyy-MM-dd")" class="button button-secondary">CSV</a><a asp-action="ExportCustomerDuesExcel" asp-route-asOfDate="@Model.AsOfDate.ToString("yyyy-MM-dd")" class="button button-secondary">Excel</a><a asp-action="ExportCustomerDuesPdf" asp-route-asOfDate="@Model.AsOfDate.ToString("yyyy-MM-dd")" class="button button-primary">PDF</a></div>
     </section>
     <section class="card" style="padding:20px">
         <form method="get" asp-action="CustomerDues" class="page-actions">
