@@ -29,7 +29,7 @@ public class CustomerController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index(string? search, string? status, string? type)
+    public async Task<IActionResult> Index(string? search, string? status, string? type, int page = 1)
     {
         var allCustomers = await _customerFacade.GetCustomersAsync();
         var customers = allCustomers.AsEnumerable();
@@ -53,15 +53,36 @@ public class CustomerController : Controller
         else if (string.Equals(type, "Registered", StringComparison.OrdinalIgnoreCase))
             customers = customers.Where(c => !c.IsWalkIn);
 
+        var filteredCustomers = customers.OrderBy(c => c.Name).ToList();
+        const int pageSize = 10;
+        var totalFiltered = filteredCustomers.Count;
+        var totalPages = Math.Max(1, (int)Math.Ceiling(totalFiltered / (double)pageSize));
+        page = Math.Clamp(page, 1, totalPages);
+
         ViewBag.Search = search ?? string.Empty;
         ViewBag.SelectedStatus = status ?? "All";
         ViewBag.SelectedType = type ?? "All";
         ViewBag.TotalCustomers = allCustomers.Count;
+        ViewBag.FilteredCustomers = totalFiltered;
         ViewBag.ActiveCustomers = allCustomers.Count(c => c.IsActive);
         ViewBag.InactiveCustomers = allCustomers.Count(c => !c.IsActive);
         ViewBag.WalkInCustomers = allCustomers.Count(c => c.IsWalkIn);
+        ViewBag.Pagination = new PaginationViewModel
+        {
+            Page = page,
+            PageSize = pageSize,
+            TotalItems = totalFiltered,
+            Controller = "Customer",
+            Action = nameof(Index),
+            RouteValues = new Dictionary<string, string>
+            {
+                ["search"] = search ?? string.Empty,
+                ["status"] = status ?? "All",
+                ["type"] = type ?? "All"
+            }
+        };
 
-        return View(customers.OrderBy(c => c.Name).ToList());
+        return View(filteredCustomers.Skip((page - 1) * pageSize).Take(pageSize).ToList());
     }
 
     [HttpGet]
