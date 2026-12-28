@@ -53,6 +53,15 @@ public class CustomerController : Controller
         else if (string.Equals(type, "Registered", StringComparison.OrdinalIgnoreCase))
             customers = customers.Where(c => !c.IsWalkIn);
 
+        var linkedUserIds = allCustomers
+            .Where(x => x.UserId.HasValue)
+            .Select(x => x.UserId!.Value)
+            .ToArray();
+        ViewBag.PendingInvitationUserIds = await _db.UserProfiles.AsNoTracking()
+            .Where(x => linkedUserIds.Contains(x.UserId) && x.MustChangePassword)
+            .Select(x => x.UserId)
+            .ToHashSetAsync();
+
         var filteredCustomers = customers.OrderBy(c => c.Name).ToList();
         const int pageSize = 10;
         var totalFiltered = filteredCustomers.Count;
@@ -199,6 +208,56 @@ public class CustomerController : Controller
             Request.Scheme);
 
         return View(model);
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ResendInvitation(long id)
+    {
+        var customer = await _db.Customers.SingleOrDefaultAsync(x => x.CustomerId == id);
+        if (customer == null)
+            return NotFound();
+
+        if (!customer.IsActive || customer.IsWalkIn || !customer.UserId.HasValue ||
+            string.IsNullOrWhiteSpace(customer.Email))
+        {
+            TempData["ErrorMessage"] = "Only an active registered customer with a linked pending portal invitation can receive a new link.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        var user = await _userManager.FindByIdAsync(customer.UserId.Value.ToString());
+        var profile = await _db.UserProfiles.SingleOrDefaultAsync(x => x.UserId == customer.UserId.Value);
+        if (user == null || profile == null ||
+            !profile.MustChangePassword ||
+            user.EmailConfirmed ||
+            !await _userManager.IsInRoleAsync(user, "Customer"))
+        {
+            TempData["InfoMessage"] = "This customer does not have a pending portal invitation. No new invitation was generated.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        // Rotate the security stamp so an older invitation link cannot also be used.
+        await _userManager.UpdateSecurityStampAsync(user);
+        var token = await _userManager.GeneratePasswordResetTokenAsync(user);
+        var invitationUrl = Url.Action(
+            "AcceptInvitation",
+            "Account",
+            new { userId = user.Id, token },
+            Request.Scheme);
+
+        if (string.IsNullOrWhiteSpace(invitationUrl))
+        {
+            TempData["ErrorMessage"] = "A new invitation link could not be generated.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        return View("Invite", new CustomerInvitationViewModel
+        {
+            CustomerId = customer.CustomerId,
+            CustomerName = customer.Name,
+            Email = user.Email ?? customer.Email,
+            InvitationUrl = invitationUrl
+        });
     }
 
     [HttpGet]
