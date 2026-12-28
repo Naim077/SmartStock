@@ -5,7 +5,11 @@
 }
 <main class="main-content" id="main-content">
     <section class="page-heading">
-        <div><span class="eyebrow">CUSTOMER ACCOUNT</span><h1>My refunds</h1><p class="page-description">Refunds due to you from verified payments and return credits.</p></div>
+        <div><span class="eyebrow">MY INVOICES</span><h1>My refunds</h1><p class="page-description">Refunds due to you from verified payments and return credits.</p></div>
+        <div class="page-actions">
+            <a asp-action="Invoices" class="button button-secondary">Back to invoices</a>
+            <a asp-action="Payments" class="button button-secondary">My payments</a>
+        </div>
     </section>
     <section class="card">
         @if (!Model.Any())
