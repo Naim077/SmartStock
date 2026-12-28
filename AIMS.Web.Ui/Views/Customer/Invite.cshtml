@@ -22,11 +22,23 @@
             }
             @if (!string.IsNullOrWhiteSpace(Model.InvitationUrl))
             {
-                <div class="notice notice-success" role="status">
-                    <strong>One-time invitation created.</strong>
-                    <p>The link expires in 30 minutes and can only be used once. The current application does not have an SMTP sender wired, so copy it and deliver it securely to the customer’s registered email address.</p>
-                </div>
-                <label class="field-label" for="customer-invite-url">Customer invitation link</label>
+                @if (Model.EmailSent)
+                {
+                    <div class="notice notice-success" role="status">
+                        <strong>Invitation email sent to the registered address.</strong>
+                        <p>@Model.EmailStatusMessage</p>
+                    </div>
+                }
+                else
+                {
+                    <div class="notice notice-warning" role="status">
+                        <strong>Email delivery was not completed.</strong>
+                        <p>@(Model.EmailStatusMessage ?? "Use the manual-link fallback below.")</p>
+                        @if (!Model.EmailConfigured) { <p>Configure SMTP using the deployment guide to enable automatic delivery.</p> }
+                    </div>
+                }
+                <p class="page-description">The invitation link is valid for 30 minutes and can only be used once. Keep it confidential and share it only with the registered customer.</p>
+                <label class="field-label" for="customer-invite-url">One-time invitation link (manual fallback)</label>
                 <textarea id="customer-invite-url" class="form-control" rows="4" readonly>@Model.InvitationUrl</textarea>
                 <div class="page-actions" style="margin-top:14px">
                     <button type="button" class="button button-primary" onclick="navigator.clipboard.writeText(document.getElementById('customer-invite-url').value).then(()=>this.textContent='Copied')">Copy invitation link</button>
