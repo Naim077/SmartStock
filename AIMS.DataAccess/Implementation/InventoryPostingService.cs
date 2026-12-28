@@ -827,16 +827,38 @@ public sealed class InventoryPostingService : IInventoryPostingService
             ? null
             : sale.CheckoutPaymentReference.Trim();
 
+        var checkoutPayload = string.Join("|",
+            "sale.checkout-payment",
+            sale.DocumentId,
+            salePosting.VersionNo,
+            amount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture),
+            method,
+            reference ?? string.Empty,
+            tendered?.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty);
+        var checkoutPayloadHash = SHA256.HashData(Encoding.UTF8.GetBytes(checkoutPayload));
+        var checkoutRequest = new IdempotencyRequest
+        {
+            ActorUserId = salePosting.ActorUserId,
+            Operation = "sale.checkout-payment",
+            RequestKey = new Guid(checkoutPayloadHash.AsSpan(0, 16)),
+            PayloadHash = checkoutPayloadHash,
+            RequestStatus = "InProgress",
+            CreatedUtc = now
+        };
+        _db.IdempotencyRequests.Add(checkoutRequest);
+        await _db.SaveChangesAsync();
+
+        var paymentDocumentNo = $"POS-{sale.DocumentId}-{Guid.NewGuid():N}";
         var paymentDocument = new Document
         {
             DocumentKind = "Payment",
-            DocumentNo = $"POS-{sale.DocumentId}-{Guid.NewGuid():N}"[..Math.Min(40, $"POS-{sale.DocumentId}-{Guid.NewGuid():N}".Length)],
+            DocumentNo = paymentDocumentNo[..Math.Min(40, paymentDocumentNo.Length)],
             Status = "Paid",
             CurrentVersionNo = 1,
             CurrencyCode = saleDocument.CurrencyCode,
             CreatedByUserId = salePosting.ActorUserId,
             CreatedUtc = now,
-            CreationRequestId = salePosting.RequestId
+            CreationRequestId = checkoutRequest.RequestId
         };
         _db.Documents.Add(paymentDocument);
         await _db.SaveChangesAsync();
@@ -862,7 +884,7 @@ public sealed class InventoryPostingService : IInventoryPostingService
             paymentDocument.DocumentKind,
             paymentDocument.DocumentNo,
             paymentDocument.CurrentVersionNo,
-            sale.DocumentId,
+            SaleDocumentId = sale.DocumentId,
             payment.PaymentKind,
             payment.CustomerId,
             payment.AppliedToSaleId,
@@ -887,7 +909,7 @@ public sealed class InventoryPostingService : IInventoryPostingService
         {
             DocumentId = paymentDocument.DocumentId,
             VersionNo = paymentDocument.CurrentVersionNo,
-            RequestId = salePosting.RequestId,
+            RequestId = checkoutRequest.RequestId,
             ActorUserId = salePosting.ActorUserId,
             PostedUtc = now,
             BusinessDate = now.Date,
@@ -913,7 +935,7 @@ public sealed class InventoryPostingService : IInventoryPostingService
             DebitEntryId = invoiceEntry.AccountEntryId,
             Amount = amount,
             AllocationKind = "CustomerReceipt",
-            RequestId = salePosting.RequestId,
+            RequestId = checkoutRequest.RequestId,
             ActorUserId = salePosting.ActorUserId,
             AllocatedUtc = now,
             Reason = $"Walk-in/customer checkout receipt for sale {sale.DocumentId}"
@@ -930,6 +952,15 @@ public sealed class InventoryPostingService : IInventoryPostingService
                 : $"{method} reference recorded at sale checkout",
             RecordedByUserId = salePosting.ActorUserId,
             RecordedUtc = now
+        });
+
+        checkoutRequest.RequestStatus = "Completed";
+        checkoutRequest.CompletedUtc = now;
+        checkoutRequest.ResultJson = JsonSerializer.Serialize(new
+        {
+            PaymentDocumentId = paymentDocument.DocumentId,
+            SaleDocumentId = sale.DocumentId,
+            Amount = amount
         });
 
         await _db.SaveChangesAsync();
