@@ -130,7 +130,7 @@ The SRS v1.5 describes a single-business, single-location system and excludes wa
 
 - The authenticated employee notification centre is available to Owner, Manager and Storekeeper at `/Notifications`.
 - Owner can view active inventory alerts across warehouses. Manager and Storekeeper can view alerts only for assigned warehouses. Low-stock alert scope is derived from its warehouse-qualified condition key; expiry alerts are scoped through the related product batch.
-- Acknowledge and Acknowledge all are POST-only and require antiforgery validation. The current `Alert.AcknowledgedByUserId/AcknowledgedUtc` fields represent a shared operational acknowledgement, not an individual per-user read receipt. The feature does not expose customer notifications or email-delivery controls.
+- Mark as read and Mark all as read are POST-only and require antiforgery validation. Each employee's read receipt is stored separately in `ss.NotificationRead`; these actions do not change the shared operational acknowledgement fields on `ss.Alert`. The feature does not expose customer notifications or email-delivery controls.
 - Notification delivery tracking remains separate from this in-app inventory alert centre. Purchase/sales event notifications and per-user read state are follow-up work, not implied by this first release.
 
 
