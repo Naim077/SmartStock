@@ -19,6 +19,9 @@ public sealed class InventoryPostingService : IInventoryPostingService
     public Task<InventoryPostingResult> PostGoodsReceiptAsync(long id, Guid actor) =>
         ExecuteAsync(id, actor, "GoodsReceipt", "goods-receipt.post", ApplyGoodsReceiptAsync);
 
+    public Task<InventoryPostingResult> PostGoodsReceiptReversalAsync(long id, Guid actor) =>
+        ExecuteAsync(id, actor, "GoodsReceiptReversal", "goods-receipt.reverse", ApplyGoodsReceiptReversalAsync);
+
     public Task<InventoryPostingResult> PostSaleAsync(long id, Guid actor) =>
         ExecuteAsync(id, actor, "Sale", "sale.fulfill", ApplySaleAsync);
 
@@ -331,6 +334,244 @@ public sealed class InventoryPostingService : IInventoryPostingService
         var complete = poLineMap.Values.All(x => x.NetReceivedQuantity + x.ClosedQuantity >= x.OrderedQuantity);
         poDocument.Status = complete ? "Received" : "PartiallyReceived";
         po.FinalReceiptUtc = complete ? posting.PostedUtc : null;
+        await _db.SaveChangesAsync();
+        return null;
+    }
+
+    private async Task<string?> ApplyGoodsReceiptReversalAsync(Document document, Posting posting)
+    {
+        var reversal = await _db.GoodsReceiptReversals
+            .SingleOrDefaultAsync(x => x.DocumentId == document.DocumentId);
+        if (reversal != null)
+            return "This reversal document has already been posted or linked.";
+
+        var snapshot = await _db.DocumentVersions.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.DocumentId == document.DocumentId &&
+                                       x.VersionNo == document.CurrentVersionNo);
+        if (snapshot == null)
+            return "The reversal request snapshot is missing. Reopen the reversal request and try again.";
+
+        using var snapshotJson = JsonDocument.Parse(snapshot.SnapshotJson);
+        if (!snapshotJson.RootElement.TryGetProperty("OriginalGoodsReceiptId", out var originalIdValue) ||
+            !originalIdValue.TryGetInt64(out var originalReceiptId) ||
+            originalReceiptId <= 0 ||
+            !snapshotJson.RootElement.TryGetProperty("Reason", out var reasonValue))
+            return "The reversal request does not contain a valid original receipt and reason.";
+
+        var reason = reasonValue.GetString()?.Trim();
+        if (string.IsNullOrWhiteSpace(reason) || reason.Length > 500)
+            return "Enter a reversal reason between 3 and 500 characters.";
+
+        var originalDocument = await _db.Documents.FromSqlInterpolated(
+            $"SELECT * FROM [ss].[Document] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {originalReceiptId}")
+            .SingleOrDefaultAsync();
+        var originalReceipt = await _db.GoodsReceipts
+            .SingleOrDefaultAsync(x => x.DocumentId == originalReceiptId);
+        if (originalDocument == null || originalReceipt == null ||
+            originalDocument.DocumentKind != "GoodsReceipt" ||
+            !originalDocument.Status.Equals("Posted", StringComparison.OrdinalIgnoreCase))
+            return "Only a posted goods receipt can be reversed.";
+
+        if (await _db.GoodsReceiptReversals.AnyAsync(x => x.OriginalGoodsReceiptId == originalReceiptId))
+            return "This goods receipt already has a reversal. A receipt can be reversed only once.";
+
+        var originalPosting = await _db.Postings.SingleOrDefaultAsync(x =>
+            x.DocumentId == originalReceiptId && x.VersionNo == originalDocument.CurrentVersionNo);
+        if (originalPosting == null)
+            return "The original goods receipt posting could not be found.";
+
+        var lines = await _db.GoodsReceiptLines
+            .Where(x => x.DocumentId == originalReceiptId)
+            .OrderBy(x => x.LineId)
+            .ToListAsync();
+        if (lines.Count == 0)
+            return "The original goods receipt has no lines to reverse.";
+
+        var po = await _db.PurchaseOrders.FromSqlInterpolated(
+            $"SELECT * FROM [ss].[PurchaseOrder] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {originalReceipt.PurchaseOrderId}")
+            .SingleOrDefaultAsync();
+        var poDocument = po == null ? null : await _db.Documents.FromSqlInterpolated(
+            $"SELECT * FROM [ss].[Document] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {originalReceipt.PurchaseOrderId}")
+            .SingleOrDefaultAsync();
+        if (po == null || poDocument == null ||
+            poDocument.Status.Equals("Cancelled", StringComparison.OrdinalIgnoreCase))
+            return "The linked purchase order is missing or cancelled; this receipt cannot be reversed.";
+
+        var poLines = await _db.PurchaseOrderLines.FromSqlInterpolated(
+            $"SELECT * FROM [ss].[PurchaseOrderLine] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {po.DocumentId}")
+            .ToListAsync();
+        var poLineMap = poLines.ToDictionary(x => x.LineId);
+        if (lines.Any(x => !poLineMap.ContainsKey(x.PurchaseOrderLineId) ||
+                           poLineMap[x.PurchaseOrderLineId].ProductId != x.ProductId ||
+                           poLineMap[x.PurchaseOrderLineId].NetReceivedQuantity < x.Quantity))
+            return "The purchase order's received quantities no longer match this goods receipt.";
+
+        var originalMovements = await _db.StockMovements.AsNoTracking()
+            .Where(x => x.PostingId == originalPosting.PostingId &&
+                        lines.Select(line => line.LineId).Contains(x.SourceLineId))
+            .ToListAsync();
+        if (originalMovements.Count != lines.Count ||
+            lines.Any(line => !originalMovements.Any(movement =>
+                movement.SourceLineId == line.LineId &&
+                movement.ProductBatchId == line.ProductBatchId &&
+                movement.ProductId == line.ProductId &&
+                movement.MovementKind == "GoodsReceipt" &&
+                movement.Bucket == Available &&
+                movement.QuantityDelta == line.Quantity &&
+                movement.ValueDelta == line.InventoryValue)))
+            return "The original receipt movement history is incomplete or does not match its source lines.";
+
+        var batchIds = lines.Select(x => x.ProductBatchId).Distinct().ToArray();
+        var laterMovementExists = await _db.StockMovements.AsNoTracking()
+            .AnyAsync(x => batchIds.Contains(x.ProductBatchId) && x.PostingId != originalPosting.PostingId);
+        if (laterMovementExists)
+            return "This receipt's batches have subsequent stock movements. Return or reconcile those quantities through a separate authorized workflow; the original receipt cannot be erased.";
+
+        var batches = await _db.ProductBatches
+            .Where(x => batchIds.Contains(x.ProductBatchId))
+            .ToDictionaryAsync(x => x.ProductBatchId);
+        if (batches.Count != batchIds.Length ||
+            lines.Any(line => !batches.TryGetValue(line.ProductBatchId, out var batch) ||
+                              batch.ProductId != line.ProductId ||
+                              batch.WarehouseId != po.WarehouseId ||
+                              !line.Bucket.Equals(Available, StringComparison.OrdinalIgnoreCase)))
+            return "The receipt batches no longer match the original purchase-order warehouse.";
+
+        var bucketBalances = new Dictionary<(long, string), StockBalance>();
+        var productBalances = new Dictionary<(long, long), ProductStockBalance>();
+        var quantitiesByProduct = lines.GroupBy(x => x.ProductId)
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity));
+        var valuesByProduct = lines.GroupBy(x => x.ProductId)
+            .ToDictionary(g => g.Key, g => Money(g.Sum(x => x.InventoryValue)));
+
+        foreach (var line in lines)
+        {
+            if (line.Quantity <= 0m || line.UnitCost < 0m ||
+                line.InventoryValue != Money(line.Quantity * line.UnitCost) ||
+                line.PayableAmount != line.InventoryValue)
+                return "A receipt line has invalid quantity, cost, inventory value or payable value.";
+
+            var bucket = await GetBucketAsync(bucketBalances, line.ProductBatchId, Available, line.ProductId);
+            if (bucket.Quantity != line.Quantity)
+                return $"The full available quantity for batch {batches[line.ProductBatchId].BatchNumber ?? line.ProductBatchId.ToString()} is no longer present. No reversal was committed.";
+        }
+
+        foreach (var pair in quantitiesByProduct)
+        {
+            var product = await GetProductAsync(productBalances, po.WarehouseId, pair.Key);
+            var newQuantity = Qty(product.Quantity - pair.Value);
+            var newValue = Money(product.InventoryValue - valuesByProduct[pair.Key]);
+            if (newQuantity < 0m || newValue < 0m)
+                return "Reversal would make the warehouse quantity or inventory value negative.";
+            if (newQuantity == 0m && newValue != 0m)
+                return "Reversal would leave a non-zero inventory value with zero stock. Reconcile the product valuation before retrying.";
+        }
+
+        var totalPayable = Money(lines.Sum(x => x.PayableAmount));
+        AccountEntry? originalPayable = null;
+        if (totalPayable > 0m)
+        {
+            originalPayable = await _db.AccountEntries.FromSqlInterpolated(
+                $"SELECT * FROM [ss].[AccountEntry] WITH (UPDLOCK, HOLDLOCK) WHERE [PostingId] = {originalPosting.PostingId} AND [SupplierId] = {po.SupplierId} AND [EntryKind] = {"SupplierReceipt"} AND [Side] = {"Credit"}")
+                .SingleOrDefaultAsync();
+            if (originalPayable == null || originalPayable.Amount != totalPayable)
+                return "The original supplier payable entry is missing or does not match the receipt value.";
+
+            var allocated = await _db.AccountAllocations
+                .Where(x => x.CreditEntryId == originalPayable.AccountEntryId)
+                .SumAsync(x => (decimal?)x.Amount) ?? 0m;
+            if (allocated > 0m)
+                return "This goods receipt has already been settled or allocated. Reverse the supplier payment first, then retry the goods receipt reversal.";
+        }
+
+        foreach (var line in lines)
+        {
+            var batch = batches[line.ProductBatchId];
+            var bucket = bucketBalances[(line.ProductBatchId, Available)];
+            bucket.Quantity = Qty(bucket.Quantity - line.Quantity);
+            bucket.MovementVersion++;
+            bucket.LastPostingId = posting.PostingId;
+
+            _db.StockMovements.Add(new StockMovement
+            {
+                PostingId = posting.PostingId,
+                SourceLineId = line.LineId,
+                ProductId = line.ProductId,
+                ProductBatchId = batch.ProductBatchId,
+                Bucket = Available,
+                MovementKind = "GoodsReceiptReversal",
+                QuantityDelta = -line.Quantity,
+                ValueDelta = -line.InventoryValue,
+                Reason = reason
+            });
+        }
+
+        foreach (var pair in quantitiesByProduct)
+        {
+            var product = productBalances[(po.WarehouseId, pair.Key)];
+            product.Quantity = Qty(product.Quantity - pair.Value);
+            product.InventoryValue = Money(product.InventoryValue - valuesByProduct[pair.Key]);
+            if (product.Quantity == 0m)
+                product.InventoryValue = 0m;
+            product.MovementVersion++;
+            product.LastPostingId = posting.PostingId;
+        }
+
+        foreach (var lineGroup in lines.GroupBy(x => x.PurchaseOrderLineId))
+        {
+            var poLine = poLineMap[lineGroup.Key];
+            var reversedQuantity = lineGroup.Sum(x => x.Quantity);
+            poLine.NetReceivedQuantity = Qty(poLine.NetReceivedQuantity - reversedQuantity);
+        }
+
+        if (poDocument.Status.Equals("Closed", StringComparison.OrdinalIgnoreCase))
+        {
+            // A closed purchase order remains closed; its receipt history is still reversed.
+        }
+        else
+        {
+            var fullyReceived = poLines.All(x =>
+                x.NetReceivedQuantity + x.ClosedQuantity >= x.OrderedQuantity);
+            var anyReceived = poLines.Any(x => x.NetReceivedQuantity > 0m);
+            poDocument.Status = fullyReceived ? "Received" :
+                anyReceived ? "PartiallyReceived" : "Approved";
+            po.FinalReceiptUtc = fullyReceived ? po.FinalReceiptUtc : null;
+        }
+
+        if (originalPayable != null)
+        {
+            var reversalEntry = new AccountEntry
+            {
+                PostingId = posting.PostingId,
+                SupplierId = po.SupplierId,
+                EntryKind = "SupplierReceiptReversal",
+                Side = "Debit",
+                Amount = totalPayable
+            };
+            _db.AccountEntries.Add(reversalEntry);
+            await _db.SaveChangesAsync();
+
+            _db.AccountAllocations.Add(new AccountAllocation
+            {
+                CreditEntryId = originalPayable.AccountEntryId,
+                DebitEntryId = reversalEntry.AccountEntryId,
+                Amount = totalPayable,
+                AllocationKind = "SupplierReceiptReversal",
+                RequestId = posting.RequestId,
+                ActorUserId = posting.ActorUserId,
+                AllocatedUtc = posting.PostedUtc,
+                Reason = reason
+            });
+        }
+
+        _db.GoodsReceiptReversals.Add(new GoodsReceiptReversal
+        {
+            DocumentId = document.DocumentId,
+            OriginalGoodsReceiptId = originalReceiptId,
+            PostingId = posting.PostingId,
+            Reason = reason
+        });
+        originalDocument.Status = "Reversed";
         await _db.SaveChangesAsync();
         return null;
     }
