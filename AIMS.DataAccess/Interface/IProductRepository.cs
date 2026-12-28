@@ -9,6 +9,7 @@ namespace AIMS.DataAccess.Interface
         Task<List<Product>> GetAllAsync();
         Task<Product?> GetByIdAsync(long productId);
         Task AddAsync(Product product);
+        Task AddRangeAsync(IReadOnlyCollection<Product> products);
         Task UpdateAsync(Product product);
         Task DeleteAsync(long productId);
     }
