@@ -679,6 +679,11 @@ public class SalesController : Controller
         if (document == null || sale == null || !IsSaleDocument(document) || !IsDraft(document))
             return NotFound();
 
+        // Match the GET action: Sales Staff may edit only drafts they created.
+        // Warehouse assignment alone must not grant access to another employee's sale.
+        if (User.IsInRole("Sales Staff") && document.CreatedByUserId != CurrentUserId())
+            return Forbid();
+
         if (!(await GetAccessibleWarehousesAsync()).Any(x => x.WarehouseId == sale.WarehouseId))
             return Forbid();
 
