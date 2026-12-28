@@ -25,7 +25,7 @@
                 {
                     <p>Draft return #@request.ReturnDocumentId is prepared. Stock and customer due update only after staff posts the return.</p>
                 }
-                @if (request.Status == "Submitted")
+                @if (ViewBag.IsReadOnly != true && request.Status == "Submitted")
                 {
                     <form asp-action="CancelReturnRequest" method="post">
                         @Html.AntiForgeryToken()
