@@ -31,6 +31,15 @@ namespace AIMS.DataAccess.Implementation
             await _dbContext.SaveChangesAsync();
         }
 
+        public async Task AddRangeAsync(IReadOnlyCollection<Product> products)
+        {
+            if (products == null || products.Count == 0)
+                return;
+
+            await _dbContext.Products.AddRangeAsync(products);
+            await _dbContext.SaveChangesAsync();
+        }
+
         public async Task UpdateAsync(Product product)
         {
             _dbContext.Products.Update(product);
