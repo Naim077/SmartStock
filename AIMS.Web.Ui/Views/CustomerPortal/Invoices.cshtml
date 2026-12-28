@@ -4,7 +4,13 @@
     Layout = "_PrivateLayout";
 }
 <main class="main-content" id="main-content">
-    <section class="page-heading"><div><span class="eyebrow">CUSTOMER ACCOUNT</span><h1>My invoices</h1><p class="page-description">Only posted invoices linked to your customer account are shown here.</p></div></section>
+    <section class="page-heading">
+        <div><span class="eyebrow">CUSTOMER ACCOUNT</span><h1>My invoices</h1><p class="page-description">Only posted invoices linked to your customer account are shown here. Payment and refund records are grouped with your invoices.</p></div>
+        <div class="page-actions">
+            <a asp-action="Payments" class="button button-secondary">My payments</a>
+            <a asp-action="Refunds" class="button button-secondary">My refunds</a>
+        </div>
+    </section>
     <section class="card">
         @if (!Model.Any())
         {
