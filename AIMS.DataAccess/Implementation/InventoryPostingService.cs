@@ -954,19 +954,43 @@ public sealed class InventoryPostingService : IInventoryPostingService
         var change = await _db.StockChanges.SingleOrDefaultAsync(x => x.DocumentId == document.DocumentId);
         if (change == null || change.ChangeKind.Equals("Transfer", StringComparison.OrdinalIgnoreCase))
             return "Adjustment header missing or invalid.";
-        var lines = await _db.StockChangeLines.Where(x => x.DocumentId == document.DocumentId)
-            .OrderBy(x => x.LineId).ToListAsync();
-        if (lines.Count == 0) return "Add at least one adjustment line.";
+
+        var lines = await _db.StockChangeLines
+            .Where(x => x.DocumentId == document.DocumentId)
+            .OrderBy(x => x.LineId)
+            .ToListAsync();
+        if (lines.Count == 0)
+            return "Add at least one adjustment line.";
+
         var batchIds = lines.Select(x => x.ProductBatchId).Distinct().ToArray();
-        var batches = await _db.ProductBatches.Where(x => batchIds.Contains(x.ProductBatchId)).ToDictionaryAsync(x => x.ProductBatchId);
-        if (batches.Count != batchIds.Length) return "An adjustment batch does not exist.";
+        var batches = await _db.ProductBatches
+            .Where(x => batchIds.Contains(x.ProductBatchId))
+            .ToDictionaryAsync(x => x.ProductBatchId);
+        if (batches.Count != batchIds.Length)
+            return "An adjustment batch does not exist.";
+
         var warehouseIds = batches.Values.Select(x => x.WarehouseId).Distinct().ToArray();
-        if (warehouseIds.Length != 1 || (change.WarehouseId.HasValue && change.WarehouseId != warehouseIds[0]))
-            return "All adjustment lines must belong to one warehouse.";
+        if (warehouseIds.Length != 1 ||
+            (change.WarehouseId.HasValue && change.WarehouseId.Value != warehouseIds[0]))
+            return "All adjustment lines must belong to the selected warehouse.";
+
         var warehouseId = warehouseIds[0];
         var productIds = lines.Select(x => x.ProductId).Distinct().ToArray();
-        var productRecords = await _db.Products.Where(x => productIds.Contains(x.ProductId)).ToDictionaryAsync(x => x.ProductId);
-        if (productRecords.Count != productIds.Length) return "An adjustment product no longer exists.";
+        var productRecords = await _db.Products
+            .Where(x => productIds.Contains(x.ProductId))
+            .ToDictionaryAsync(x => x.ProductId);
+        if (productRecords.Count != productIds.Length)
+            return "An adjustment product no longer exists.";
+
+        var supportedBuckets = new[] { Available, Damaged };
+        if (lines.Any(x => string.IsNullOrWhiteSpace(x.Bucket) ||
+                           !supportedBuckets.Contains(x.Bucket.Trim(), StringComparer.OrdinalIgnoreCase)))
+            return "Stock adjustments can only affect the Available or Damaged bucket.";
+
+        if (lines.GroupBy(x => (x.ProductBatchId, Bucket: x.Bucket.Trim().ToUpperInvariant()))
+            .Any(group => group.Count() > 1))
+            return "A batch and bucket can appear only once in an adjustment.";
+
         var buckets = new Dictionary<(long, string), StockBalance>();
         var products = new Dictionary<(long, long), ProductStockBalance>();
         var baselineBucketVersions = new Dictionary<(long, string), long>();
@@ -1004,77 +1028,113 @@ public sealed class InventoryPostingService : IInventoryPostingService
                     return $"Opening stock for {productRecords[productId].Name} is blocked because this warehouse/product already has stock or movement history.";
             }
         }
+
+        // Apply batch/bucket balances individually, while leaving the aggregate
+        // product balance untouched until every line has been validated. This is
+        // important when a document moves the same product between batches or
+        // buckets: interim lines must not distort the weighted-average cost.
         foreach (var line in lines)
         {
-            if (line.QuantityDelta == 0 || string.IsNullOrWhiteSpace(line.Bucket) ||
-                !batches.TryGetValue(line.ProductBatchId, out var batch) || batch.ProductId != line.ProductId)
-                return "Every adjustment line must have a valid batch, product, bucket and non-zero quantity.";
-            var bb = await GetBucketAsync(buckets, batch.ProductBatchId, line.Bucket, line.ProductId);
-            var pb = await GetProductAsync(products, warehouseId, line.ProductId);
+            if (line.QuantityDelta == 0m ||
+                !batches.TryGetValue(line.ProductBatchId, out var batch) ||
+                batch.ProductId != line.ProductId ||
+                batch.WarehouseId != warehouseId)
+                return "Every adjustment line must have a valid product and batch in the selected warehouse, with a non-zero quantity.";
+
+            var bucket = line.Bucket.Trim();
+            line.Bucket = supportedBuckets.Single(x => x.Equals(bucket, StringComparison.OrdinalIgnoreCase));
+
+            var bucketBalance = await GetBucketAsync(buckets, batch.ProductBatchId, line.Bucket, line.ProductId);
+            var productBalance = await GetProductAsync(products, warehouseId, line.ProductId);
 
             if (!line.ExpectedQuantity.HasValue || !line.CountedQuantity.HasValue ||
                 !line.CapturedBucketMovementVersion.HasValue || !line.CapturedProductMovementVersion.HasValue)
                 return "The adjustment is missing its original stock-count snapshot. Recreate and resubmit the adjustment.";
 
-            var bucketKey = (batch.ProductBatchId, line.Bucket.Trim());
+            var bucketKey = (batch.ProductBatchId, line.Bucket);
             var productKey = (warehouseId, line.ProductId);
             if (!baselineBucketVersions.ContainsKey(bucketKey))
-                baselineBucketVersions[bucketKey] = bb.MovementVersion;
+                baselineBucketVersions[bucketKey] = bucketBalance.MovementVersion;
             if (!baselineProductVersions.ContainsKey(productKey))
-                baselineProductVersions[productKey] = pb.MovementVersion;
+                baselineProductVersions[productKey] = productBalance.MovementVersion;
 
             if (line.CapturedBucketMovementVersion.Value != baselineBucketVersions[bucketKey] ||
                 line.CapturedProductMovementVersion.Value != baselineProductVersions[productKey] ||
-                line.ExpectedQuantity.Value != bb.Quantity ||
+                line.ExpectedQuantity.Value != bucketBalance.Quantity ||
                 line.CountedQuantity.Value != line.ExpectedQuantity.Value + line.QuantityDelta)
                 return "Stock changed after this adjustment was prepared. Recount or recreate it before approval.";
 
-            var wac = pb.Quantity > 0 ? Money(pb.InventoryValue / pb.Quantity) : productRecords[line.ProductId].DefaultPurchaseUnitCost;
-            if (isOpeningStock && wac <= 0m)
-                return $"Set a positive default purchase cost for {productRecords[line.ProductId].Name} before opening stock.";
-            var unitCost = line.ApprovedUnitCost ?? wac;
-            if (unitCost < 0 || (line.QuantityDelta > 0 && unitCost <= 0))
-                return "A valid approved unit cost is required when adding stock.";
-            var newBucket = Qty(bb.Quantity + line.QuantityDelta);
-            var newQty = Qty(pb.Quantity + line.QuantityDelta);
-            // If this movement empties the warehouse/product balance, remove the
-            // exact remaining value. Rounding unit cost here could leave a small
-            // value residual in movement history while the projection is forced
-            // to zero, causing daily stock reconciliation to report a false drift.
-            var valueDelta = newQty == 0m
-                ? -pb.InventoryValue
-                : line.ExplicitValueDelta ?? Money(line.QuantityDelta * unitCost);
-            var newValue = Money(pb.InventoryValue + valueDelta);
-            if (newBucket < 0 || newQty < 0 || newValue < 0)
-                return "Adjustment would make a stock bucket, warehouse quantity or inventory value negative.";
-            line.ApprovedUnitCost = unitCost;
-            line.ExplicitValueDelta = valueDelta;
-            bb.Quantity = newBucket;
-            bb.MovementVersion++;
-            bb.LastPostingId = posting.PostingId;
-            pb.Quantity = newQty;
-            pb.InventoryValue = newQty == 0 ? 0 : newValue;
-            pb.MovementVersion++;
-            pb.LastPostingId = posting.PostingId;
-            _db.StockMovements.Add(new StockMovement
+            var newBucketQuantity = Qty(bucketBalance.Quantity + line.QuantityDelta);
+            if (newBucketQuantity < 0m)
+                return $"Adjustment would make batch {batch.BatchNumber ?? batch.ProductBatchId.ToString()} negative in the {line.Bucket} bucket.";
+
+            bucketBalance.Quantity = newBucketQuantity;
+            bucketBalance.MovementVersion++;
+            bucketBalance.LastPostingId = posting.PostingId;
+        }
+
+        // Valuation is calculated exactly once per product for the complete
+        // document. A transfer between Available and Damaged (or between two
+        // batches) has a zero net quantity change and therefore preserves the
+        // product's carrying value, even if one line temporarily empties a batch.
+        foreach (var group in lines.GroupBy(x => x.ProductId))
+        {
+            var productId = group.Key;
+            var productBalance = await GetProductAsync(products, warehouseId, productId);
+            var valuationLines = group.Select(line => new StockAdjustmentValuationLine(
+                line.QuantityDelta,
+                line.ApprovedUnitCost,
+                line.ExplicitValueDelta)).ToList();
+
+            if (!StockAdjustmentValuationCalculator.TryCalculate(
+                    productBalance.Quantity,
+                    productBalance.InventoryValue,
+                    productRecords[productId].DefaultPurchaseUnitCost,
+                    valuationLines,
+                    out var valuation,
+                    out var valuationError) ||
+                valuation == null)
+                return $"{productRecords[productId].Name}: {valuationError ?? "The adjustment valuation is invalid."}";
+
+            productBalance.Quantity = valuation.EndingQuantity;
+            productBalance.InventoryValue = valuation.EndingInventoryValue;
+            productBalance.MovementVersion++;
+            productBalance.LastPostingId = posting.PostingId;
+
+            var groupLines = group.ToList();
+            for (var index = 0; index < groupLines.Count; index++)
             {
-                PostingId = posting.PostingId,
-                SourceLineId = line.LineId,
-                ProductId = line.ProductId,
-                ProductBatchId = line.ProductBatchId,
-                Bucket = line.Bucket,
-                MovementKind = "StockAdjustment",
-                QuantityDelta = line.QuantityDelta,
-                ValueDelta = valueDelta,
-                Reason = change.Reason
-            });
+                var line = groupLines[index];
+                line.ApprovedUnitCost = valuation.UnitCosts[index];
+                line.ExplicitValueDelta = valuation.LineValueDeltas[index];
+
+                _db.StockMovements.Add(new StockMovement
+                {
+                    PostingId = posting.PostingId,
+                    SourceLineId = line.LineId,
+                    ProductId = line.ProductId,
+                    ProductBatchId = line.ProductBatchId,
+                    Bucket = line.Bucket,
+                    MovementKind = "StockAdjustment",
+                    QuantityDelta = line.QuantityDelta,
+                    ValueDelta = line.ExplicitValueDelta.Value,
+                    Reason = change.Reason
+                });
+            }
         }
 
         var existingVersion = await _db.DocumentVersions.AnyAsync(x =>
             x.DocumentId == document.DocumentId && x.VersionNo == document.CurrentVersionNo);
         if (!existingVersion)
         {
-            var payload = JsonSerializer.Serialize(new { document.DocumentId, document.CurrentVersionNo, change.ChangeKind, change.Reason, lines });
+            var payload = JsonSerializer.Serialize(new
+            {
+                document.DocumentId,
+                document.CurrentVersionNo,
+                change.ChangeKind,
+                change.Reason,
+                lines
+            });
             _db.DocumentVersions.Add(new DocumentVersion
             {
                 DocumentId = document.DocumentId,
@@ -1086,6 +1146,7 @@ public sealed class InventoryPostingService : IInventoryPostingService
             });
             await _db.SaveChangesAsync();
         }
+
         _db.Approvals.Add(new Approval
         {
             DocumentId = document.DocumentId,
