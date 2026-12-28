@@ -209,7 +209,7 @@ public sealed class StockCountsController : Controller
         if (User.IsInRole("Owner"))
             return (await _warehouseFacade.GetWarehousesAsync(includeInactive: true))
                 .Select(x => x.WarehouseId).ToHashSet();
-        var actor = Guid.TryParse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier), out var id)
+        var actor = Guid.TryParse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var id)
             ? id : Guid.Empty;
         if (actor == Guid.Empty)
             return new HashSet<long>();
