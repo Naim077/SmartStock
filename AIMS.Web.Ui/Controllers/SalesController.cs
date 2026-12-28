@@ -587,17 +587,41 @@ public class SalesController : Controller
             return;
 
         var today = DateTime.UtcNow.Date;
-        var batchAvailableByProduct = await (
-            from batch in _db.ProductBatches.AsNoTracking()
-            join bal in _db.StockBalances.AsNoTracking() on batch.ProductBatchId equals bal.ProductBatchId
-            where batch.WarehouseId == warehouseId
-                  && productIds.Contains(batch.ProductId)
-                  && bal.Bucket == "Available"
-                  && (!batch.ExpiryDate.HasValue || batch.ExpiryDate.Value >= today)
-                  && bal.Quantity > 0
-            group bal by batch.ProductId into g
-            select new { ProductId = g.Key, Available = g.Sum(x => x.Quantity) })
-            .ToDictionaryAsync(x => x.ProductId, x => x.Available);
+        var productBatches = await _db.ProductBatches.AsNoTracking()
+            .Where(batch => batch.WarehouseId == warehouseId &&
+                            productIds.Contains(batch.ProductId))
+            .Select(batch => new
+            {
+                batch.ProductBatchId,
+                batch.ProductId,
+                batch.ExpiryDate
+            })
+            .ToListAsync();
+
+        // Keep draft validation identical to the final allocator: dated and
+        // non-expired batches are eligible; a no-expiry batch is eligible only
+        // for products that do not track expiry.
+        var eligibleBatchIds = productBatches
+            .Where(batch =>
+                batch.ExpiryDate.HasValue
+                    ? batch.ExpiryDate.Value.Date >= today
+                    : !products[batch.ProductId].ExpiryTracked)
+            .Select(batch => batch.ProductBatchId)
+            .ToArray();
+
+        var batchAvailableByProduct = eligibleBatchIds.Length == 0
+            ? new Dictionary<long, decimal>()
+            : await _db.StockBalances.AsNoTracking()
+                .Where(balance => eligibleBatchIds.Contains(balance.ProductBatchId) &&
+                                  balance.Bucket == "Available" &&
+                                  balance.Quantity > 0m)
+                .GroupBy(balance => balance.ProductId)
+                .Select(group => new
+                {
+                    ProductId = group.Key,
+                    Available = group.Sum(x => x.Quantity)
+                })
+                .ToDictionaryAsync(x => x.ProductId, x => x.Available);
 
         var productBalances = await _db.ProductStockBalances.AsNoTracking()
             .Where(x => x.WarehouseId == warehouseId && productIds.Contains(x.ProductId))
