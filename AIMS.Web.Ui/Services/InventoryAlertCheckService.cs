@@ -73,10 +73,10 @@ public sealed class InventoryAlertCheckService
                 join warehouse in _db.Warehouses.AsNoTracking()
                     on batch.WarehouseId equals warehouse.WarehouseId
                 join balance in _db.StockBalances.AsNoTracking()
-                    on new { batch.ProductBatchId, batch.ProductId }
-                    equals new { balance.ProductBatchId, balance.ProductId }
+                    on batch.ProductBatchId equals balance.ProductBatchId
                 where product.IsActive && product.ExpiryTracked && warehouse.IsActive &&
-                      batch.ExpiryDate.HasValue && batch.ExpiryDate.Value.Date <= expiryCutoff &&
+                      batch.ExpiryDate.HasValue && batch.ExpiryDate.Value <= expiryCutoff &&
+                      balance.ProductId == batch.ProductId &&
                       balance.Bucket == "Available" && balance.Quantity > 0m
                 select new
                 {
