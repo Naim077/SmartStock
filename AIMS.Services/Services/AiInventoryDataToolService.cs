@@ -1,4 +1,5 @@
 ﻿using System.Text.Json;
+using AIMS.Entities;
 using AIMS.Facade.Interface;
 
 namespace AIMS.Services.Services;
@@ -179,11 +180,22 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
              doc.Status.Equals("Approved", StringComparison.OrdinalIgnoreCase) ||
              doc.Status.Equals("PartiallyReceived", StringComparison.OrdinalIgnoreCase)));
 
+        var summaryBatchWarehouses = (await _productBatchFacade.GetProductBatchesAsync())
+            .ToDictionary(b => b.ProductBatchId, b => b.WarehouseId);
         var unresolvedAlerts = (await _alertFacade.GetAlertsAsync())
-            .Count(a => a.ResolvedUtc == null);
+            .Count(a => a.ResolvedUtc == null &&
+                        IsAlertInAccessibleWarehouses(a, accessibleWarehouseIds, summaryBatchWarehouses));
 
-        var pendingSuggestions = (await _reorderSuggestionFacade.GetReorderSuggestionsAsync())
-            .Count(s => s.OutcomeUtc == null);
+        // Suggestions are currently persisted without a first-class warehouse key. Do not expose
+        // business-wide suggestions to a user whose assigned warehouse scope is narrower.
+        var allActiveWarehouseIds = (await _warehouseFacade.GetWarehousesAsync())
+            .Select(w => w.WarehouseId)
+            .ToHashSet();
+        var canViewBusinessWideSuggestions = allActiveWarehouseIds.IsSubsetOf(accessibleWarehouseIds);
+        var allSuggestions = canViewBusinessWideSuggestions
+            ? await _reorderSuggestionFacade.GetReorderSuggestionsAsync()
+            : [];
+        var pendingSuggestions = allSuggestions.Count(s => s.OutcomeUtc == null);
 
         var payload = new
         {
@@ -581,7 +593,15 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
         var products = (await _productFacade.GetProductsAsync())
             .ToDictionary(p => p.ProductId);
 
-        var suggestions = await _reorderSuggestionFacade.GetReorderSuggestionsAsync();
+        // ReorderSuggestion has no warehouse FK. Its input snapshot can aggregate stock across
+        // locations, so only expose it when the caller can see every active warehouse.
+        var allActiveWarehouseIds = (await _warehouseFacade.GetWarehousesAsync())
+            .Select(w => w.WarehouseId)
+            .ToHashSet();
+        var canViewBusinessWideSuggestions = allActiveWarehouseIds.IsSubsetOf(accessibleWarehouseIds);
+        var suggestions = canViewBusinessWideSuggestions
+            ? await _reorderSuggestionFacade.GetReorderSuggestionsAsync()
+            : [];
         if (!string.IsNullOrWhiteSpace(statusFilter) && !statusFilter.Equals("All", StringComparison.OrdinalIgnoreCase))
         {
             suggestions = suggestions
@@ -623,9 +643,7 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
 
             activeAlerts = (await _alertFacade.GetAlertsAsync())
                 .Where(a => a.ResolvedUtc == null)
-                .Where(a => !a.ProductBatchId.HasValue ||
-                            (batchWarehouses.TryGetValue(a.ProductBatchId.Value, out var whId) &&
-                             accessibleWarehouseIds.Contains(whId)))
+                .Where(a => IsAlertInAccessibleWarehouses(a, accessibleWarehouseIds, batchWarehouses))
                 .OrderByDescending(a => a.LastObservedUtc)
                 .Take(15)
                 .Select(a => new
@@ -648,6 +666,9 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
                 totalSuggestions,
                 returnedSuggestions = topSuggestions.Count,
                 suggestions = topSuggestions,
+                suggestionsScopeMessage = canViewBusinessWideSuggestions
+                    ? null
+                    : "Reorder suggestions are hidden because they are not yet stored with a warehouse-specific scope.",
                 activeAlerts
             },
             new { totalSuggestions, returnedSuggestions = topSuggestions.Count, includeAlerts },
@@ -656,6 +677,38 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
             totalSuggestions == 0 ? "NO_DATA" : "OK",
             forecastRunId: suggestions.FirstOrDefault()?.ForecastRunId,
             suggestionId: suggestions.FirstOrDefault()?.SuggestionId);
+    }
+
+    private static bool IsAlertInAccessibleWarehouses(
+        Alert alert,
+        IReadOnlySet<long> accessibleWarehouseIds,
+        IReadOnlyDictionary<long, long> batchWarehouseIds)
+    {
+        if (alert.ProductBatchId.HasValue)
+        {
+            return batchWarehouseIds.TryGetValue(alert.ProductBatchId.Value, out var batchWarehouseId) &&
+                   accessibleWarehouseIds.Contains(batchWarehouseId);
+        }
+
+        // Known product-level alert keys encode the warehouse. Unknown formats fail closed.
+        var parts = alert.ConditionKey.Split(':', StringSplitOptions.RemoveEmptyEntries);
+        long warehouseId;
+        if (parts.Length >= 3 &&
+            parts[0].Equals("LowStock", StringComparison.OrdinalIgnoreCase) &&
+            long.TryParse(parts[1], out warehouseId))
+        {
+            return accessibleWarehouseIds.Contains(warehouseId);
+        }
+
+        if (parts.Length >= 4 &&
+            parts[0].Equals("StockReconciliation", StringComparison.OrdinalIgnoreCase) &&
+            parts[1].Equals("Product", StringComparison.OrdinalIgnoreCase) &&
+            long.TryParse(parts[2], out warehouseId))
+        {
+            return accessibleWarehouseIds.Contains(warehouseId);
+        }
+
+        return false;
     }
 
     private static AiToolExecutionResult BuildResult(
