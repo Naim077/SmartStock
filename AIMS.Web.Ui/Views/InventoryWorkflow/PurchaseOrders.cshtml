@@ -67,7 +67,7 @@
                                     <svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg>
                                 </button>
 
-                                @if (document.Status == "Draft")
+                                @if (document.Status == "Draft" && (User.IsInRole("Owner") || User.IsInRole("Manager")))
                                 {
                                     <form asp-action="ApprovePurchaseOrder" asp-route-id="@po.DocumentId" method="post">
                                         @Html.AntiForgeryToken()
@@ -86,7 +86,7 @@
                                     {
                                         <form asp-action="CancelPurchaseOrder" asp-route-id="@po.DocumentId" method="post" class="po-close-form">
                                             @Html.AntiForgeryToken()
-                                            <label class="visually-hidden" for="cancel-reason-@po.DocumentId">Cancellation reason</label>
+                                            <label class="sr-only" for="cancel-reason-@po.DocumentId">Cancellation reason</label>
                                             <input id="cancel-reason-@po.DocumentId" name="reason" class="form-control"
                                                    minlength="3" maxlength="500" required placeholder="Cancellation reason" />
                                             <button class="button button-secondary" type="submit">Cancel PO</button>
@@ -96,7 +96,7 @@
                                     {
                                         <form asp-action="ShortClosePurchaseOrder" asp-route-id="@po.DocumentId" method="post" class="po-close-form">
                                             @Html.AntiForgeryToken()
-                                            <label class="visually-hidden" for="short-close-reason-@po.DocumentId">Short-close reason</label>
+                                            <label class="sr-only" for="short-close-reason-@po.DocumentId">Short-close reason</label>
                                             <input id="short-close-reason-@po.DocumentId" name="reason" class="form-control"
                                                    minlength="3" maxlength="500" required placeholder="Short-close reason" />
                                             <button class="button button-secondary" type="submit">Short-close</button>
