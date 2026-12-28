@@ -2,6 +2,17 @@ using System.ComponentModel.DataAnnotations;
 
 namespace AIMS.Web.Ui.Models;
 
+public sealed class CustomerPortalDashboardViewModel
+{
+    public string CustomerName { get; set; } = string.Empty;
+    public int PendingOrderRequests { get; set; }
+    public int PendingReturnRequests { get; set; }
+    public int PostedInvoices { get; set; }
+    public decimal DueBalance { get; set; }
+    public bool IsReadOnly { get; set; }
+    public List<CustomerPortalInvoiceRowViewModel> RecentInvoices { get; set; } = new();
+}
+
 public sealed class CustomerInvitationViewModel
 {
     public long CustomerId { get; set; }
