@@ -5,6 +5,7 @@ using AIMS.DataAccess;
 using AIMS.DataAccess.Implementation;
 using AIMS.Entities;
 using AIMS.Web.Ui.Models;
+using AIMS.Web.Ui.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -23,6 +24,7 @@ public class AccountController : Controller
     private readonly ILogger<AccountController> _logger;
     private readonly AuditTrailWriter _auditTrailWriter;
     private readonly IConfiguration _configuration;
+    private readonly IAccountRecoveryEmailSender _accountRecoveryEmailSender;
 
     public AccountController(
         UserManager<IdentityUser<Guid>> userManager,
@@ -30,7 +32,8 @@ public class AccountController : Controller
         ApplicationDbContext context,
         ILogger<AccountController> logger,
         AuditTrailWriter auditTrailWriter,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        IAccountRecoveryEmailSender accountRecoveryEmailSender)
     {
         _userManager = userManager;
         _signInManager = signInManager;
@@ -38,6 +41,7 @@ public class AccountController : Controller
         _logger = logger;
         _auditTrailWriter = auditTrailWriter;
         _configuration = configuration;
+        _accountRecoveryEmailSender = accountRecoveryEmailSender;
     }
 
     [AllowAnonymous]
@@ -257,6 +261,136 @@ public class AccountController : Controller
             after: new { Reason = result.IsLockedOut ? "Lockout" : "InvalidCredentials" });
         ModelState.AddModelError(string.Empty, "Invalid email or password.");
         return View(model);
+    }
+
+    private const string PasswordRecoveryConfirmationMessage =
+        "If an active account with that email exists, a password reset link has been sent.";
+
+    [HttpGet]
+    [AllowAnonymous]
+    public IActionResult ForgotPassword() => View(new ForgotPasswordViewModel());
+
+    [HttpPost]
+    [AllowAnonymous]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ForgotPassword(ForgotPasswordViewModel model)
+    {
+        if (!ModelState.IsValid)
+            return View(model);
+
+        var user = await _userManager.FindByEmailAsync(model.Email.Trim());
+
+        // Keep the public response identical for unknown, unconfirmed and inactive
+        // accounts so this endpoint cannot be used to enumerate account emails.
+        if (user != null && user.EmailConfirmed &&
+            await _context.UserProfiles.AsNoTracking().AnyAsync(x =>
+                x.UserId == user.Id && x.IsActive))
+        {
+            try
+            {
+                var token = await _userManager.GeneratePasswordResetTokenAsync(user);
+                var resetUrl = Url.Action(
+                    nameof(ResetPassword),
+                    "Account",
+                    new { email = user.Email, token },
+                    Request.Scheme);
+
+                if (!string.IsNullOrWhiteSpace(resetUrl))
+                {
+                    var profile = await _context.UserProfiles.AsNoTracking()
+                        .SingleOrDefaultAsync(x => x.UserId == user.Id);
+                    var displayName = string.IsNullOrWhiteSpace(profile?.DisplayName)
+                        ? user.Email ?? "SmartStock user"
+                        : profile.DisplayName;
+
+                    await _accountRecoveryEmailSender.SendPasswordResetAsync(
+                        user.Email!,
+                        displayName,
+                        resetUrl,
+                        HttpContext.RequestAborted);
+                }
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                _logger.LogError(
+                    exception,
+                    "Password recovery could not be initiated for account {UserId}.",
+                    user.Id);
+            }
+        }
+
+        TempData["InfoMessage"] = PasswordRecoveryConfirmationMessage;
+        return RedirectToAction(nameof(ForgotPasswordConfirmation));
+    }
+
+    [HttpGet]
+    [AllowAnonymous]
+    public IActionResult ForgotPasswordConfirmation() => View();
+
+    [HttpGet]
+    [AllowAnonymous]
+    public IActionResult ResetPassword(string? email, string? token)
+    {
+        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(token))
+            return View("ResetPasswordInvalid");
+
+        return View(new ResetPasswordViewModel
+        {
+            Email = email.Trim(),
+            Token = token
+        });
+    }
+
+    [HttpPost]
+    [AllowAnonymous]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ResetPassword(ResetPasswordViewModel model)
+    {
+        if (!ModelState.IsValid)
+            return View(model);
+
+        var user = await _userManager.FindByEmailAsync(model.Email.Trim());
+        if (user == null || !user.EmailConfirmed ||
+            !await _context.UserProfiles.AsNoTracking().AnyAsync(x =>
+                x.UserId == user.Id && x.IsActive))
+        {
+            ModelState.AddModelError(string.Empty,
+                "This password reset link is invalid or has expired. Request a new link.");
+            return View(model);
+        }
+
+        await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        try
+        {
+            var result = await _userManager.ResetPasswordAsync(user, model.Token, model.Password);
+            if (!result.Succeeded)
+            {
+                await transaction.RollbackAsync();
+                ModelState.AddModelError(string.Empty,
+                    "This password reset link is invalid or has expired. Request a new link.");
+                return View(model);
+            }
+
+            var profile = await _context.UserProfiles
+                .SingleOrDefaultAsync(x => x.UserId == user.Id);
+            if (profile != null)
+                profile.MustChangePassword = false;
+
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            await _signInManager.SignOutAsync();
+            TempData["InfoMessage"] = "Your password has been reset. Sign in with your new password.";
+            return RedirectToAction(nameof(Login));
+        }
+        catch (Exception exception)
+        {
+            await transaction.RollbackAsync();
+            _logger.LogError(exception, "Password reset failed for user {UserId}.", user.Id);
+            ModelState.AddModelError(string.Empty,
+                "The password could not be reset. Request a new link and try again.");
+            return View(model);
+        }
     }
 
     [HttpGet]
