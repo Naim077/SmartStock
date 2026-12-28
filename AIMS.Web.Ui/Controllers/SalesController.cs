@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using AIMS.DataAccess;
+using AIMS.DataAccess.Implementation;
 using AIMS.Entities;
 using AIMS.Facade.Interface;
 using AIMS.Web.Ui.Models;
@@ -133,6 +134,98 @@ public class SalesController : Controller
         {
             WarehouseId = defaultWarehouseId,
             Lines = new List<SaleEntryLineViewModel> { new() }
+        });
+    }
+
+    /// <summary>
+    /// Returns a live FEFO/FIFO batch allocation preview. This is advisory only;
+    /// final stock is re-read and allocated inside the serializable posting
+    /// transaction when the sale is fulfilled.
+    /// </summary>
+    [HttpGet]
+    public async Task<IActionResult> GetBatchRecommendations(
+        long productId,
+        long warehouseId,
+        decimal quantity)
+    {
+        if (productId <= 0 || warehouseId <= 0 ||
+            quantity <= 0m || quantity > ValidationRules.MaxDecimalValue)
+            return BadRequest(new { message = "Select a product, warehouse and positive quantity." });
+
+        var warehouses = await GetAccessibleWarehousesAsync();
+        if (!warehouses.Any(x => x.WarehouseId == warehouseId))
+            return Forbid();
+
+        var product = await _db.Products.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.ProductId == productId && x.IsActive);
+        if (product == null)
+            return NotFound(new { message = "The selected product is unavailable." });
+
+        if (!ValidationRules.HasValidScale(quantity, product.QuantityScale) ||
+            !ValidationRules.HasValidIncrement(quantity, product.QuantityIncrement))
+            return BadRequest(new
+            {
+                message = product.QuantityScale == 0
+                    ? $"Quantity must be a whole number ({product.BaseUnit})."
+                    : $"Quantity must follow the product's configured quantity precision."
+            });
+
+        var today = DateTime.UtcNow.Date;
+        var batches = await _db.ProductBatches.AsNoTracking()
+            .Where(x => x.ProductId == productId &&
+                        x.WarehouseId == warehouseId &&
+                        (!x.ExpiryDate.HasValue || x.ExpiryDate.Value.Date >= today))
+            .ToListAsync();
+
+        var batchIds = batches.Select(x => x.ProductBatchId).ToArray();
+        var availableByBatch = batchIds.Length == 0
+            ? new Dictionary<long, decimal>()
+            : await _db.StockBalances.AsNoTracking()
+                .Where(x => batchIds.Contains(x.ProductBatchId) &&
+                            x.Bucket == "Available" &&
+                            x.Quantity > 0m)
+                .GroupBy(x => x.ProductBatchId)
+                .Select(group => new
+                {
+                    ProductBatchId = group.Key,
+                    Quantity = group.Sum(x => x.Quantity)
+                })
+                .ToDictionaryAsync(x => x.ProductBatchId, x => x.Quantity);
+
+        var candidates = batches
+            .Select(batch => new BatchAllocationCandidate(
+                batch,
+                availableByBatch.GetValueOrDefault(batch.ProductBatchId)))
+            .ToList();
+
+        var recommendation = BatchAllocationPlanner.Recommend(
+            product.ExpiryTracked,
+            candidates,
+            quantity,
+            today);
+
+        return Json(new
+        {
+            strategy = recommendation.Strategy,
+            strategyLabel = product.ExpiryTracked
+                ? "FEFO · Earliest expiry first"
+                : "FIFO · Oldest received first",
+            productName = product.Name,
+            productUnit = product.BaseUnit,
+            requestedQuantity = recommendation.RequestedQuantity,
+            recommendedQuantity = recommendation.RecommendedQuantity,
+            unallocatedQuantity = recommendation.UnallocatedQuantity,
+            canFulfil = recommendation.CanFulfil,
+            batches = recommendation.Lines.Select((line, index) => new
+            {
+                sequence = index + 1,
+                line.ProductBatchId,
+                line.BatchLabel,
+                expiryDate = line.ExpiryDate?.ToString("dd MMM yyyy"),
+                firstReceivedDate = line.FirstReceivedUtc?.ToString("dd MMM yyyy"),
+                availableQuantity = line.AvailableQuantity,
+                recommendedQuantity = line.RecommendedQuantity
+            })
         });
     }
 
