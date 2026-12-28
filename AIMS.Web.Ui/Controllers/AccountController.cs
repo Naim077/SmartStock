@@ -250,7 +250,7 @@ public class AccountController : Controller
                 }
 
                 if (await _userManager.IsInRoleAsync(signedInUser, "Customer"))
-                    return RedirectToAction("Products", "CustomerPortal");
+                    return RedirectToAction("Index", "CustomerPortal");
             }
 
             if (!string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl))
