@@ -1020,7 +1020,8 @@ public sealed class CustomerPortalController : Controller
                 document.CreatedUtc,
                 document.Status,
                 document.CurrencyCode,
-                OriginalDocumentNo = originalDocument.DocumentNo
+                OriginalDocumentNo = originalDocument.DocumentNo,
+                OriginalSaleId = sale.DocumentId
             };
 
         var totalReturns = await returnQuery.CountAsync();
@@ -1045,7 +1046,7 @@ public sealed class CustomerPortalController : Controller
         {
             ReturnId = row.DocumentId,
             InvoiceNumber = string.IsNullOrWhiteSpace(row.OriginalDocumentNo)
-                ? "INV-" + row.DocumentId
+                ? "INV-" + row.OriginalSaleId
                 : row.OriginalDocumentNo,
             CreatedUtc = row.CreatedUtc,
             Reason = row.Reason,
