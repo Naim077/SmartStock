@@ -4,7 +4,13 @@
     Layout = "_PrivateLayout";
 }
 <main class="main-content" id="main-content">
-    <section class="page-heading"><div><span class="eyebrow">CUSTOMER PORTAL</span><h1>My return requests</h1><p class="page-description">Track return reviews and any draft sales return raised by staff.</p></div><div class="page-actions"><a asp-action="Invoices" class="button button-secondary">My invoices</a></div></section>
+    <section class="page-heading">
+        <div><span class="eyebrow">MY RETURNS</span><h1>My return requests</h1><p class="page-description">Track return reviews and any draft sales return raised by staff.</p></div>
+        <div class="page-actions">
+            <a asp-action="Returns" class="button button-secondary">My returns</a>
+            <a asp-action="Invoices" class="button button-secondary">My invoices</a>
+        </div>
+    </section>
     @if (TempData["SuccessMessage"] != null) { <div class="notice notice-success" role="status">@TempData["SuccessMessage"]</div> }
     @if (TempData["ErrorMessage"] != null) { <div class="notice notice-warning" role="alert">@TempData["ErrorMessage"]</div> }
     @if (!Model.Any()) { <section class="card"><div class="empty-state"><strong>No return requests</strong><p>Open one of your posted invoices to request a return.</p></div></section> }
