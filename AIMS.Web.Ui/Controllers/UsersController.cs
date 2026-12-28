@@ -211,7 +211,7 @@ public class UsersController : Controller
 
         await ValidateWarehouseSelectionAsync(model);
 
-        if (!string.IsNullOrWhiteSpace(model.Password) && model.Password.Length < 8)
+        if (!string.IsNullOrWhiteSpace(model.Password) && model.Password.Length < 12)
             ModelState.AddModelError(nameof(model.Password), "A new password must contain at least 12 characters.");
 
         if (!model.IsActive && User.FindFirstValue(ClaimTypes.NameIdentifier) == id.ToString())
