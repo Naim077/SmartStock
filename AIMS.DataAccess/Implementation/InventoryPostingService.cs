@@ -603,8 +603,8 @@ public sealed class InventoryPostingService : IInventoryPostingService
             .ToListAsync();
         if (lines.Count == 0)
             return "Add at least one sale line.";
-        if (sale.TotalAmount <= 0m || lines.Any(x => x.NetAmount <= 0m))
-            return "Sale and line totals must be greater than zero.";
+        if (sale.TotalAmount <= 0m)
+            return "The sale total must be greater than zero.";
 
         var checkoutAmount = Money(sale.CheckoutPaymentAmount ?? 0m);
         if (checkoutAmount < 0m || checkoutAmount > Money(sale.TotalAmount))
