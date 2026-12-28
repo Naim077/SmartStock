@@ -359,6 +359,7 @@ public class UsersController : Controller
     private async Task ValidateWarehouseSelectionAsync(UserFormViewModel model)
     {
         if (!string.Equals(model.Role, "Owner", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(model.Role, "Customer", StringComparison.OrdinalIgnoreCase) &&
             !string.IsNullOrWhiteSpace(model.Role) &&
             model.WarehouseIds.Count == 0)
         {
