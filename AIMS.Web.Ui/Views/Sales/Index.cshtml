@@ -58,11 +58,9 @@
                         @if (doc.Status.Equals("Draft", StringComparison.OrdinalIgnoreCase))
                         {
                             <a asp-controller="Sales" asp-action="Edit" asp-route-id="@sale.DocumentId" class="button button-secondary">Edit</a>
-                            @{
-                                var pricingStatuses = ViewBag.PricingApprovalStatus as Dictionary<long, string> ?? new Dictionary<long, string>();
-                                var pricingApprovers = ViewBag.CanApprovePricing as Dictionary<long, bool> ?? new Dictionary<long, bool>();
-                                var pricingStatus = pricingStatuses.GetValueOrDefault(sale.DocumentId, "Not required");
-                            }
+                            var pricingStatuses = ViewBag.PricingApprovalStatus as Dictionary<long, string> ?? new Dictionary<long, string>();
+                            var pricingApprovers = ViewBag.CanApprovePricing as Dictionary<long, bool> ?? new Dictionary<long, bool>();
+                            var pricingStatus = pricingStatuses.GetValueOrDefault(sale.DocumentId, "Not required");
                             @if (pricingStatus != "Not required")
                             {
                                 <div class="page-description">Pricing approval: <strong>@pricingStatus</strong></div>
