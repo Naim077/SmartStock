@@ -7,6 +7,7 @@ public sealed class SupplierLedgerViewModel
     public Supplier Supplier { get; set; } = null!;
     public decimal TotalReceipts { get; set; }
     public decimal TotalPaid { get; set; }
+    public decimal TotalReversed { get; set; }
     public decimal Outstanding { get; set; }
     public List<SupplierLedgerReceiptRowViewModel> Receipts { get; set; } = new();
     public List<SupplierLedgerPaymentRowViewModel> Payments { get; set; } = new();
@@ -18,6 +19,7 @@ public sealed class SupplierLedgerReceiptRowViewModel
     public string DocumentNo { get; set; } = string.Empty;
     public DateTime PostedUtc { get; set; }
     public string CurrencyCode { get; set; } = "BDT";
+    public string Status { get; set; } = "Posted";
     public decimal ReceiptAmount { get; set; }
     public decimal AllocatedAmount { get; set; }
     public decimal OutstandingAmount { get; set; }
