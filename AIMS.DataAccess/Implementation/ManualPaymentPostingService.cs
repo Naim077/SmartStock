@@ -330,7 +330,7 @@ public sealed class ManualPaymentPostingService
             var payment = new Payment
             {
                 DocumentId = document.DocumentId,
-                PaymentKind = paymentKind,
+                PaymentKind = isCustomerReceipt ? "CustomerReceipt" : paymentKind,
                 CustomerId = sale?.CustomerId ?? customerOpeningId,
                 AppliedToSaleId = sale?.DocumentId,
                 SupplierId = supplierId,
@@ -428,7 +428,9 @@ public sealed class ManualPaymentPostingService
                 var allocated = entryIds.Length == 0
                     ? new Dictionary<long, decimal>()
                     : await _db.AccountAllocations
-                        .Where(x => entryIds.Contains(x.CreditEntryId))
+                        .Where(x => entryIds.Contains(x.CreditEntryId) &&
+                                    x.ReversesAllocationId == null &&
+                                    !_db.AccountAllocations.Any(reversal => reversal.ReversesAllocationId == x.AllocationId))
                         .GroupBy(x => x.CreditEntryId)
                         .Select(g => new { EntryId = g.Key, Amount = g.Sum(a => a.Amount) })
                         .ToDictionaryAsync(x => x.EntryId, x => x.Amount);
