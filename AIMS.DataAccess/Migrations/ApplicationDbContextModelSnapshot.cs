@@ -2085,6 +2085,9 @@ namespace AIMS.DataAccess.Migrations
                     b.Property<long>("CustomerId")
                         .HasColumnType("bigint");
 
+                    b.Property<decimal?>("CheckoutPaymentAmount")
+                        .HasColumnType("decimal(18, 2)");
+
                     b.Property<decimal?>("CheckoutCashTenderedAmount")
                         .HasColumnType("decimal(18, 2)");
 
