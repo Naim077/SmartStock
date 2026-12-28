@@ -23,7 +23,7 @@
         @foreach (var request in Model)
         {
             <article class="card" style="margin:16px 0">
-                <div class="card-header"><div><h2 class="card-title">Request #@request.RequestId</h2><p>@request.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy")</p></div><span class="status">@request.Status</span></div>
+                <div class="card-header"><div><h2 class="card-title">Request #@request.RequestId</h2><p>@request.CustomerName · @request.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy")</p></div><span class="status">@request.Status</span></div>
                 <div class="table-wrap"><table class="data-table"><thead><tr><th>Product</th><th>Quantity</th><th>Unit price at request</th></tr></thead><tbody>
                 @foreach(var line in request.Lines) { <tr><td>@line.ProductName</td><td>@line.Quantity.ToString("N2") @line.Unit</td><td>@request.CurrencyCode @line.UnitPriceAtSubmission.ToString("N2")</td></tr> }
                 </tbody></table></div>
