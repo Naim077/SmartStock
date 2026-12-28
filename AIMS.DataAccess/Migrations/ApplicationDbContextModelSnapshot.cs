@@ -2085,6 +2085,15 @@ namespace AIMS.DataAccess.Migrations
                     b.Property<long>("CustomerId")
                         .HasColumnType("bigint");
 
+                    b.Property<decimal?>("CheckoutCashTenderedAmount")
+                        .HasColumnType("decimal(18, 2)");
+
+                    b.Property<string>("CheckoutPaymentMethod")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("CheckoutPaymentReference")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("CustomerNameSnapshot")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
