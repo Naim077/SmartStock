@@ -37,9 +37,9 @@ public class AccountController : Controller
 
     [AllowAnonymous]
     [HttpGet]
-    public IActionResult Register()
+    public async Task<IActionResult> Register()
     {
-        // Anyone may create a customer account. Privileged roles are assigned only by an Owner.
+        await SetRegistrationAvailabilityAsync();
         return View();
     }
 
@@ -49,18 +49,26 @@ public class AccountController : Controller
     public async Task<IActionResult> Register(RegisterViewModel model)
     {
         if (!ModelState.IsValid)
+        {
+            await SetRegistrationAvailabilityAsync();
             return View(model);
+        }
 
         var email = model.Email.Trim();
         var displayName = model.DisplayName.Trim();
+        var assignedRole = "Customer";
 
-        // Registration never accepts a role from the browser. Every public registration is Customer.
+        // The first account on a completely empty Identity user table becomes Owner.
+        // The serializable transaction prevents simultaneous sign-ups from both becoming Owner.
         await using var transaction = await _context.Database
             .BeginTransactionAsync(IsolationLevel.Serializable);
 
         IdentityUser<Guid>? user = null;
         try
         {
+            var isInitialOwner = !await _userManager.Users.AnyAsync();
+            assignedRole = isInitialOwner ? "Owner" : "Customer";
+
             user = new IdentityUser<Guid>
             {
                 Id = Guid.NewGuid(),
@@ -76,6 +84,8 @@ public class AccountController : Controller
                 await transaction.RollbackAsync();
                 foreach (var error in result.Errors)
                     ModelState.AddModelError(string.Empty, error.Description);
+
+                await SetRegistrationAvailabilityAsync();
                 return View(model);
             }
 
@@ -87,15 +97,19 @@ public class AccountController : Controller
                 MustChangePassword = false,
                 CreatedUtc = DateTime.UtcNow
             };
+
             await _context.UserProfiles.AddAsync(profile);
             await _context.SaveChangesAsync();
 
-            var roleResult = await _userManager.AddToRoleAsync(user, "Customer");
+            // The role is selected exclusively by the server, never by posted form data.
+            var roleResult = await _userManager.AddToRoleAsync(user, assignedRole);
             if (!roleResult.Succeeded)
             {
                 await transaction.RollbackAsync();
                 foreach (var error in roleResult.Errors)
                     ModelState.AddModelError(string.Empty, error.Description);
+
+                await SetRegistrationAvailabilityAsync();
                 return View(model);
             }
 
@@ -104,13 +118,17 @@ public class AccountController : Controller
         catch (Exception exception)
         {
             await transaction.RollbackAsync();
-            _logger.LogError(exception, "Customer self-registration failed.");
+            _logger.LogError(exception, "SmartStock public registration failed for role {Role}.", assignedRole);
             ModelState.AddModelError(string.Empty, "Registration failed. Please try again.");
+            await SetRegistrationAvailabilityAsync();
             return View(model);
         }
 
-        await _signInManager.SignInAsync(user, isPersistent: false);
-        return RedirectToAction("Products", "CustomerPortal");
+        await _signInManager.SignInAsync(user!, isPersistent: false);
+
+        return assignedRole == "Owner"
+            ? RedirectToAction("Index", "Dashboard")
+            : RedirectToAction("Products", "CustomerPortal");
     }
 
     [HttpGet]
@@ -313,7 +331,8 @@ public class AccountController : Controller
 
     private async Task SetRegistrationAvailabilityAsync()
     {
-        // Public customer registration remains available regardless of existing accounts.
+        // Registration stays public. Only the first account on an empty database is Owner.
         ViewBag.CanSelfRegister = true;
+        ViewBag.IsInitialOwnerBootstrap = !await _userManager.Users.AnyAsync();
     }
 }
