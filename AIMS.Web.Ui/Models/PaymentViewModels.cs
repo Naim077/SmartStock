@@ -124,6 +124,7 @@ public sealed class PaymentSourceOptionViewModel
 public sealed class ManualPaymentEntryViewModel
 {
     public long? SaleId { get; set; }
+    public long? CustomerId { get; set; }
     public long? SupplierId { get; set; }
 
     [Required]
