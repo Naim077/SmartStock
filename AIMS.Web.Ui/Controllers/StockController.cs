@@ -189,9 +189,14 @@ public class StockController : Controller
     public async Task<IActionResult> CreateCount()
     {
         await LoadAdjustmentFormData();
+        var warehouses = await GetAccessibleWarehousesAsync();
+        if (warehouses.Count == 0)
+            return Forbid();
+
         ViewBag.IsCountSession = true;
         return View("CreateAdjustment", new StockAdjustmentViewModel
         {
+            WarehouseId = await GetDefaultWarehouseIdAsync(warehouses),
             ChangeKind = "CountAdjustment",
             Reason = "Physical stock count",
             Lines = new List<StockAdjustmentLineViewModel> { new() }
@@ -202,9 +207,14 @@ public class StockController : Controller
     public async Task<IActionResult> CreateAdjustment()
     {
         await LoadAdjustmentFormData();
+        var warehouses = await GetAccessibleWarehousesAsync();
+        if (warehouses.Count == 0)
+            return Forbid();
+
         ViewBag.IsCountSession = false;
         return View(new StockAdjustmentViewModel
         {
+            WarehouseId = await GetDefaultWarehouseIdAsync(warehouses),
             Lines = new List<StockAdjustmentLineViewModel> { new() }
         });
     }
@@ -251,7 +261,6 @@ public class StockController : Controller
             };
             await _documentFacade.AddDocumentAsync(document);
 
-            var firstBatch = batches.Single(x => x.ProductBatchId == model.Lines[0].ProductBatchId);
             var change = new StockChange
             {
                 DocumentId = document.DocumentId,
@@ -260,7 +269,7 @@ public class StockController : Controller
                 EvidenceReference = string.IsNullOrWhiteSpace(model.EvidenceReference)
                     ? null
                     : model.EvidenceReference.Trim(),
-                WarehouseId = firstBatch.WarehouseId
+                WarehouseId = model.WarehouseId
             };
             await _changeFacade.AddStockChangeAsync(change);
 
@@ -300,11 +309,19 @@ public class StockController : Controller
         if (lines.Any(x => !accessibleBatchIds.Contains(x.ProductBatchId)))
             return Forbid();
 
+        var accessibleWarehouses = await GetAccessibleWarehousesAsync();
+        var selectedWarehouseId = change.WarehouseId ??
+            (await GetAccessibleBatchesAsync())
+                .FirstOrDefault(x => x.ProductBatchId == lines.FirstOrDefault()?.ProductBatchId)?.WarehouseId ?? 0;
+        if (!accessibleWarehouses.Any(x => x.WarehouseId == selectedWarehouseId))
+            return Forbid();
+
         await LoadAdjustmentFormData();
         ViewBag.IsCountSession = string.Equals(change.ChangeKind, "CountAdjustment", StringComparison.OrdinalIgnoreCase);
         return View(new StockAdjustmentViewModel
         {
             DocumentId = id,
+            WarehouseId = selectedWarehouseId,
             ChangeKind = change.ChangeKind,
             Reason = change.Reason,
             EvidenceReference = change.EvidenceReference,
@@ -365,7 +382,7 @@ public class StockController : Controller
             change.EvidenceReference = string.IsNullOrWhiteSpace(model.EvidenceReference)
                 ? null
                 : model.EvidenceReference.Trim();
-            change.WarehouseId = batches.Single(x => x.ProductBatchId == model.Lines[0].ProductBatchId).WarehouseId;
+            change.WarehouseId = model.WarehouseId;
             await _changeFacade.UpdateStockChangeAsync(change);
 
             await DeleteAdjustmentLines(id);
@@ -433,7 +450,9 @@ public class StockController : Controller
             .ToListAsync();
         var allowedWarehouseIds = (await GetAccessibleWarehousesAsync()).Select(x => x.WarehouseId).ToHashSet();
         if (batches.Count != lines.Select(x => x.ProductBatchId).Distinct().Count() ||
-            batches.Any(x => !allowedWarehouseIds.Contains(x.WarehouseId)))
+            !change.WarehouseId.HasValue ||
+            batches.Any(x => !allowedWarehouseIds.Contains(x.WarehouseId) ||
+                             x.WarehouseId != change.WarehouseId.Value))
             return Forbid();
 
         try
@@ -562,6 +581,12 @@ public class StockController : Controller
         if (isOpeningStock && isPhysicalCount)
             ModelState.AddModelError(nameof(model.ChangeKind), "Opening stock is a baseline quantity, not a physical-count variance.");
 
+        var accessibleWarehouseIds = (await GetAccessibleWarehousesAsync())
+            .Select(x => x.WarehouseId)
+            .ToHashSet();
+        if (model.WarehouseId <= 0 || !accessibleWarehouseIds.Contains(model.WarehouseId))
+            ModelState.AddModelError(nameof(model.WarehouseId), "Select a warehouse assigned to your account.");
+
         var lineWarehouseIds = model.Lines
             .Select(line => batches.FirstOrDefault(batch => batch.ProductBatchId == line.ProductBatchId))
             .Where(batch => batch != null)
@@ -569,8 +594,9 @@ public class StockController : Controller
             .Distinct()
             .ToList();
 
-        if (lineWarehouseIds.Count > 1)
-            ModelState.AddModelError(nameof(model.Lines), "A single stock adjustment must contain batches from one warehouse only.");
+        if (lineWarehouseIds.Count > 1 ||
+            (lineWarehouseIds.Count == 1 && lineWarehouseIds[0] != model.WarehouseId))
+            ModelState.AddModelError(nameof(model.Lines), "Every selected batch must belong to the selected warehouse.");
 
         var duplicateKeys = model.Lines
             .Where(x => x.ProductBatchId > 0 && !string.IsNullOrWhiteSpace(x.Bucket))
@@ -636,14 +662,25 @@ public class StockController : Controller
                 ModelState.AddModelError(nameof(model.Lines), $"Product {line.ProductId} is unavailable.");
 
             var batch = batches.FirstOrDefault(x => x.ProductBatchId == line.ProductBatchId);
-            if (batch == null || batch.ProductId != line.ProductId)
-                ModelState.AddModelError(nameof(model.Lines), "Each selected batch must belong to its selected product.");
+            if (batch == null || batch.ProductId != line.ProductId ||
+                batch.WarehouseId != model.WarehouseId)
+                ModelState.AddModelError(nameof(model.Lines), "Each selected batch must belong to its selected product and warehouse.");
 
             if (string.IsNullOrWhiteSpace(line.Bucket))
             {
-                ModelState.AddModelError(nameof(model.Lines), "Enter the stock bucket for every adjustment line.");
+                ModelState.AddModelError(nameof(model.Lines), "Select a stock bucket for every adjustment line.");
                 continue;
             }
+
+            var normalizedBucket = line.Bucket.Trim();
+            if (!new[] { "Available", "Damaged" }.Contains(normalizedBucket, StringComparer.OrdinalIgnoreCase))
+            {
+                ModelState.AddModelError(nameof(model.Lines), "Choose either the Available or Damaged stock bucket.");
+                continue;
+            }
+            line.Bucket = normalizedBucket.Equals("Available", StringComparison.OrdinalIgnoreCase)
+                ? "Available"
+                : "Damaged";
 
             var bucketKey = (line.ProductBatchId, line.Bucket.Trim().ToUpperInvariant());
             var currentQuantity = existingBalances.GetValueOrDefault(bucketKey, 0m);
@@ -714,6 +751,79 @@ public class StockController : Controller
                     $"Adjustment for {product?.Name ?? $"product {line.ProductId}"} [{line.Bucket.Trim()}] would make stock negative. Current balance: {currentQuantity:N2}, requested delta: {effectiveDelta:N2}.");
             }
         }
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> GetAdjustmentBatches(long productId, long warehouseId)
+    {
+        if (productId <= 0 || warehouseId <= 0)
+            return BadRequest(new { message = "Select a product and warehouse." });
+
+        var allowedWarehouseIds = (await GetAccessibleWarehousesAsync())
+            .Select(x => x.WarehouseId)
+            .ToHashSet();
+        if (!allowedWarehouseIds.Contains(warehouseId))
+            return Forbid();
+
+        var productIsActive = await _db.Products.AsNoTracking()
+            .AnyAsync(x => x.ProductId == productId && x.IsActive);
+        if (!productIsActive)
+            return NotFound();
+
+        var batches = await _db.ProductBatches.AsNoTracking()
+            .Where(x => x.ProductId == productId && x.WarehouseId == warehouseId)
+            .OrderByDescending(x => x.ExpiryDate)
+            .ThenBy(x => x.BatchNumber)
+            .ThenBy(x => x.ProductBatchId)
+            .Select(x => new
+            {
+                x.ProductBatchId,
+                x.ProductId,
+                x.WarehouseId,
+                x.IsUnbatched,
+                x.BatchNumber,
+                x.ExpiryDate,
+                x.FirstReceivedUtc
+            })
+            .ToListAsync();
+
+        var batchIds = batches.Select(x => x.ProductBatchId).ToArray();
+        var balances = batchIds.Length == 0
+            ? new List<StockBalance>()
+            : await _db.StockBalances.AsNoTracking()
+                .Where(x => batchIds.Contains(x.ProductBatchId))
+                .ToListAsync();
+
+        var options = batches.Select(batch =>
+        {
+            var rows = balances.Where(x => x.ProductBatchId == batch.ProductBatchId).ToList();
+            var available = rows
+                .Where(x => x.Bucket.Equals("Available", StringComparison.OrdinalIgnoreCase))
+                .Sum(x => x.Quantity);
+            var damaged = rows
+                .Where(x => x.Bucket.Equals("Damaged", StringComparison.OrdinalIgnoreCase))
+                .Sum(x => x.Quantity);
+            var identity = batch.IsUnbatched
+                ? "Unbatched stock"
+                : $"Batch {batch.BatchNumber ?? "Unnumbered"}";
+            var expiry = batch.ExpiryDate.HasValue
+                ? $" · Expires {batch.ExpiryDate.Value:dd MMM yyyy}"
+                : string.Empty;
+
+            return new
+            {
+                batch.ProductBatchId,
+                batch.ProductId,
+                batch.WarehouseId,
+                label = $"{identity}{expiry} · Available {available:N2} · Damaged {damaged:N2}",
+                availableQuantity = available,
+                damagedQuantity = damaged,
+                totalQuantity = rows.Sum(x => x.Quantity),
+                expiryDate = batch.ExpiryDate?.ToString("yyyy-MM-dd")
+            };
+        }).ToList();
+
+        return Json(options);
     }
 
     private async Task<List<Warehouse>> GetAccessibleWarehousesAsync()
