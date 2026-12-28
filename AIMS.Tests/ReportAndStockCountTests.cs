@@ -295,3 +295,113 @@ public sealed class StockAdjustmentValuationCalculatorTests
         Assert.Contains("negative", error, StringComparison.OrdinalIgnoreCase);
     }
 }
+
+
+public sealed class BatchAllocationPlannerTests
+{
+    [Fact]
+    public void ExpiryTrackedProduct_UsesFefoAndSplitsRequestedQuantityAcrossBatches()
+    {
+        var today = new DateTime(2026, 12, 28);
+        var laterExpiry = CreateBatch(2, today.AddDays(60), today.AddDays(-20));
+        var earliestExpiry = CreateBatch(1, today.AddDays(10), today.AddDays(-5));
+
+        var result = BatchAllocationPlanner.Recommend(
+            expiryTracked: true,
+            new[]
+            {
+                new BatchAllocationCandidate(laterExpiry, 5m),
+                new BatchAllocationCandidate(earliestExpiry, 4m)
+            },
+            requestedQuantity: 7m,
+            businessDate: today);
+
+        Assert.Equal("FEFO", result.Strategy);
+        Assert.True(result.CanFulfil);
+        Assert.Equal(7m, result.RecommendedQuantity);
+        Assert.Equal(0m, result.UnallocatedQuantity);
+        Assert.Equal(new long[] { 1, 2 }, result.Lines.Select(x => x.ProductBatchId));
+        Assert.Equal(new decimal[] { 4m, 3m }, result.Lines.Select(x => x.RecommendedQuantity));
+    }
+
+    [Fact]
+    public void ExpiryTrackedProduct_ExcludesExpiredAndMissingExpiryBatches()
+    {
+        var today = new DateTime(2026, 12, 28);
+        var expired = CreateBatch(1, today.AddDays(-1), today.AddDays(-40));
+        var missingExpiry = CreateBatch(2, null, today.AddDays(-30));
+        var valid = CreateBatch(3, today.AddDays(15), today.AddDays(-10));
+
+        var result = BatchAllocationPlanner.Recommend(
+            expiryTracked: true,
+            new[]
+            {
+                new BatchAllocationCandidate(expired, 10m),
+                new BatchAllocationCandidate(missingExpiry, 10m),
+                new BatchAllocationCandidate(valid, 6m)
+            },
+            requestedQuantity: 5m,
+            businessDate: today);
+
+        Assert.True(result.CanFulfil);
+        Assert.Single(result.Lines);
+        Assert.Equal(3, result.Lines[0].ProductBatchId);
+        Assert.Equal(5m, result.Lines[0].RecommendedQuantity);
+    }
+
+    [Fact]
+    public void NonExpiryProduct_UsesFifoByFirstReceivedDate()
+    {
+        var today = new DateTime(2026, 12, 28);
+        var receivedLater = CreateBatch(2, null, today.AddDays(-2), unbatched: true);
+        var receivedEarlier = CreateBatch(1, null, today.AddDays(-10), unbatched: true);
+
+        var result = BatchAllocationPlanner.Recommend(
+            expiryTracked: false,
+            new[]
+            {
+                new BatchAllocationCandidate(receivedLater, 5m),
+                new BatchAllocationCandidate(receivedEarlier, 5m)
+            },
+            requestedQuantity: 3m,
+            businessDate: today);
+
+        Assert.Equal("FIFO", result.Strategy);
+        Assert.True(result.CanFulfil);
+        Assert.Equal(1, result.Lines.Single().ProductBatchId);
+        Assert.Equal(3m, result.Lines.Single().RecommendedQuantity);
+    }
+
+    [Fact]
+    public void Recommendation_ReportsShortageInsteadOfOverAllocating()
+    {
+        var today = new DateTime(2026, 12, 28);
+        var batch = CreateBatch(1, today.AddDays(20), today.AddDays(-5));
+
+        var result = BatchAllocationPlanner.Recommend(
+            expiryTracked: true,
+            new[] { new BatchAllocationCandidate(batch, 2m) },
+            requestedQuantity: 5m,
+            businessDate: today);
+
+        Assert.False(result.CanFulfil);
+        Assert.Equal(2m, result.RecommendedQuantity);
+        Assert.Equal(3m, result.UnallocatedQuantity);
+    }
+
+    private static ProductBatch CreateBatch(
+        long id,
+        DateTime? expiryDate,
+        DateTime? firstReceivedUtc,
+        bool unbatched = false) =>
+        new()
+        {
+            ProductBatchId = id,
+            ProductId = 100,
+            WarehouseId = 10,
+            IsUnbatched = unbatched,
+            BatchNumber = unbatched ? null : $"LOT-{id}",
+            ExpiryDate = expiryDate,
+            FirstReceivedUtc = firstReceivedUtc
+        };
+}
