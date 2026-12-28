@@ -95,7 +95,7 @@ public sealed class SmtpInvitationEmailSender : IInvitationEmailSender
                 _logger.LogInformation("Customer invitation email sent. RecipientHash {RecipientHash}, Attempt {Attempt}", recipientHash, attempt);
                 return new InvitationEmailSendResult(true, attempt, $"Invitation email sent successfully (attempt {attempt}).");
             }
-            catch (Exception ex) when (ex is SmtpException or InvalidOperationException or IOException)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 lastException = ex;
                 _logger.LogWarning(ex, "Customer invitation email delivery failed. RecipientHash {RecipientHash}, Attempt {Attempt}", recipientHash, attempt);
