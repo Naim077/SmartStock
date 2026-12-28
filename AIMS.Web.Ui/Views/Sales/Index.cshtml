@@ -58,6 +58,23 @@
                         @if (doc.Status.Equals("Draft", StringComparison.OrdinalIgnoreCase))
                         {
                             <a asp-controller="Sales" asp-action="Edit" asp-route-id="@sale.DocumentId" class="button button-secondary">Edit</a>
+                            @{
+                                var pricingStatuses = ViewBag.PricingApprovalStatus as Dictionary<long, string> ?? new Dictionary<long, string>();
+                                var pricingApprovers = ViewBag.CanApprovePricing as Dictionary<long, bool> ?? new Dictionary<long, bool>();
+                                var pricingStatus = pricingStatuses.GetValueOrDefault(sale.DocumentId, "Not required");
+                            }
+                            @if (pricingStatus != "Not required")
+                            {
+                                <div class="page-description">Pricing approval: <strong>@pricingStatus</strong></div>
+                                @if (pricingApprovers.GetValueOrDefault(sale.DocumentId))
+                                {
+                                    <form asp-controller="Sales" asp-action="ApprovePricing" asp-route-id="@sale.DocumentId" method="post" style="display:flex;gap:6px;align-items:center;margin:6px 0">
+                                        @Html.AntiForgeryToken()
+                                        <input name="reason" maxlength="1000" minlength="5" required placeholder="Approval reason" aria-label="Pricing approval reason" />
+                                        <button type="submit" class="button button-primary">Approve pricing</button>
+                                    </form>
+                                }
+                            }
                             <form asp-controller="Sales" asp-action="Delete" asp-route-id="@sale.DocumentId" method="post" style="display:inline">
                                 @Html.AntiForgeryToken()
                                 <button type="submit" class="button button-secondary" data-confirm="Delete this draft sale? This cannot be undone." data-confirm-title="Delete draft sale" data-confirm-action="Delete" data-confirm-danger="true">Delete</button>
