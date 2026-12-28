@@ -1227,7 +1227,9 @@ public sealed class CustomerPortalController : Controller
             return decimal.Round(sale.TotalAmount, 2, MidpointRounding.AwayFromZero);
 
         var allocated = await _db.AccountAllocations.AsNoTracking()
-            .Where(x => x.DebitEntryId == invoiceEntry.AccountEntryId)
+            .Where(x => x.DebitEntryId == invoiceEntry.AccountEntryId &&
+                        x.ReversesAllocationId == null &&
+                        !_db.AccountAllocations.Any(reversal => reversal.ReversesAllocationId == x.AllocationId))
             .SumAsync(x => (decimal?)x.Amount) ?? 0m;
         return Math.Max(0m, decimal.Round(invoiceEntry.Amount - allocated, 2, MidpointRounding.AwayFromZero));
     }
