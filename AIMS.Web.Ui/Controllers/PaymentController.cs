@@ -396,6 +396,14 @@ public class PaymentController : Controller
                 return NotFound();
             if (User.IsInRole("Sales Staff") && document.CreatedByUserId != CurrentUserId())
                 return Forbid();
+
+            if (User.IsInRole("Manager"))
+            {
+                var managerId = CurrentUserId();
+                if (managerId == Guid.Empty ||
+                    !(await _warehouseFacade.GetAssignedWarehouseIdsAsync(managerId)).Contains(sale.WarehouseId))
+                    return Forbid();
+            }
         }
 
         if (model.Method != "Cash")
@@ -1047,6 +1055,14 @@ public class PaymentController : Controller
             var actor = CurrentUserId();
             rows = rows.Where(x => x.Document.CreatedByUserId == actor).ToList();
         }
+        else if (User.IsInRole("Manager"))
+        {
+            var actor = CurrentUserId();
+            var allowedWarehouseIds = actor == Guid.Empty
+                ? new HashSet<long>()
+                : (await _warehouseFacade.GetAssignedWarehouseIdsAsync(actor)).ToHashSet();
+            rows = rows.Where(x => allowedWarehouseIds.Contains(x.Sale.WarehouseId)).ToList();
+        }
 
         var options = new List<PaymentSourceOptionViewModel>();
         foreach (var row in rows)
@@ -1070,10 +1086,10 @@ public class PaymentController : Controller
     private async Task LoadSupplierPaymentSourcesAsync(long? selectedSupplierId)
     {
         var suppliers = await _supplierFacade.GetSuppliersAsync();
+        var warehouseScope = await GetSupplierPaymentWarehouseIdsAsync();
         var options = new List<PaymentSourceOptionViewModel>();
         foreach (var supplier in suppliers.OrderBy(x => x.Name))
         {
-            var warehouseScope = await GetSupplierPaymentWarehouseIdsAsync();
             var payable = await _manualPaymentPostingService.GetSupplierPayableAsync(
                 supplier.SupplierId, warehouseScope);
             if (payable <= 0m)
