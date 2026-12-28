@@ -588,10 +588,60 @@ public sealed class InventoryPostingService : IInventoryPostingService
     private async Task<string?> ApplySaleAsync(Document document, Posting posting)
     {
         var sale = await _db.Sales.SingleOrDefaultAsync(x => x.DocumentId == document.DocumentId);
-        if (sale == null) return "Sale header not found.";
-        var lines = await _db.SaleLines.Where(x => x.DocumentId == sale.DocumentId)
-            .OrderBy(x => x.LineId).ToListAsync();
-        if (lines.Count == 0) return "Add at least one sale line.";
+        if (sale == null)
+            return "Sale header not found.";
+
+        var customer = await _db.Customers
+            .FromSqlInterpolated($"SELECT * FROM [ss].[Customer] WITH (UPDLOCK,HOLDLOCK) WHERE [CustomerId]={sale.CustomerId}")
+            .SingleOrDefaultAsync();
+        if (customer == null)
+            return "The sale customer no longer exists.";
+
+        var lines = await _db.SaleLines
+            .Where(x => x.DocumentId == sale.DocumentId)
+            .OrderBy(x => x.LineId)
+            .ToListAsync();
+        if (lines.Count == 0)
+            return "Add at least one sale line.";
+        if (sale.TotalAmount <= 0m || lines.Any(x => x.NetAmount <= 0m))
+            return "Sale and line totals must be greater than zero.";
+
+        var checkoutAmount = Money(sale.CheckoutPaymentAmount ?? 0m);
+        if (checkoutAmount < 0m || checkoutAmount > Money(sale.TotalAmount))
+            return "The checkout payment amount is invalid.";
+        if (customer.IsWalkIn && checkoutAmount != Money(sale.TotalAmount))
+            return "Walk-in sales must be paid in full before stock can be issued.";
+        if (checkoutAmount > 0m)
+        {
+            if (sale.CheckoutPaymentMethod is not ("Cash" or "BankTransfer" or "Cheque"))
+                return "Select a valid checkout payment method.";
+            if (sale.CheckoutPaymentMethod == "Cash" &&
+                (!sale.CheckoutCashTenderedAmount.HasValue ||
+                 sale.CheckoutCashTenderedAmount.Value < checkoutAmount))
+                return "Cash received must cover the complete checkout payment.";
+            if (sale.CheckoutPaymentMethod is "BankTransfer" or "Cheque" &&
+                string.IsNullOrWhiteSpace(sale.CheckoutPaymentReference))
+                return "A bank-transfer or cheque reference is required.";
+        }
+        else if (customer.IsWalkIn)
+        {
+            return "Walk-in sales must have a full checkout payment.";
+        }
+
+        // Enforce the credit limit against the posted net customer ledger balance,
+        // including opening balances, receipts, returns and reversal postings.
+        // Checkout receipts reduce this sale's new exposure before the limit check.
+        if (customer.CreditLimit < 0m)
+            return "The customer's configured credit limit is invalid.";
+
+        var currentCustomerDue = await CustomerLedgerBalance.GetOutstandingAsync(_db, customer.CustomerId);
+        var projectedCustomerDue = Money(currentCustomerDue + sale.TotalAmount - checkoutAmount);
+        if (projectedCustomerDue > customer.CreditLimit)
+        {
+            return $"Credit limit exceeded for {customer.Name}. Current balance due: {currentCustomerDue:N2} BDT; " +
+                   $"this sale's unpaid amount: {Money(sale.TotalAmount - checkoutAmount):N2} BDT; " +
+                   $"projected balance: {projectedCustomerDue:N2} BDT; credit limit: {customer.CreditLimit:N2} BDT.";
+        }
 
         var productIds = lines.Select(x => x.ProductId).Distinct().ToArray();
         var products = await _db.Products.AsNoTracking()
@@ -600,43 +650,89 @@ public sealed class InventoryPostingService : IInventoryPostingService
         if (products.Count != productIds.Length)
             return "A sale product no longer exists or is inactive.";
 
+        var bucketBalances = new Dictionary<(long, string), StockBalance>();
+        var productBalances = new Dictionary<(long, long), ProductStockBalance>();
+        var unitCosts = new Dictionary<long, decimal>();
+
+        // Lock and read each aggregate product balance before approving the
+        // pricing snapshot. The same locked WAC values are then used for COGS.
+        foreach (var productId in productIds)
+        {
+            var productBalance = await GetProductAsync(productBalances, sale.WarehouseId, productId);
+            unitCosts[productId] = productBalance.Quantity > 0m
+                ? Money(productBalance.InventoryValue / productBalance.Quantity)
+                : Money(products[productId].DefaultPurchaseUnitCost);
+        }
+
+        var pricingAssessment = SalePricingApprovalRules.Assess(
+            sale, document.CurrentVersionNo, lines, unitCosts);
+        if (pricingAssessment.RequiresApproval)
+        {
+            var approvedSnapshot = await _db.DocumentVersions.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.DocumentId == document.DocumentId &&
+                                           x.VersionNo == document.CurrentVersionNo);
+            if (approvedSnapshot == null ||
+                !CryptographicOperations.FixedTimeEquals(
+                    approvedSnapshot.PayloadHash, pricingAssessment.PayloadHash))
+                return "Sale pricing or inventory cost changed after review. Reopen the draft and request pricing approval again.";
+
+            if (pricingAssessment.HasDiscount &&
+                !await _db.Approvals.AnyAsync(x =>
+                    x.DocumentId == document.DocumentId &&
+                    x.VersionNo == document.CurrentVersionNo &&
+                    x.Purpose == "SalesDiscount" &&
+                    x.Decision == "Approved"))
+                return "This sale contains a discount and requires Owner/Manager approval before fulfilment.";
+
+            if (pricingAssessment.HasBelowCostLine &&
+                !await _db.Approvals.AnyAsync(x =>
+                    x.DocumentId == document.DocumentId &&
+                    x.VersionNo == document.CurrentVersionNo &&
+                    x.Purpose == "BelowCostSale" &&
+                    x.Decision == "Approved"))
+                return "This sale contains a below-cost line and requires Owner approval before fulfilment.";
+        }
+
         var today = DateTime.UtcNow.Date;
         var batches = await _db.ProductBatches
             .Where(x => x.WarehouseId == sale.WarehouseId &&
                         productIds.Contains(x.ProductId) &&
                         (!x.ExpiryDate.HasValue || x.ExpiryDate.Value.Date >= today))
             .ToListAsync();
-        var bucketBalances = new Dictionary<(long, string), StockBalance>();
-        var productBalances = new Dictionary<(long, long), ProductStockBalance>();
         var byProduct = products.Keys.ToDictionary(
             productId => productId,
             productId => BatchAllocationPlanner.OrderBatches(
                     batches.Where(batch => batch.ProductId == productId),
                     products[productId].ExpiryTracked)
                 .ToList());
+
         foreach (var productId in productIds)
         {
-            if (!byProduct.ContainsKey(productId)) byProduct[productId] = new List<ProductBatch>();
+            if (!byProduct.ContainsKey(productId))
+                byProduct[productId] = new List<ProductBatch>();
             foreach (var batch in byProduct[productId])
                 await GetBucketAsync(bucketBalances, batch.ProductBatchId, Available, productId);
         }
 
         foreach (var line in lines)
         {
-            if (line.Quantity <= 0) return "Sale quantity must be positive.";
-            var pb = await GetProductAsync(productBalances, sale.WarehouseId, line.ProductId);
-            var product = products[line.ProductId];
-            var unitCost = pb.Quantity > 0
-                ? Money(pb.InventoryValue / pb.Quantity)
-                : product.DefaultPurchaseUnitCost;
-            var available = byProduct[line.ProductId].Sum(b => Math.Max(0, bucketBalances[(b.ProductBatchId, Available)].Quantity));
+            if (line.Quantity <= 0m)
+                return "Sale quantity must be positive.";
+
+            var pb = productBalances[(sale.WarehouseId, line.ProductId)];
+            var unitCost = unitCosts[line.ProductId];
+            var available = byProduct[line.ProductId]
+                .Sum(batch => Math.Max(0m, bucketBalances[(batch.ProductBatchId, Available)].Quantity));
             if (available < line.Quantity || pb.Quantity < line.Quantity)
                 return $"Insufficient Available stock in the selected warehouse for {line.ProductNameSnapshot}.";
 
             var remaining = line.Quantity;
             var lineValue = 0m;
-            var candidates = byProduct[line.ProductId].Where(b => bucketBalances[(b.ProductBatchId, Available)].Quantity > 0).ToList();
-            for (var i = 0; i < candidates.Count && remaining > 0; i++)
+            var candidates = byProduct[line.ProductId]
+                .Where(batch => bucketBalances[(batch.ProductBatchId, Available)].Quantity > 0m)
+                .ToList();
+
+            for (var i = 0; i < candidates.Count && remaining > 0m; i++)
             {
                 var batch = candidates[i];
                 var balance = bucketBalances[(batch.ProductBatchId, Available)];
@@ -644,11 +740,13 @@ public sealed class InventoryPostingService : IInventoryPostingService
                 var value = i == candidates.Count - 1 || take == remaining
                     ? Money(line.Quantity * unitCost - lineValue)
                     : Money(take * unitCost);
+
                 balance.Quantity = Qty(balance.Quantity - take);
                 balance.MovementVersion++;
                 balance.LastPostingId = posting.PostingId;
                 lineValue = Money(lineValue + value);
                 remaining = Qty(remaining - take);
+
                 _db.SaleBatchAllocations.Add(new SaleBatchAllocation
                 {
                     SaleLineId = line.LineId,
@@ -671,26 +769,167 @@ public sealed class InventoryPostingService : IInventoryPostingService
                     Reason = $"Sale {sale.DocumentId}"
                 });
             }
-            if (remaining > 0) return "Insufficient available stock after batch allocation.";
+
+            if (remaining > 0m)
+                return "Insufficient available stock after batch allocation.";
+
             pb.Quantity = Qty(pb.Quantity - line.Quantity);
             pb.InventoryValue = Money(pb.InventoryValue - lineValue);
-            if (pb.Quantity < 0 || pb.InventoryValue < 0) return "Sale would make the warehouse balance negative.";
-            if (pb.Quantity == 0) pb.InventoryValue = 0;
+            if (pb.Quantity < 0m || pb.InventoryValue < 0m)
+                return "Sale would make the warehouse balance negative.";
+            if (pb.Quantity == 0m)
+                pb.InventoryValue = 0m;
             pb.MovementVersion++;
             pb.LastPostingId = posting.PostingId;
             line.WacAtPosting = unitCost;
             line.CogsValue = lineValue;
         }
 
-        // Record the receivable on the same posting as the stock issue. This
-        // keeps stock and customer due in one database transaction.
-        _db.AccountEntries.Add(new AccountEntry
+        // Record the invoice receivable first, then allocate any checkout tender
+        // to it. Both entries, the payment document and the stock issue share the
+        // enclosing serializable transaction: none can commit independently.
+        var invoiceEntry = new AccountEntry
         {
             PostingId = posting.PostingId,
             CustomerId = sale.CustomerId,
             EntryKind = "CustomerInvoice",
             Side = "Debit",
             Amount = Money(sale.TotalAmount)
+        };
+        _db.AccountEntries.Add(invoiceEntry);
+        await _db.SaveChangesAsync();
+
+        if (checkoutAmount > 0m)
+        {
+            var paymentError = await RecordSaleCheckoutReceiptAsync(
+                sale, document, posting, invoiceEntry, checkoutAmount);
+            if (!string.IsNullOrWhiteSpace(paymentError))
+                return paymentError;
+        }
+
+        await _db.SaveChangesAsync();
+        return null;
+    }
+
+    private async Task<string?> RecordSaleCheckoutReceiptAsync(
+        Sale sale,
+        Document saleDocument,
+        Posting salePosting,
+        AccountEntry invoiceEntry,
+        decimal amount)
+    {
+        var method = sale.CheckoutPaymentMethod!;
+        var now = salePosting.PostedUtc;
+        var tendered = method == "Cash"
+            ? Money(sale.CheckoutCashTenderedAmount!.Value)
+            : (decimal?)null;
+        var reference = string.IsNullOrWhiteSpace(sale.CheckoutPaymentReference)
+            ? null
+            : sale.CheckoutPaymentReference.Trim();
+
+        var paymentDocument = new Document
+        {
+            DocumentKind = "Payment",
+            DocumentNo = $"POS-{sale.DocumentId}-{Guid.NewGuid():N}"[..Math.Min(40, $"POS-{sale.DocumentId}-{Guid.NewGuid():N}".Length)],
+            Status = "Paid",
+            CurrentVersionNo = 1,
+            CurrencyCode = saleDocument.CurrencyCode,
+            CreatedByUserId = salePosting.ActorUserId,
+            CreatedUtc = now,
+            CreationRequestId = salePosting.RequestId
+        };
+        _db.Documents.Add(paymentDocument);
+        await _db.SaveChangesAsync();
+
+        var payment = new Payment
+        {
+            DocumentId = paymentDocument.DocumentId,
+            PaymentKind = "CustomerReceipt",
+            CustomerId = sale.CustomerId,
+            AppliedToSaleId = sale.DocumentId,
+            Amount = amount,
+            Method = method,
+            ExternalReference = reference,
+            ExternalEffectiveDate = now.Date,
+            CashTenderedAmount = tendered,
+            CashChangeAmount = tendered.HasValue ? Money(tendered.Value - amount) : null
+        };
+        _db.Payments.Add(payment);
+
+        var paymentSnapshotJson = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            paymentDocument.DocumentId,
+            paymentDocument.DocumentKind,
+            paymentDocument.DocumentNo,
+            paymentDocument.CurrentVersionNo,
+            sale.DocumentId,
+            payment.PaymentKind,
+            payment.CustomerId,
+            payment.AppliedToSaleId,
+            payment.Amount,
+            payment.Method,
+            payment.ExternalReference,
+            payment.ExternalEffectiveDate,
+            payment.CashTenderedAmount,
+            payment.CashChangeAmount
+        });
+        _db.DocumentVersions.Add(new DocumentVersion
+        {
+            DocumentId = paymentDocument.DocumentId,
+            VersionNo = paymentDocument.CurrentVersionNo,
+            PayloadHash = SHA256.HashData(Encoding.UTF8.GetBytes(paymentSnapshotJson)),
+            SnapshotJson = paymentSnapshotJson,
+            CapturedByUserId = salePosting.ActorUserId,
+            CapturedUtc = now
+        });
+
+        var paymentPosting = new Posting
+        {
+            DocumentId = paymentDocument.DocumentId,
+            VersionNo = paymentDocument.CurrentVersionNo,
+            RequestId = salePosting.RequestId,
+            ActorUserId = salePosting.ActorUserId,
+            PostedUtc = now,
+            BusinessDate = now.Date,
+            CorrelationId = salePosting.CorrelationId
+        };
+        _db.Postings.Add(paymentPosting);
+        await _db.SaveChangesAsync();
+
+        var receiptEntry = new AccountEntry
+        {
+            PostingId = paymentPosting.PostingId,
+            CustomerId = sale.CustomerId,
+            EntryKind = "CustomerReceipt",
+            Side = "Credit",
+            Amount = amount
+        };
+        _db.AccountEntries.Add(receiptEntry);
+        await _db.SaveChangesAsync();
+
+        _db.AccountAllocations.Add(new AccountAllocation
+        {
+            CreditEntryId = receiptEntry.AccountEntryId,
+            DebitEntryId = invoiceEntry.AccountEntryId,
+            Amount = amount,
+            AllocationKind = "CustomerReceipt",
+            RequestId = salePosting.RequestId,
+            ActorUserId = salePosting.ActorUserId,
+            AllocatedUtc = now,
+            Reason = $"Walk-in/customer checkout receipt for sale {sale.DocumentId}"
+        });
+
+        _db.PaymentSettlementEvents.Add(new PaymentSettlementEvent
+        {
+            PaymentId = paymentDocument.DocumentId,
+            EventNo = 1,
+            SettlementStatus = "Paid",
+            ExternalReference = reference ?? paymentDocument.DocumentNo,
+            EvidenceReference = method == "Cash"
+                ? "Cash received at sale checkout"
+                : $"{method} reference recorded at sale checkout",
+            RecordedByUserId = salePosting.ActorUserId,
+            RecordedUtc = now
         });
 
         await _db.SaveChangesAsync();
