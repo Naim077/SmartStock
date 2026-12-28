@@ -955,6 +955,10 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, Identi
             .HasPrincipalKey("SupplierId")
             .OnDelete(DeleteBehavior.NoAction);
 
+        modelBuilder.Entity<PaymentReversal>()
+            .HasIndex(x => x.OriginalPaymentId)
+            .IsUnique();
+
         // FK_PaymentReversal_Document
         modelBuilder.Entity<PaymentReversal>()
             .HasOne<Document>()
