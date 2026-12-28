@@ -14,6 +14,13 @@
         </div>
         <div class="page-header-actions">
             <span class="status-pill">@unacknowledgedCount unacknowledged</span>
+            @if (unacknowledgedCount > 0)
+            {
+                <form asp-action="AcknowledgeAll" method="post">
+                    @Html.AntiForgeryToken()
+                    <button class="button button-secondary" type="submit">Acknowledge all</button>
+                </form>
+            }
         </div>
     </header>
 
