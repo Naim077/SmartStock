@@ -83,6 +83,7 @@ public sealed class PaymentAllocationRowViewModel
     public decimal Amount { get; set; }
     public DateTime PostedUtc { get; set; }
     public string AllocationKind { get; set; } = string.Empty;
+    public bool IsReversed { get; set; }
 }
 
 public sealed class RefundObligationRowViewModel
