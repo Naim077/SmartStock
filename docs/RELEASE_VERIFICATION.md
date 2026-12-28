@@ -105,3 +105,12 @@ As of this branch update, the repository changes can be validated by GitHub Acti
 - Mark an alert read and verify the count falls after the redirected page loads. Mark all as read and verify the badge disappears when the count reaches zero.
 - Verify the unread-count endpoint is not cached and is inaccessible to anonymous, Sales Staff and Customer accounts. Verify a Manager/Storekeeper cannot infer unread alerts from unassigned warehouses.
 - Simulate a temporary network failure and verify the badge retains its last known value without breaking navigation.
+
+## 8. AI warehouse-scope regression
+
+- Run `AiWarehouseScopePolicyTests` in the automated test suite.
+- Create a Manager assigned to one warehouse and another active warehouse containing different low-stock and reconciliation alerts. Ask the AI Assistant for an inventory summary and reorder suggestions; it must not count or disclose alerts from the unassigned warehouse.
+- Verify batch-expiry alerts are visible only when the related batch belongs to an assigned warehouse.
+- Verify unknown alert condition-key formats fail closed rather than becoming visible to a partial-warehouse user.
+- Verify business-wide reorder suggestions are shown only when the user's accessible warehouse set covers every active warehouse. Until `ReorderSuggestion` stores a warehouse key, scoped users should receive an explicit unavailable-scope explanation rather than aggregated suggestions.
+- Repeat with Owner access and confirm business-wide results remain available.
