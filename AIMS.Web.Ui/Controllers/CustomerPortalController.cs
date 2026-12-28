@@ -36,6 +36,66 @@ public sealed class CustomerPortalController : Controller
     }
 
     [HttpGet]
+    public async Task<IActionResult> Index()
+    {
+        var customer = await GetLinkedCustomerAsync();
+        if (customer == null)
+            return Forbid();
+
+        var pendingOrders = await _db.CustomerOrderRequests.AsNoTracking()
+            .CountAsync(x => x.CustomerId == customer.CustomerId && x.Status == "Submitted");
+
+        var pendingReturns = await _db.CustomerReturnRequests.AsNoTracking()
+            .CountAsync(x => x.CustomerId == customer.CustomerId && x.Status == "Submitted");
+
+        var invoiceQuery =
+            from sale in _db.Sales.AsNoTracking()
+            join document in _db.Documents.AsNoTracking()
+                on sale.DocumentId equals document.DocumentId
+            where sale.CustomerId == customer.CustomerId &&
+                  document.DocumentKind == "Sale" &&
+                  document.Status == "Posted"
+            select new { Sale = sale, Document = document };
+
+        var postedInvoiceCount = await invoiceQuery.CountAsync();
+        var recentInvoices = await invoiceQuery
+            .OrderByDescending(x => x.Document.CreatedUtc)
+            .Take(5)
+            .Select(x => new CustomerPortalInvoiceRowViewModel
+            {
+                SaleId = x.Sale.DocumentId,
+                InvoiceNumber = string.IsNullOrWhiteSpace(x.Document.DocumentNo)
+                    ? "INV-" + x.Sale.DocumentId
+                    : x.Document.DocumentNo,
+                InvoiceUtc = x.Document.CreatedUtc,
+                Status = x.Document.Status,
+                CurrencyCode = x.Document.CurrencyCode,
+                TotalAmount = x.Sale.TotalAmount
+            })
+            .ToListAsync();
+
+        var ledgerEntries = await _db.AccountEntries.AsNoTracking()
+            .Where(x => x.CustomerId == customer.CustomerId)
+            .Select(x => new { x.Side, x.Amount })
+            .ToListAsync();
+
+        var dueBalance = ledgerEntries.Sum(entry =>
+            entry.Side.Equals("Debit", StringComparison.OrdinalIgnoreCase) ? entry.Amount :
+            entry.Side.Equals("Credit", StringComparison.OrdinalIgnoreCase) ? -entry.Amount : 0m);
+
+        return View(new CustomerPortalDashboardViewModel
+        {
+            CustomerName = customer.Name,
+            PendingOrderRequests = pendingOrders,
+            PendingReturnRequests = pendingReturns,
+            PostedInvoices = postedInvoiceCount,
+            DueBalance = dueBalance,
+            RecentInvoices = recentInvoices,
+            IsReadOnly = !customer.IsActive
+        });
+    }
+
+    [HttpGet]
     public async Task<IActionResult> Products(string? search)
     {
         var customer = await GetLinkedCustomerAsync();
@@ -1113,7 +1173,80 @@ public sealed class CustomerPortalController : Controller
         if (profile == null)
             return null;
 
-        return await _db.Customers.SingleOrDefaultAsync(x => x.UserId == userId);
+        var customer = await _db.Customers.SingleOrDefaultAsync(x => x.UserId == userId);
+        if (customer != null)
+            return customer;
+
+        // Repair Customer-role accounts created before the portal link was added.
+        // Prefer one unlinked business customer with the same email; otherwise
+        // create a new customer record for this self-registered portal account.
+        var identity = await _userManager.FindByIdAsync(userId.ToString());
+        if (identity == null)
+            return null;
+
+        await using var transaction = await _db.Database
+            .BeginTransactionAsync(IsolationLevel.Serializable);
+        try
+        {
+            // Recheck after acquiring the serializable transaction so parallel
+            // first visits cannot create two customer records for one login.
+            customer = await _db.Customers.SingleOrDefaultAsync(x => x.UserId == userId);
+            if (customer != null)
+            {
+                await transaction.CommitAsync();
+                return customer;
+            }
+
+            var normalizedEmail = identity.Email?.Trim().ToUpperInvariant();
+            var matches = string.IsNullOrWhiteSpace(normalizedEmail)
+                ? new List<Customer>()
+                : await _db.Customers
+                    .Where(x => x.UserId == null && !x.IsWalkIn && x.IsActive &&
+                                x.Email != null && x.Email.ToUpper() == normalizedEmail)
+                    .Take(2)
+                    .ToListAsync();
+
+            if (matches.Count > 1)
+            {
+                await transaction.RollbackAsync();
+                return null;
+            }
+
+            if (matches.Count == 1)
+            {
+                customer = matches[0];
+                customer.UserId = userId;
+            }
+            else
+            {
+                customer = new Customer
+                {
+                    Name = string.IsNullOrWhiteSpace(profile.DisplayName)
+                        ? identity.Email ?? identity.UserName ?? "Customer"
+                        : profile.DisplayName,
+                    Email = identity.Email,
+                    CreditLimit = 0m,
+                    IsWalkIn = false,
+                    IsActive = true,
+                    UserId = userId
+                };
+                await _db.Customers.AddAsync(customer);
+            }
+
+            await _db.SaveChangesAsync();
+            await transaction.CommitAsync();
+            return customer;
+        }
+        catch (DbUpdateException)
+        {
+            await transaction.RollbackAsync();
+
+            // Another request may have created the one-to-one link first.
+            if (customer != null && _db.Entry(customer).State != EntityState.Detached)
+                _db.Entry(customer).State = EntityState.Detached;
+
+            return await _db.Customers.SingleOrDefaultAsync(x => x.UserId == userId);
+        }
     }
 
     private async Task<CustomerPortalProfileViewModel> BuildProfileViewModelAsync(Customer customer)
