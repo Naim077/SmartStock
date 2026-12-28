@@ -68,7 +68,7 @@
                     <tr class="sale-line">
                         <td><select name="Lines[@i].ProductId" class="form-control product-select" required>
                             <option value="">Select product</option>
-                            @foreach (var product in products) { <option value="@product.ProductId" selected="@(Model.Lines[i].ProductId == product.ProductId)">@product.Name (@product.Sku)</option> }
+                            @foreach (var product in products) { <option value="@product.ProductId" data-selling-price="@product.SellingUnitPrice.ToString(System.Globalization.CultureInfo.InvariantCulture)" selected="@(Model.Lines[i].ProductId == product.ProductId)">@product.Name (@product.Sku)</option> }
                         </select></td>
                         <td><div class="batch-recommendation page-description" aria-live="polite">Choose a product and quantity to preview batch allocation.</div></td>
                         <td><input name="Lines[@i].Quantity" value="@Model.Lines[i].Quantity" type="number" min="0.01" step="0.01" class="form-control quantity-input" required /></td>
@@ -84,7 +84,7 @@
         <tr class="sale-line">
             <td><select name="Lines[__index__].ProductId" class="form-control product-select" required>
                 <option value="">Select product</option>
-                @foreach (var product in products) { <option value="@product.ProductId">@product.Name (@product.Sku)</option> }
+                @foreach (var product in products) { <option value="@product.ProductId" data-selling-price="@product.SellingUnitPrice.ToString(System.Globalization.CultureInfo.InvariantCulture)">@product.Name (@product.Sku)</option> }
             </select></td>
             <td><div class="batch-recommendation page-description" aria-live="polite">Choose a product and quantity to preview batch allocation.</div></td>
             <td><input name="Lines[__index__].Quantity" value="1" type="number" min="0.01" step="0.01" class="form-control quantity-input" required /></td>
@@ -300,7 +300,15 @@
     body.addEventListener('change', event => {
         const row = event.target.closest('tr.sale-line');
         if (!row) return;
-        if (event.target.matches('.product-select') || event.target.matches('.quantity-input')) {
+        if (event.target.matches('.product-select')) {
+            const selectedOption = event.target.selectedOptions[0];
+            const unitPrice = row.querySelector('[name$=".UnitPrice"]');
+            if (unitPrice && selectedOption?.dataset.sellingPrice !== undefined)
+                unitPrice.value = selectedOption.dataset.sellingPrice;
+            scheduleRecommendation(row);
+            if (customer.selectedOptions[0]?.dataset.isWalkIn === 'true')
+                updateCheckoutMode(true);
+        } else if (event.target.matches('.quantity-input')) {
             scheduleRecommendation(row);
         }
     });
