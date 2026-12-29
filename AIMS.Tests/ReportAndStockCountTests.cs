@@ -728,6 +728,15 @@ public sealed class WalkInCheckoutRulesTests
     }
 
     [Fact]
+    public void ResolveCheckoutPaymentAmount_NegativeNamedCustomerInputIsClampedForModelValidation()
+    {
+        var amount = WalkInCheckoutRules.ResolveCheckoutPaymentAmount(
+            NamedCustomer(), saleTotal: 100m, enteredPaymentAmount: -1m);
+
+        Assert.Equal(0m, amount);
+    }
+
+    [Fact]
     public void IsFullyPaid_WalkInRejectsPartialSettlement()
     {
         Assert.False(WalkInCheckoutRules.IsFullyPaid(
