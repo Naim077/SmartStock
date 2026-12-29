@@ -1,4 +1,4 @@
-﻿@using System.Security.Claims
+@using System.Security.Claims
 @inject AIMS.Facade.Interface.IBusinessSettingsFacade BusinessSettingsFacade
 @inject AIMS.Facade.Interface.IUserProfileFacade UserProfileFacade
 @{
@@ -504,13 +504,30 @@
                 <div class="topbar-actions">
                     @if (User.IsInRole("Owner") || User.IsInRole("Manager") || User.IsInRole("Storekeeper"))
                     {
-                        <a asp-controller="Notifications" asp-action="Index"
-                           class="icon-button notification-button"
-                           data-unread-count-url="@Url.Action("UnreadCount", "Notifications")"
-                           aria-label="Notifications" title="Notifications">
-                            <svg class="icon" aria-hidden="true"><use href="#i-bell"></use></svg>
-                            <span class="notification-count" data-unread-count aria-hidden="true" hidden>0</span>
-                        </a>
+                        <div class="notification-menu" data-notification-menu>
+                            <button type="button" class="icon-button notification-button" id="notification-toggle"
+                                    data-unread-count-url="@Url.Action("UnreadCount", "Notifications")"
+                                    data-preview-url="@Url.Action("Preview", "Notifications")"
+                                    data-index-url="@Url.Action("Index", "Notifications")"
+                                    aria-label="Notifications" title="Notifications"
+                                    aria-expanded="false" aria-controls="notification-popover">
+                                <svg class="icon" aria-hidden="true"><use href="#i-bell"></use></svg>
+                                <span class="notification-count" data-unread-count aria-hidden="true" hidden>0</span>
+                            </button>
+                            <section class="notification-popover" id="notification-popover"
+                                     aria-labelledby="notification-popover-title" hidden>
+                                <header class="notification-popover-header">
+                                    <div><strong id="notification-popover-title">Notifications</strong><span>Inventory updates for your workspace</span></div>
+                                    <span class="notification-popover-count" data-popover-unread>0 unread</span>
+                                </header>
+                                <div class="notification-preview-list" data-notification-preview>
+                                    <div class="notification-preview-loading"><span class="notification-loading-dot"></span><span>Checking for updates…</span></div>
+                                </div>
+                                <footer class="notification-popover-footer">
+                                    <a asp-controller="Notifications" asp-action="Index">View all notifications <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg></a>
+                                </footer>
+                            </section>
+                        </div>
                     }
                     <span class="topbar-divider"></span>
                     <details class="profile-menu">
