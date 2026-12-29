@@ -123,6 +123,7 @@
         !paymentAmount || !paymentMethod || !cashTendered || !reference) return;
 
     let nextRequestId = 0;
+    let previousWalkInMode = false;
     const debounceByRow = new WeakMap();
 
     const renderMessage = (container, message, className = 'page-description') => {
@@ -252,19 +253,32 @@
 
         if (walkIn) {
             const total = calculateSaleTotal();
-            if (forceWalkInAmount || paymentAmount.value === '' || amount <= 0) {
-                paymentAmount.value = total.toFixed(2);
-            }
+            // Walk-in is a protected cash-only system profile. The server
+            // independently enforces full payment and Cash during fulfilment.
+            paymentAmount.value = total.toFixed(2);
             paymentAmount.readOnly = true;
             paymentAmount.required = true;
-            checkoutHelp.textContent = 'Walk-in sales must be paid in full. The server enforces the invoice total and records the receipt atomically with fulfilment.';
-            checkoutNote.textContent = 'Full payment is mandatory. Cash change is calculated from the tendered amount.';
+            [...paymentMethod.options].forEach(option => {
+                option.disabled = option.value !== '' && option.value !== 'Cash';
+            });
+            paymentMethod.value = 'Cash';
+            checkoutHelp.textContent = 'Walk-in sales must be paid in full in cash. The server records the receipt atomically with sale fulfilment.';
+            checkoutNote.textContent = 'Enter the cash tendered; any change is calculated from the invoice total.';
         } else {
+            if (previousWalkInMode) {
+                paymentAmount.value = '0.00';
+                paymentMethod.value = '';
+                cashTendered.value = '';
+                reference.value = '';
+            }
             paymentAmount.readOnly = false;
             paymentAmount.required = false;
+            [...paymentMethod.options].forEach(option => { option.disabled = false; });
             checkoutHelp.textContent = 'You may record a partial payment now. The unpaid balance is checked against the customer credit limit before stock is issued.';
             checkoutNote.textContent = 'Leave the amount at 0.00 to invoice on credit, subject to the customer's available credit limit.';
         }
+
+        previousWalkInMode = walkIn;
 
         const paymentRequired = walkIn || (Number(paymentAmount.value) || 0) > 0;
         paymentMethod.required = paymentRequired;

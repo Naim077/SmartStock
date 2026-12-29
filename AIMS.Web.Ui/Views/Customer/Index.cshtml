@@ -168,9 +168,12 @@
                                                 data-qv-items="@qvPayload">
                                             <svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg>
                                         </button>
-                                        <a asp-controller="Customer" asp-action="Edit" asp-route-id="@customer.CustomerId" title="Edit customer" aria-label="Edit @customer.Name">
-                                            <svg class="icon" aria-hidden="true"><use href="#i-edit"></use></svg>
-                                        </a>
+                                        @if (!customer.IsWalkIn)
+                                        {
+                                            <a asp-controller="Customer" asp-action="Edit" asp-route-id="@customer.CustomerId" title="Edit customer" aria-label="Edit @customer.Name">
+                                                <svg class="icon" aria-hidden="true"><use href="#i-edit"></use></svg>
+                                            </a>
+                                        }
                                         @if (!customer.IsWalkIn && customer.IsActive && !string.IsNullOrWhiteSpace(customer.Email) && !customer.UserId.HasValue)
                                         {
                                             <a asp-controller="Customer" asp-action="Invite" asp-route-id="@customer.CustomerId" title="Invite to customer portal" aria-label="Invite @customer.Name to customer portal">
@@ -197,17 +200,24 @@
                                                 <span class="customer-status active" title="Customer portal account linked">Portal linked</span>
                                             }
                                         }
-                                        <form asp-controller="Customer" asp-action="ToggleStatus" asp-route-id="@customer.CustomerId" method="post">
-                                            @Html.AntiForgeryToken()
-                                            <button type="submit"
-                                                    title="@(customer.IsActive ? "Deactivate" : "Activate") customer"
-                                                    aria-label="@(customer.IsActive ? "Deactivate" : "Activate") @customer.Name"
-                                                    data-confirm="@(customer.IsActive ? $"Deactivate '{customer.Name}'? They will be hidden from new sales." : $"Activate '{customer.Name}'?")"
-                                                    data-confirm-title="@(customer.IsActive ? "Deactivate customer" : "Activate customer")"
-                                                    data-confirm-action="@(customer.IsActive ? "Deactivate" : "Activate")">
-                                                <svg class="icon" aria-hidden="true"><use href="@(customer.IsActive ? "#i-minus" : "#i-check")"></use></svg>
-                                            </button>
-                                        </form>
+                                        @if (!customer.IsWalkIn)
+                                        {
+                                            <form asp-controller="Customer" asp-action="ToggleStatus" asp-route-id="@customer.CustomerId" method="post">
+                                                @Html.AntiForgeryToken()
+                                                <button type="submit"
+                                                        title="@(customer.IsActive ? "Deactivate" : "Activate") customer"
+                                                        aria-label="@(customer.IsActive ? "Deactivate" : "Activate") @customer.Name"
+                                                        data-confirm="@(customer.IsActive ? $"Deactivate '{customer.Name}'? They will be hidden from new sales." : $"Activate '{customer.Name}'?")"
+                                                        data-confirm-title="@(customer.IsActive ? "Deactivate customer" : "Activate customer")"
+                                                        data-confirm-action="@(customer.IsActive ? "Deactivate" : "Activate")">
+                                                    <svg class="icon" aria-hidden="true"><use href="@(customer.IsActive ? "#i-minus" : "#i-check")"></use></svg>
+                                                </button>
+                                            </form>
+                                        }
+                                        else
+                                        {
+                                            <span class="customer-status active" title="Protected cash-only customer; always active">System profile</span>
+                                        }
                                     </div>
                                 </td>
                             </tr>

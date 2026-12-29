@@ -111,6 +111,8 @@ public sealed class PaymentResultViewModel
     public decimal? Amount { get; set; }
     public string Currency { get; set; } = "BDT";
     public long? PaymentDocumentId { get; set; }
+    public long? SaleId { get; set; }
+    public bool IsCustomerPortalPayment { get; set; }
 }
 
 

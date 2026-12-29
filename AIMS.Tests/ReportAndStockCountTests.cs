@@ -697,3 +697,80 @@ public sealed class CustomerCreditLimitRulesTests
             CustomerCreditLimitRules.Assess(0m, 100m, 101m, 500m));
     }
 }
+
+public sealed class WalkInCheckoutRulesTests
+{
+    private static Customer WalkIn() => new()
+    {
+        CustomerId = 1,
+        Name = "Walk-in Customer",
+        IsWalkIn = true,
+        IsActive = true,
+        CreditLimit = 0m
+    };
+
+    private static Customer NamedCustomer() => new()
+    {
+        CustomerId = 2,
+        Name = "Named Customer",
+        IsWalkIn = false,
+        IsActive = true,
+        CreditLimit = 1000m
+    };
+
+    [Fact]
+    public void ResolveCheckoutPaymentAmount_WalkInAlwaysRequiresFullSaleTotal()
+    {
+        var amount = WalkInCheckoutRules.ResolveCheckoutPaymentAmount(
+            WalkIn(), saleTotal: 125.50m, enteredPaymentAmount: 10m);
+
+        Assert.Equal(125.50m, amount);
+    }
+
+    [Fact]
+    public void ResolveCheckoutPaymentAmount_NegativeNamedCustomerInputIsClampedForModelValidation()
+    {
+        var amount = WalkInCheckoutRules.ResolveCheckoutPaymentAmount(
+            NamedCustomer(), saleTotal: 100m, enteredPaymentAmount: -1m);
+
+        Assert.Equal(0m, amount);
+    }
+
+    [Fact]
+    public void IsFullyPaid_WalkInRejectsPartialSettlement()
+    {
+        Assert.False(WalkInCheckoutRules.IsFullyPaid(
+            WalkIn(), saleTotal: 100m, checkoutPaymentAmount: 99.99m));
+        Assert.True(WalkInCheckoutRules.IsFullyPaid(
+            WalkIn(), saleTotal: 100m, checkoutPaymentAmount: 100m));
+    }
+
+    [Theory]
+    [InlineData("Cash", true)]
+    [InlineData("BankTransfer", false)]
+    [InlineData("Cheque", false)]
+    [InlineData(null, false)]
+    public void IsValidPaymentMethod_WalkInIsCashOnly(string? method, bool expected)
+    {
+        Assert.Equal(expected, WalkInCheckoutRules.IsValidPaymentMethod(WalkIn(), method));
+    }
+
+    [Theory]
+    [InlineData("Cash", true)]
+    [InlineData("BankTransfer", true)]
+    [InlineData("Cheque", true)]
+    [InlineData(null, false)]
+    public void IsValidPaymentMethod_NamedCustomerKeepsSupportedMethods(string? method, bool expected)
+    {
+        Assert.Equal(expected, WalkInCheckoutRules.IsValidPaymentMethod(NamedCustomer(), method));
+    }
+
+    [Fact]
+    public void ResolveCheckoutPaymentAmount_NamedCustomerCanPayPartNow()
+    {
+        var amount = WalkInCheckoutRules.ResolveCheckoutPaymentAmount(
+            NamedCustomer(), saleTotal: 125.50m, enteredPaymentAmount: 25m);
+
+        Assert.Equal(25m, amount);
+    }
+}

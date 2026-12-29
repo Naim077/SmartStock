@@ -488,6 +488,7 @@ public sealed class CustomerPortalController : Controller
             TotalAmount = record.Sale.TotalAmount,
             DueAmount = dueAmount,
             IsReadOnly = !customer.IsActive,
+            OnlinePaymentConfigured = _sslCommerz.IsConfigured,
             Lines = lines
         });
     }

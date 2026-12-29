@@ -216,9 +216,13 @@ public class SalesController : Controller
         var warehouses = (List<Warehouse>)ViewBag.Warehouses;
         var defaultWarehouseId = await GetDefaultWarehouseIdAsync(warehouses);
 
+        var customers = (List<Customer>)ViewBag.Customers;
+        var walkInCustomerId = customers.FirstOrDefault(x => x.IsWalkIn)?.CustomerId ?? 0L;
+
         return View(new SaleEntryViewModel
         {
             WarehouseId = defaultWarehouseId,
+            CustomerId = walkInCustomerId,
             Lines = new List<SaleEntryLineViewModel> { new() }
         });
     }
@@ -814,15 +818,15 @@ public class SalesController : Controller
             return;
         }
 
-        // Walk-in accounts cannot carry a receivable. Their full invoice amount
-        // is settled as part of the sale-posting transaction.
-        if (customer.IsWalkIn)
-            model.CheckoutPaymentAmount = saleTotal;
-        else if (model.CheckoutPaymentAmount < 0m || model.CheckoutPaymentAmount > saleTotal)
+        // Walk-in is a protected cash-only system account: ignore any partial
+        // amount posted by the browser and settle the complete sale at the counter.
+        if (!customer.IsWalkIn &&
+            (model.CheckoutPaymentAmount < 0m || model.CheckoutPaymentAmount > saleTotal))
             ModelState.AddModelError(nameof(model.CheckoutPaymentAmount),
                 $"Checkout payment must be between 0.00 and the invoice total ({saleTotal:N2}).");
 
-        var paymentAmount = customer.IsWalkIn ? saleTotal : Money(model.CheckoutPaymentAmount);
+        var paymentAmount = WalkInCheckoutRules.ResolveCheckoutPaymentAmount(
+            customer, saleTotal, model.CheckoutPaymentAmount);
         if (paymentAmount <= 0m)
         {
             model.CheckoutPaymentAmount = 0m;
@@ -832,10 +836,12 @@ public class SalesController : Controller
             return;
         }
 
-        if (model.CheckoutPaymentMethod is not ("Cash" or "BankTransfer" or "Cheque"))
+        if (!WalkInCheckoutRules.IsValidPaymentMethod(customer, model.CheckoutPaymentMethod))
         {
             ModelState.AddModelError(nameof(model.CheckoutPaymentMethod),
-                "Select Cash, Bank Transfer, or Cheque for the checkout payment.");
+                customer.IsWalkIn
+                    ? "Walk-in sales are cash-only and must be paid in full at the counter."
+                    : "Select a valid checkout payment method.");
             return;
         }
 
@@ -1077,7 +1083,8 @@ public class SalesController : Controller
         ViewBag.Warehouses = await GetAccessibleWarehousesAsync();
         ViewBag.Customers = (await _customerFacade.GetCustomersAsync())
             .Where(x => x.IsActive)
-            .OrderBy(x => x.Name)
+            .OrderByDescending(x => x.IsWalkIn)
+            .ThenBy(x => x.Name)
             .ToList();
         ViewBag.Products = (await _productFacade.GetProductsAsync())
             .Where(x => x.IsActive)

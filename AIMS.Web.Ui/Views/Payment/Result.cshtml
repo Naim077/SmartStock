@@ -1,29 +1,53 @@
 @model AIMS.Web.Ui.Models.PaymentResultViewModel
 @{
     ViewData["Title"] = Model.Title;
-    Layout = "_PrivateLayout";
+    Layout = "_Layout";
 }
-<main class="main-content" id="main-content">
-    <section class="card" style="padding:32px;max-width:640px;margin:40px auto;text-align:center">
-        <div style="font-size:14px;font-weight:700;letter-spacing:0.08em;color:@(Model.Succeeded ? "#1e7e34" : "#b02a37");margin-bottom:8px">
+<main class="public-main">
+    <section class="public-error-card payment-result-card" style="max-width:680px;margin:38px auto;text-align:center">
+        <div class="payment-result-status @(Model.Succeeded ? "is-success" : Model.Status == "HeldForReview" ? "is-pending" : "is-failed")">
             @Model.Status.ToUpperInvariant()
         </div>
-        <h1 style="margin-bottom:12px">@Model.Title</h1>
-        <p class="page-description" style="margin-bottom:20px">@Model.Message</p>
+        <h1>@Model.Title</h1>
+        <p class="page-description" style="margin:0 auto 22px;max-width:520px">@Model.Message</p>
         @if (!string.IsNullOrWhiteSpace(Model.TransactionId))
         {
-            <p><strong>Transaction ID:</strong> @Model.TransactionId</p>
+            <p><strong>Transaction ID:</strong> <span class="tnum">@Model.TransactionId</span></p>
         }
         @if (Model.Amount.HasValue)
         {
             <p><strong>Amount:</strong> @Model.Currency @Model.Amount.Value.ToString("N2")</p>
         }
-        <div class="page-actions" style="justify-content:center;margin-top:24px">
-            @if (Model.PaymentDocumentId.HasValue)
+        <div class="page-actions" style="justify-content:center;margin-top:26px">
+            @if (Model.SaleId.HasValue && Model.IsCustomerPortalPayment)
             {
-                <a asp-controller="Payment" asp-action="Details" asp-route-id="@Model.PaymentDocumentId.Value" class="button button-primary">View receipt</a>
+                <a asp-controller="CustomerPortal" asp-action="Invoice" asp-route-id="@Model.SaleId.Value" class="button button-primary">Return to my invoice</a>
             }
-            <a asp-controller="Payment" asp-action="Index" class="button button-secondary">All payments</a>
+            else if (Model.SaleId.HasValue && (User.IsInRole("Owner") || User.IsInRole("Manager") || User.IsInRole("Sales Staff")))
+            {
+                <a asp-controller="Sales" asp-action="Invoice" asp-route-id="@Model.SaleId.Value" class="button button-primary">View sale invoice</a>
+            }
+            else if (Model.SaleId.HasValue)
+            {
+                <a asp-controller="Account" asp-action="Login" asp-route-returnUrl="@Url.Action("Invoice", "CustomerPortal", new { id = Model.SaleId.Value })" class="button button-primary">Sign in to view invoice</a>
+            }
+
+            @if (Model.PaymentDocumentId.HasValue && (User.IsInRole("Owner") || User.IsInRole("Manager") || User.IsInRole("Sales Staff")))
+            {
+                <a asp-controller="Payment" asp-action="Details" asp-route-id="@Model.PaymentDocumentId.Value" class="button button-secondary">View receipt record</a>
+            }
+            <a asp-controller="Home" asp-action="Index" class="button button-secondary">SmartStock home</a>
         </div>
     </section>
 </main>
+@section Styles {
+    <style>
+        .payment-result-card { border-radius:18px; box-shadow:var(--shadow); }
+        .payment-result-status { display:inline-flex; margin-bottom:12px; padding:6px 11px; border-radius:99px; background:var(--surface-soft); color:var(--muted); font-size:10px; font-weight:800; letter-spacing:1.2px; }
+        .payment-result-status.is-success { background:#dcfce7; color:#166534; }
+        .payment-result-status.is-pending { background:#fef3c7; color:#92400e; }
+        .payment-result-status.is-failed { background:#fee2e2; color:#991b1b; }
+        .payment-result-card h1 { margin-bottom:10px; font-size:clamp(27px,4vw,38px); }
+        .tnum { font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+    </style>
+}

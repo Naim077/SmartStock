@@ -306,6 +306,13 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, Identi
             .IsUnique()
             .HasFilter("[UserId] IS NOT NULL");
 
+        // The business has exactly one protected cash-only Walk-in customer.
+        // Historical sales continue to reference the same system customer record.
+        modelBuilder.Entity<Customer>()
+            .HasIndex(x => x.IsWalkIn)
+            .IsUnique()
+            .HasFilter("[IsWalkIn] = 1");
+
 
         modelBuilder.Entity<CustomerReturnRequest>()
             .HasOne<Customer>()

@@ -124,6 +124,7 @@ public sealed class CustomerPortalInvoiceViewModel
     public decimal TotalAmount { get; set; }
     public decimal DueAmount { get; set; }
     public bool IsReadOnly { get; set; }
+    public bool OnlinePaymentConfigured { get; set; }
     public List<CustomerPortalInvoiceLineViewModel> Lines { get; set; } = new();
 }
 
