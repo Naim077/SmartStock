@@ -90,6 +90,92 @@
     window.SSUI = SSUI;
 
     $(function () {
+        // Header notification popover: load scoped previews only when the bell is opened.
+        const notificationMenu = document.querySelector('[data-notification-menu]');
+        if (notificationMenu) {
+            const toggle = notificationMenu.querySelector('#notification-toggle');
+            const popover = notificationMenu.querySelector('#notification-popover');
+            const preview = notificationMenu.querySelector('[data-notification-preview]');
+            const unreadLabel = notificationMenu.querySelector('[data-popover-unread]');
+            let previewLoaded = false;
+            let previewRequest = null;
+
+            const closePopover = () => {
+                popover.hidden = true;
+                toggle.setAttribute('aria-expanded', 'false');
+            };
+            const loadPreview = async () => {
+                if (previewLoaded || previewRequest) return previewRequest;
+                previewRequest = (async () => {
+                    preview.textContent = 'Checking for updates…';
+                    try {
+                        const response = await fetch(toggle.dataset.previewUrl, {
+                            credentials: 'same-origin',
+                            cache: 'no-store',
+                            headers: { 'Accept': 'application/json' }
+                        });
+                        if (!response.ok) throw new Error('Unable to load notifications.');
+                        const data = await response.json();
+                        const items = Array.isArray(data.items) ? data.items : [];
+                        unreadLabel.textContent = Math.max(0, Number(data.unreadCount) || 0) + ' unread';
+                        preview.replaceChildren();
+                        if (!items.length) {
+                            const empty = document.createElement('div');
+                            empty.className = 'notification-preview-empty';
+                            const title = document.createElement('strong');
+                            title.textContent = 'You are all caught up';
+                            const detail = document.createElement('div');
+                            detail.textContent = 'No active inventory alerts.';
+                            empty.append(title, detail);
+                            preview.append(empty);
+                        } else {
+                            items.forEach(item => {
+                                const link = document.createElement('a');
+                                link.className = 'notification-preview-item' + (item.isRead ? '' : ' is-unread');
+                                link.href = toggle.dataset.indexUrl;
+                                const dot = document.createElement('span');
+                                dot.className = 'notification-preview-dot';
+                                dot.setAttribute('aria-hidden', 'true');
+                                const copy = document.createElement('span');
+                                copy.className = 'notification-preview-copy';
+                                const title = document.createElement('strong');
+                                title.textContent = item.title || 'Inventory alert';
+                                const message = document.createElement('span');
+                                message.textContent = item.message || '';
+                                const time = document.createElement('time');
+                                time.textContent = item.raisedAt || '';
+                                copy.append(title, message, time);
+                                link.append(dot, copy);
+                                preview.append(link);
+                            });
+                        }
+                        previewLoaded = true;
+                    } catch {
+                        preview.textContent = 'Notifications could not be loaded. Open the notification centre to retry.';
+                        previewLoaded = false;
+                    } finally {
+                        previewRequest = null;
+                    }
+                })();
+                return previewRequest;
+            };
+            toggle.addEventListener('click', async () => {
+                const opening = popover.hidden;
+                popover.hidden = !opening;
+                toggle.setAttribute('aria-expanded', String(opening));
+                if (opening) await loadPreview();
+            });
+            document.addEventListener('click', event => {
+                if (!notificationMenu.contains(event.target)) closePopover();
+            });
+            document.addEventListener('keydown', event => {
+                if (event.key === 'Escape' && !popover.hidden) {
+                    closePopover();
+                    toggle.focus();
+                }
+            });
+        }
+
         // Keep the employee notification badge fresh without a full page reload.
         const notificationButton = document.querySelector('[data-unread-count-url]');
         if (notificationButton) {
