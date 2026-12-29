@@ -95,13 +95,15 @@ public sealed class CustomerPortalController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Products(string? search, int page = 1)
+    public async Task<IActionResult> Products(string? search, long? categoryId, int page = 1)
     {
         var customer = await GetLinkedCustomerAsync();
         if (customer == null)
             return Forbid();
 
         ViewBag.IsReadOnly = !customer.IsActive;
+        ViewBag.SearchTerm = search?.Trim();
+        ViewBag.SelectedCategoryId = categoryId;
 
         const int pageSize = 12;
         var productQuery = _db.Products.AsNoTracking().Where(x => x.IsActive);
@@ -109,15 +111,28 @@ public sealed class CustomerPortalController : Controller
         {
             search = search.Trim();
             productQuery = productQuery.Where(x =>
-                x.Name.Contains(search) || x.Sku.Contains(search));
+                x.Name.Contains(search) || x.Sku.Contains(search) ||
+                (x.Barcode != null && x.Barcode.Contains(search)));
+        }
+
+        if (categoryId.HasValue && categoryId.Value > 0)
+        {
+            productQuery = productQuery.Where(x => x.CategoryId == categoryId.Value);
         }
 
         var totalProducts = await productQuery.CountAsync();
+        ViewBag.ResultCount = totalProducts;
+        ViewBag.CategoryOptions = await _db.Categories.AsNoTracking()
+            .OrderBy(x => x.Name)
+            .Select(x => new { x.CategoryId, x.Name })
+            .ToListAsync();
+
         page = NormalizePage(page, totalProducts, pageSize);
         SetPagination(page, pageSize, totalProducts, nameof(Products),
             new Dictionary<string, string>
             {
-                ["search"] = search ?? string.Empty
+                ["search"] = search ?? string.Empty,
+                ["categoryId"] = categoryId?.ToString() ?? string.Empty
             });
 
         var products = await productQuery
@@ -151,6 +166,7 @@ public sealed class CustomerPortalController : Controller
             CategoryName = categories.GetValueOrDefault(product.CategoryId, "Unassigned"),
             Unit = product.BaseUnit,
             SellingPrice = product.SellingUnitPrice,
+            ImageAssetReference = product.ImageAssetReference,
             IsInStock = availableProductIds.Contains(product.ProductId)
         }).ToList());
     }
@@ -212,14 +228,28 @@ public sealed class CustomerPortalController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> NewOrderRequest()
+    public async Task<IActionResult> NewOrderRequest(long? productId)
     {
         var customer = await GetLinkedCustomerAsync();
         if (customer == null || !customer.IsActive)
             return Forbid();
 
         await LoadOrderRequestProductsAsync();
-        return View(new CustomerOrderRequestEntryViewModel { RequestKey = Guid.NewGuid() });
+
+        var selectedProductId = productId.HasValue &&
+            await _db.Products.AsNoTracking().AnyAsync(x =>
+                x.ProductId == productId.Value && x.IsActive)
+                    ? productId.Value
+                    : 0L;
+
+        return View(new CustomerOrderRequestEntryViewModel
+        {
+            RequestKey = Guid.NewGuid(),
+            Lines = new List<CustomerOrderRequestLineInputViewModel>
+            {
+                new() { ProductId = selectedProductId, Quantity = 1m }
+            }
+        });
     }
 
     [HttpPost]

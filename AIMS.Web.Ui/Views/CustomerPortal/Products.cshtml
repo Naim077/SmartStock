@@ -1,60 +1,188 @@
 @model List<AIMS.Web.Ui.Models.CustomerPortalProductViewModel>
 @{
-    ViewData["Title"] = "Products";
+    ViewData["Title"] = "Shop products";
     Layout = "_PrivateLayout";
+    var searchTerm = ViewBag.SearchTerm as string ?? string.Empty;
+    var selectedCategoryId = (long?)ViewBag.SelectedCategoryId;
+    var resultCount = (int?)ViewBag.ResultCount ?? Model.Count;
+    var isReadOnly = ViewBag.IsReadOnly == true;
+
+    bool IsSafeImageUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return false;
+        var trimmed = url.Trim();
+        if (trimmed.StartsWith("/", StringComparison.Ordinal) && !trimmed.StartsWith("//", StringComparison.Ordinal)) return true;
+        return Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) &&
+               (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+    }
 }
-<main class="main-content" id="main-content">
-    <section class="page-heading">
-        <div><span class="eyebrow">CUSTOMER PORTAL</span><h1>Product catalogue</h1><p class="page-description">Browse products and customer selling prices. Availability is shown without exposing stock quantities.</p></div>
-    </section>
-    <div class="page-actions" style="margin-bottom:16px">
-        @if (ViewBag.IsReadOnly != true)
-        {
-            <a asp-action="NewOrderRequest" class="button button-primary">Request an order</a>
-        }
-        <a asp-action="OrderRequests" class="button button-secondary">My order requests</a>
-    </div>
-    <section class="card">
-        <form method="get" asp-action="Products" class="toolbar">
-            <div class="toolbar-left">
-                <label class="sr-only" for="customer-product-search">Search products</label>
-                <div class="search-field"><svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg><input id="customer-product-search" name="search" value="@Context.Request.Query["search"]" placeholder="Search products" /></div>
+<main class="main-content customer-storefront" id="main-content">
+    <section class="storefront-hero">
+        <div class="storefront-hero-copy">
+            <span class="storefront-kicker"><span class="storefront-kicker-dot"></span> CUSTOMER SHOP</span>
+            <h1>Find what you need.<br /><span>We'll take it from here.</span></h1>
+            <p>Explore the current catalogue, check availability and build an order request. Our team confirms stock and delivery before your order is finalised.</p>
+            <div class="storefront-hero-actions">
+                <a href="#catalogue" class="button button-primary">Explore products <svg class="icon" aria-hidden="true"><use href="#i-arrow-down-right"></use></svg></a>
+                <a asp-action="OrderRequests" class="storefront-text-link">Track my orders <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"></use></svg></a>
             </div>
-            <div class="toolbar-right"><button class="button button-secondary" type="submit">Search</button></div>
+        </div>
+        <div class="storefront-hero-art" aria-hidden="true">
+            <div class="storefront-art-glow"></div>
+            <div class="storefront-art-ring storefront-art-ring-one"></div>
+            <div class="storefront-art-ring storefront-art-ring-two"></div>
+            <div class="storefront-art-box">
+                <svg viewBox="0 0 112 112" fill="none">
+                    <path d="M56 8 98 29v54L56 104 14 83V29L56 8Z" stroke="currentColor" stroke-width="2.5"/>
+                    <path d="m14 29 42 22 42-22M56 51v53M35 18l42 22" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>
+                    <path d="m36 68 12 7 28-15" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+            </div>
+            <div class="storefront-art-label storefront-art-label-top"><span></span> Curated catalogue</div>
+            <div class="storefront-art-label storefront-art-label-bottom">Browse · Request · Receive</div>
+        </div>
+        <div class="storefront-hero-footnote"><span>01 / CATALOGUE</span><span>Product availability is updated from posted stock.</span></div>
+    </section>
+
+    @if (isReadOnly)
+    {
+        <div class="notice notice-warning" role="status">Your customer account is inactive. You can browse the catalogue, but new order requests are disabled.</div>
+    }
+
+    <section class="storefront-catalogue" id="catalogue">
+        <div class="storefront-section-heading">
+            <div>
+                <span class="eyebrow">THE SMARTSTOCK COLLECTION</span>
+                <h2>Browse products</h2>
+                <p>Find an item and add it to your order request.</p>
+            </div>
+            <a asp-action="OrderRequests" class="button button-secondary storefront-orders-link">
+                <svg class="icon" aria-hidden="true"><use href="#i-cart"></use></svg>
+                My order requests
+            </a>
+        </div>
+
+        <form method="get" asp-action="Products" class="storefront-filter-bar" role="search">
+            <label class="storefront-search-box" for="customer-product-search">
+                <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
+                <input id="customer-product-search" type="search" name="search" value="@searchTerm" placeholder="Search by product, SKU or barcode..." />
+            </label>
+            <label class="storefront-category-select" for="customer-product-category">
+                <span>Category</span>
+                <select id="customer-product-category" name="categoryId">
+                    <option value="">All categories</option>
+                    @foreach (var category in ViewBag.CategoryOptions)
+                    {
+                        <option value="@category.CategoryId" selected="@(selectedCategoryId == (long)category.CategoryId)">@category.Name</option>
+                    }
+                </select>
+            </label>
+            <button type="submit" class="button button-primary storefront-filter-button">
+                <svg class="icon" aria-hidden="true"><use href="#i-filter"></use></svg>
+                Filter
+            </button>
+            @if (!string.IsNullOrWhiteSpace(searchTerm) || selectedCategoryId.HasValue)
+            {
+                <a asp-action="Products" class="storefront-clear-link">Clear filters</a>
+            }
         </form>
+
+        <div class="storefront-results-row">
+            <p><strong>@resultCount</strong> @(resultCount == 1 ? "product" : "products") found</p>
+            <span>Prices are shown in your customer catalogue</span>
+        </div>
+
         @if (!Model.Any())
         {
-            <div class="empty-state"><strong>No products available</strong><p>There are no active products to display at this time.</p></div>
+            <div class="storefront-empty-state">
+                <div class="storefront-empty-icon"><svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg></div>
+                <h3>No matching products</h3>
+                <p>Try a different search term or select another category.</p>
+                <a asp-action="Products" class="button button-secondary">View all products</a>
+            </div>
         }
         else
         {
-            <div class="table-wrap" role="region" aria-label="Customer product catalogue" tabindex="0">
-                <table class="data-table">
-                    <thead><tr><th scope="col">Product</th><th scope="col">Category</th><th scope="col">Unit</th><th scope="col">Your price</th><th scope="col">Availability</th></tr></thead>
-                    <tbody>
-                    @foreach (var product in Model)
-                    {
-                        <tr>
-                            <td><strong class="cell-title">@product.Name</strong></td>
-                            <td>@product.CategoryName</td>
-                            <td>@product.Unit</td>
-                            <td class="tnum">৳ @product.SellingPrice.ToString("N2")</td>
-                            <td>
-                                @if (product.IsInStock)
+            <div class="storefront-product-grid">
+                @foreach (var product in Model)
+                {
+                    var hasImage = IsSafeImageUrl(product.ImageAssetReference);
+                    <article class="storefront-product-card">
+                        <div class="storefront-product-visual storefront-product-tone-@(product.ProductId % 4) @(hasImage ? "has-photo" : string.Empty)">
+                            <span class="storefront-product-category">@product.CategoryName</span>
+                            @if (hasImage)
+                            {
+                                <img class="storefront-product-image" src="@product.ImageAssetReference" alt="@product.Name" loading="lazy"
+                                     onerror="this.hidden=true;this.parentElement.classList.remove('has-photo');this.nextElementSibling.hidden=false;" />
+                            }
+                            <div class="storefront-product-mark" aria-hidden="true" hidden="@(hasImage ? "hidden" : null)">
+                                <svg viewBox="0 0 72 72" fill="none">
+                                    <path d="m36 7 26 13v32L36 65 10 52V20L36 7Z" stroke="currentColor" stroke-width="2"/>
+                                    <path d="m10 20 26 14 26-14M36 34v31" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+                                    <path d="m25 15 26 14" stroke="currentColor" stroke-width="2" opacity=".6"/>
+                                </svg>
+                            </div>
+                            <span class="storefront-product-monogram" hidden="@(hasImage ? "hidden" : null)">@((product.Name.Length > 0 ? product.Name.Substring(0, Math.Min(2, product.Name.Length)) : "SS").ToUpperInvariant())</span>
+                            @if (product.IsInStock)
+                            {
+                                <span class="storefront-stock-pill is-available"><span></span> Available</span>
+                            }
+                            else
+                            {
+                                <span class="storefront-stock-pill is-unavailable"><span></span> Unavailable</span>
+                            }
+                        </div>
+                        <div class="storefront-product-content">
+                            <div class="storefront-product-copy">
+                                <span class="storefront-product-overline">SMARTSTOCK PRODUCT</span>
+                                <h3 title="@product.Name">@product.Name</h3>
+                                <p>Sold per @product.Unit</p>
+                            </div>
+                            <div class="storefront-product-price-row">
+                                <div>
+                                    <span class="storefront-price-caption">Your price</span>
+                                    <strong>৳ @product.SellingPrice.ToString("N2")</strong>
+                                </div>
+                                <span class="storefront-price-unit">/ @product.Unit</span>
+                            </div>
+                            <div class="storefront-product-footer">
+                                @if (product.IsInStock && !isReadOnly)
                                 {
-                                    <span class="status status-success">In stock</span>
+                                    <a asp-action="NewOrderRequest" asp-route-productId="@product.ProductId" class="button button-primary storefront-add-button">
+                                        <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
+                                        Add to order
+                                    </a>
+                                }
+                                else if (!product.IsInStock)
+                                {
+                                    <span class="storefront-unavailable-note">Currently unavailable</span>
                                 }
                                 else
                                 {
-                                    <span class="status status-danger">Out of stock</span>
+                                    <span class="storefront-unavailable-note">Requests are disabled</span>
                                 }
-                            </td>
-                        </tr>
-                    }
-                    </tbody>
-                </table>
+                            </div>
+                        </div>
+                    </article>
+                }
             </div>
         }
+        @await Html.PartialAsync("_Pagination", (AIMS.Web.Ui.Models.PaginationViewModel)ViewBag.Pagination)
     </section>
-    @await Html.PartialAsync("_Pagination", (AIMS.Web.Ui.Models.PaginationViewModel)ViewBag.Pagination)
+
+    <section class="storefront-how-it-works" aria-label="How customer ordering works">
+        <div>
+            <span class="eyebrow">A SIMPLE ORDERING FLOW</span>
+            <h2>From catalogue to delivery.</h2>
+            <p>Your order is checked by the SmartStock team before it becomes a confirmed sale.</p>
+        </div>
+        <ol class="storefront-steps">
+            <li><span>01</span><div><strong>Choose products</strong><p>Browse and add items to a request.</p></div></li>
+            <li><span>02</span><div><strong>Staff review</strong><p>Availability, current price and delivery are confirmed.</p></div></li>
+            <li><span>03</span><div><strong>Invoice & payment</strong><p>Pay from your confirmed invoice when it is ready.</p></div></li>
+        </ol>
+    </section>
 </main>
+@section Styles {
+    <link rel="stylesheet" href="~/css/customer-storefront.css" asp-append-version="true" />
+}
