@@ -14,10 +14,12 @@ public static class WalkInCheckoutRules
         decimal enteredPaymentAmount)
     {
         ArgumentNullException.ThrowIfNull(customer);
-        if (saleTotal < 0m || (!customer.IsWalkIn && enteredPaymentAmount < 0m))
-            throw new ArgumentOutOfRangeException(nameof(saleTotal), "Checkout amounts cannot be negative.");
+        if (saleTotal < 0m)
+            throw new ArgumentOutOfRangeException(nameof(saleTotal), "The sale total cannot be negative.");
 
-        return Money(customer.IsWalkIn ? saleTotal : enteredPaymentAmount);
+        // A negative amount is still rejected by the controller's model validation;
+        // clamp here so validation can return the form instead of throwing mid-request.
+        return Money(customer.IsWalkIn ? saleTotal : Math.Max(0m, enteredPaymentAmount));
     }
 
     public static bool RequiresFullCashPayment(Customer customer)
