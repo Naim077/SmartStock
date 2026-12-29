@@ -185,8 +185,44 @@ public class AccountController : Controller
 
     [HttpGet]
     [AllowAnonymous]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> Login(string? returnUrl = null)
     {
+        // Prevent browsers and intermediate caches from restoring a stale login page
+        // after the user has authenticated and then presses Back.
+        Response.Headers.CacheControl = "no-store, no-cache, must-revalidate, max-age=0";
+        Response.Headers.Pragma = "no-cache";
+        Response.Headers.Expires = "0";
+
+        // If a valid authentication cookie already exists, never show the login form
+        // again. Send the user to the correct portal (or the originally requested page).
+        if (User.Identity?.IsAuthenticated == true)
+        {
+            var currentUser = await _userManager.GetUserAsync(User);
+            if (currentUser != null)
+            {
+                var profile = await _context.UserProfiles.AsNoTracking()
+                    .SingleOrDefaultAsync(x => x.UserId == currentUser.Id);
+
+                if (profile?.IsActive == true)
+                {
+                    if (profile.MustChangePassword)
+                        return RedirectToAction(nameof(ChangePassword));
+
+                    if (await _userManager.IsInRoleAsync(currentUser, "Customer"))
+                        return RedirectToAction("Index", "CustomerPortal");
+
+                    if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
+                        return LocalRedirect(returnUrl);
+
+                    return RedirectToAction("Index", "Dashboard");
+                }
+            }
+
+            // A stale or unlinked principal must not be treated as an authenticated user.
+            await _signInManager.SignOutAsync();
+        }
+
         ViewData["ReturnUrl"] = returnUrl;
         await SetRegistrationAvailabilityAsync();
         return View();
