@@ -166,6 +166,7 @@ public sealed class CustomerPortalController : Controller
             CategoryName = categories.GetValueOrDefault(product.CategoryId, "Unassigned"),
             Unit = product.BaseUnit,
             SellingPrice = product.SellingUnitPrice,
+            ImageAssetReference = product.ImageAssetReference,
             IsInStock = availableProductIds.Contains(product.ProductId)
         }).ToList());
     }
