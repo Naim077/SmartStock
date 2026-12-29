@@ -204,6 +204,50 @@ public sealed class StockCountSessionLineViewModelTests
 public sealed class StockAdjustmentValuationCalculatorTests
 {
     [Fact]
+    public void NewAdjustmentViewModel_DefaultsToCorrectionRatherThanPhysicalCount()
+    {
+        var model = new AIMS.Web.Ui.Models.StockAdjustmentViewModel();
+
+        Assert.Equal("Correction", model.ChangeKind);
+    }
+
+    [Fact]
+    public void PositiveAdjustment_WithExistingQuantityButZeroCarryingValue_UsesDefaultPurchaseCost()
+    {
+        var lines = new[]
+        {
+            new StockAdjustmentValuationLine(2m, null, null)
+        };
+
+        var succeeded = StockAdjustmentValuationCalculator.TryCalculate(
+            5m, 0m, 7.5m, lines, out var result, out var error);
+
+        Assert.True(succeeded, error);
+        Assert.NotNull(result);
+        Assert.Equal(7m, result!.EndingQuantity);
+        Assert.Equal(15m, result.EndingInventoryValue);
+        Assert.Equal(7.5m, result.UnitCosts.Single());
+        Assert.Equal(15m, result.LineValueDeltas.Single());
+    }
+
+    [Fact]
+    public void PositiveAdjustment_FromZeroStock_AllowsExplicitCostWhenProductHasNoDefaultCost()
+    {
+        var lines = new[]
+        {
+            new StockAdjustmentValuationLine(3m, 12.5m, null)
+        };
+
+        var succeeded = StockAdjustmentValuationCalculator.TryCalculate(
+            0m, 0m, 0m, lines, out var result, out var error);
+
+        Assert.True(succeeded, error);
+        Assert.NotNull(result);
+        Assert.Equal(37.5m, result!.EndingInventoryValue);
+        Assert.Equal(12.5m, result.UnitCosts.Single());
+    }
+
+    [Fact]
     public void BucketTransferAcrossLines_PreservesAggregateQuantityAndInventoryValue()
     {
         // Moving the last 10 available units into Damaged must not temporarily

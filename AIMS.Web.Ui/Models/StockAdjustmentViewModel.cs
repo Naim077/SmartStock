@@ -10,7 +10,7 @@ public class StockAdjustmentViewModel
     public long WarehouseId { get; set; }
 
     [Required, StringLength(100)]
-    public string ChangeKind { get; set; } = "CountAdjustment";
+    public string ChangeKind { get; set; } = "Correction";
 
     [Required, StringLength(1000)]
     public string Reason { get; set; } = string.Empty;
@@ -37,4 +37,8 @@ public class StockAdjustmentLineViewModel
 
     [Range(typeof(decimal), "0", "999999999")]
     public decimal? CountedQuantity { get; set; }
+
+    // Optional override used when a positive adjustment has no existing WAC/default cost.
+    [Range(typeof(decimal), "0.01", "999999999", ErrorMessage = "Unit cost must be greater than zero.")]
+    public decimal? ApprovedUnitCost { get; set; }
 }

@@ -226,6 +226,7 @@ public class StockController : Controller
         return View(new StockAdjustmentViewModel
         {
             WarehouseId = await GetDefaultWarehouseIdAsync(warehouses),
+            ChangeKind = "Correction",
             Lines = new List<StockAdjustmentLineViewModel> { new() }
         });
     }
@@ -344,7 +345,8 @@ public class StockController : Controller
                 ProductBatchId = x.ProductBatchId,
                 Bucket = x.Bucket,
                 QuantityDelta = x.QuantityDelta,
-                CountedQuantity = x.CountedQuantity ?? ((x.ExpectedQuantity ?? 0m) + x.QuantityDelta)
+                CountedQuantity = x.CountedQuantity ?? ((x.ExpectedQuantity ?? 0m) + x.QuantityDelta),
+                ApprovedUnitCost = x.ApprovedUnitCost
             }).ToList()
         });
     }
@@ -688,6 +690,15 @@ public class StockController : Controller
             }
         }
 
+        var lineProductIds = model.Lines
+            .Select(x => x.ProductId)
+            .Where(x => x > 0)
+            .Distinct()
+            .ToArray();
+        var productBalancesById = await _db.ProductStockBalances.AsNoTracking()
+            .Where(x => x.WarehouseId == model.WarehouseId && lineProductIds.Contains(x.ProductId))
+            .ToDictionaryAsync(x => x.ProductId);
+
         foreach (var line in model.Lines)
         {
             var productFound = products.TryGetValue(line.ProductId, out var product);
@@ -763,6 +774,33 @@ public class StockController : Controller
                 effectiveDelta = line.QuantityDelta;
                 if (effectiveDelta == 0m)
                     ModelState.AddModelError(nameof(model.Lines), "Each adjustment quantity must be non-zero.");
+            }
+
+            if (line.ApprovedUnitCost.HasValue)
+            {
+                if (line.ApprovedUnitCost.Value <= 0m ||
+                    line.ApprovedUnitCost.Value > ValidationRules.MaxDecimalValue ||
+                    !ValidationRules.HasValidScale(line.ApprovedUnitCost.Value, 2))
+                    ModelState.AddModelError(nameof(model.Lines), "An entered unit cost must be positive and have no more than two decimal places.");
+
+                if (effectiveDelta <= 0m)
+                    ModelState.AddModelError(nameof(model.Lines), "A unit cost override is only valid for an adjustment that increases stock.");
+            }
+
+            if (effectiveDelta > 0m && productFound)
+            {
+                var productBalance = productBalancesById.GetValueOrDefault(line.ProductId);
+                var hasWeightedAverageCost = productBalance is not null &&
+                                             productBalance.Quantity > 0m &&
+                                             productBalance.InventoryValue > 0m;
+                if (!hasWeightedAverageCost &&
+                    product!.DefaultPurchaseUnitCost <= 0m &&
+                    !line.ApprovedUnitCost.HasValue)
+                {
+                    ModelState.AddModelError(
+                        nameof(model.Lines),
+                        $"Enter a positive unit cost for {product.Name}; this warehouse has no positive weighted-average or default purchase cost.");
+                }
             }
 
             if (Math.Abs(effectiveDelta) > ValidationRules.MaxDecimalValue)
@@ -1009,6 +1047,21 @@ public class StockController : Controller
                 .SingleOrDefaultAsync(x => x.WarehouseId == batch.WarehouseId &&
                                            x.ProductId == line.ProductId);
             var expectedQuantity = bucketBalance?.Quantity ?? 0m;
+            decimal? approvedUnitCost = line.QuantityDelta > 0m ? line.ApprovedUnitCost : null;
+
+            // Freeze the default cost into the draft when there is no usable WAC.
+            // This prevents a later product-cost edit from changing the submitted valuation.
+            if (line.QuantityDelta > 0m &&
+                !approvedUnitCost.HasValue &&
+                (productBalance is null || productBalance.Quantity <= 0m || productBalance.InventoryValue <= 0m))
+            {
+                var defaultPurchaseUnitCost = await _db.Products.AsNoTracking()
+                    .Where(x => x.ProductId == line.ProductId)
+                    .Select(x => x.DefaultPurchaseUnitCost)
+                    .SingleAsync();
+                if (defaultPurchaseUnitCost > 0m)
+                    approvedUnitCost = defaultPurchaseUnitCost;
+            }
 
             var changeLine = new StockChangeLine
             {
@@ -1018,6 +1071,7 @@ public class StockController : Controller
                 ProductBatchId = line.ProductBatchId,
                 Bucket = line.Bucket.Trim(),
                 QuantityDelta = line.QuantityDelta,
+                ApprovedUnitCost = approvedUnitCost,
                 ExpectedQuantity = expectedQuantity,
                 CountedQuantity = model.ChangeKind.Equals("CountAdjustment", StringComparison.OrdinalIgnoreCase)
                     ? line.CountedQuantity
