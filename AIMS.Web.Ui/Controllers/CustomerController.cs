@@ -429,6 +429,7 @@ public class CustomerController : Controller
         ModelState.Remove(nameof(Customer.RowVersion));
         ModelState.Remove(nameof(Customer.UserId));
         customer.UserId = null; // Customer logins are created only by the invitation workflow.
+        customer.IsWalkIn = false; // The protected Walk-in row is provisioned by migration, never user-created.
         ValidateCustomer(customer);
 
         if (!ModelState.IsValid)
@@ -450,6 +451,8 @@ public class CustomerController : Controller
         var customer = await _customerFacade.GetCustomerByIdAsync(id);
         if (customer == null)
             return NotFound();
+        if (customer.IsWalkIn)
+            return Forbid();
 
         return View(customer);
     }
@@ -461,18 +464,22 @@ public class CustomerController : Controller
         if (id != customer.CustomerId)
             return BadRequest();
 
+        var existing = await _customerFacade.GetCustomerByIdAsync(id);
+        if (existing == null)
+            return NotFound();
+        if (existing.IsWalkIn)
+            return Forbid();
+
         ModelState.Remove(nameof(Customer.RowVersion));
         ModelState.Remove(nameof(Customer.UserId));
+        ModelState.Remove(nameof(Customer.IsWalkIn));
+        customer.IsWalkIn = existing.IsWalkIn;
         ValidateCustomer(customer);
 
         if (!ModelState.IsValid)
             return View(customer);
 
-        // Fetch the existing tracked entity and never accept UserId from the browser.
-        var existing = await _customerFacade.GetCustomerByIdAsync(id);
-        if (existing == null)
-            return NotFound();
-
+        // UserId and IsWalkIn are server-owned; neither is accepted from the browser.
         var newEmail = Clean(customer.Email);
         IdentityUser<Guid>? linkedIdentity = null;
         if (existing.UserId.HasValue)
@@ -564,7 +571,6 @@ public class CustomerController : Controller
             existing.Phone = Clean(customer.Phone);
             existing.Address = Clean(customer.Address);
             existing.CreditLimit = customer.CreditLimit;
-            existing.IsWalkIn = customer.IsWalkIn;
             existing.IsActive = customer.IsActive;
 
             if (existing.IsWalkIn && existing.UserId.HasValue)
@@ -600,6 +606,8 @@ public class CustomerController : Controller
         var customer = await _customerFacade.GetCustomerByIdAsync(id);
         if (customer == null)
             return NotFound();
+        if (customer.IsWalkIn)
+            return Forbid();
 
         var newIsActive = !customer.IsActive;
         await using var transaction = await _db.Database.BeginTransactionAsync();
