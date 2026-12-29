@@ -66,6 +66,10 @@
     </div>
 
     <div class="notice notice-info" style="margin-bottom:16px">
+        A positive adjustment increases stock only after submission and approval. If the product has no warehouse weighted-average cost or default purchase cost, enter a positive unit cost for each line that adds stock. A physical count records the difference between the counted quantity and the current quantity; it does not add the full counted quantity again.
+    </div>
+
+    <div class="notice notice-info" style="margin-bottom:16px">
         Each batch and bucket can appear only once in an adjustment. Positive quantities add stock to the selected bucket; negative quantities remove stock. The “Recommended for issue” label is a FEFO/FIFO hint only: for a physical count or correction, select the exact lot you inspected. Expired and missing-expiry lots remain visible for corrective adjustments but are never recommended for sales. To receive stock into a new lot, use Goods Receipt and enter the supplier's batch number and expiry date where required.
     </div>
 
@@ -78,6 +82,7 @@
                     <th style="min-width:140px">Bucket</th>
                     <th class="delta-column" style="min-width:150px">Quantity change (+ / −)</th>
                     <th class="count-column" style="min-width:150px">Physical count</th>
+                    <th style="min-width:170px">Unit cost (optional)</th>
                     <th style="min-width:240px">Current batch stock</th>
                     <th></th>
                 </tr>
@@ -119,6 +124,12 @@
                                    data-count-touched="@(Model.Lines[i].CountedQuantity.HasValue ? "true" : "false")"
                                    class="form-control count-input" />
                         </td>
+                        <td>
+                            <input name="Lines[@i].ApprovedUnitCost"
+                                   value="@(Model.Lines[i].ApprovedUnitCost?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty)"
+                                   type="number" min="0.01" step="0.01" class="form-control unit-cost-input"
+                                   placeholder="Use WAC/default" />
+                        </td>
                         <td><span class="batch-stock-summary page-description">Select a product and batch to view current stock.</span></td>
                         <td><button type="button" class="button button-secondary remove-adjustment-line">Remove</button></td>
                     </tr>
@@ -156,6 +167,8 @@
                 <input name="Lines[__index__].CountedQuantity" type="number" min="0" step="0.01"
                        data-count-touched="false" class="form-control count-input" />
             </td>
+            <td><input name="Lines[__index__].ApprovedUnitCost" type="number" min="0.01" step="0.01"
+                       class="form-control unit-cost-input" placeholder="Use WAC/default" /></td>
             <td><span class="batch-stock-summary page-description">Select a product and batch to view current stock.</span></td>
             <td><button type="button" class="button button-secondary remove-adjustment-line">Remove</button></td>
         </tr>
