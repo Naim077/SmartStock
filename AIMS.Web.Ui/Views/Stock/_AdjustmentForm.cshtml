@@ -216,6 +216,13 @@
             : option.dataset.availableQuantity) || 0;
     };
 
+    const resetCountInput = row => {
+        const countInput = row.querySelector('.count-input');
+        if (!countInput) return;
+        countInput.value = '';
+        countInput.dataset.countTouched = 'false';
+    };
+
     const updateBatchSummary = row => {
         const batchSelect = row.querySelector('.batch-select');
         const bucketSelect = row.querySelector('.bucket-select');
@@ -320,14 +327,13 @@
         if (!row) return;
 
         if (event.target.matches('.product-select')) {
+            resetCountInput(row);
             loadBatchOptions(row, false);
         } else if (event.target.matches('.batch-select')) {
-            const countInput = row.querySelector('.count-input');
-            if (countInput && countInput.dataset.countTouched !== 'true') {
-                countInput.value = '';
-            }
+            resetCountInput(row);
             updateBatchSummary(row);
         } else if (event.target.matches('.bucket-select')) {
+            resetCountInput(row);
             updateBatchSummary(row);
         }
     });
@@ -339,7 +345,10 @@
     });
 
     warehouseSelect.addEventListener('change', () => {
-        body.querySelectorAll('tr.adjustment-line').forEach(row => loadBatchOptions(row, false));
+        body.querySelectorAll('tr.adjustment-line').forEach(row => {
+            resetCountInput(row);
+            loadBatchOptions(row, false);
+        });
     });
 
     changeKind.addEventListener('change', updateInputMode);
