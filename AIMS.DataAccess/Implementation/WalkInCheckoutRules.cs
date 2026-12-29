@@ -14,7 +14,7 @@ public static class WalkInCheckoutRules
         decimal enteredPaymentAmount)
     {
         ArgumentNullException.ThrowIfNull(customer);
-        if (saleTotal < 0m || enteredPaymentAmount < 0m)
+        if (saleTotal < 0m || (!customer.IsWalkIn && enteredPaymentAmount < 0m))
             throw new ArgumentOutOfRangeException(nameof(saleTotal), "Checkout amounts cannot be negative.");
 
         return Money(customer.IsWalkIn ? saleTotal : enteredPaymentAmount);
