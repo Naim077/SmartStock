@@ -1,111 +1,178 @@
 @model AIMS.Web.Ui.Models.CustomerOrderRequestEntryViewModel
 @using AIMS.Web.Ui.Models
+@using System.Globalization
 @{
-    ViewData["Title"] = "Request an order";
+    ViewData["Title"] = "Build your order";
     Layout = "_PrivateLayout";
     var products = (List<CustomerPortalProductViewModel>)ViewBag.Products;
 }
-<main class="main-content" id="main-content">
-    <section class="page-heading">
-        <div><span class="eyebrow">CUSTOMER PORTAL</span><h1>Request an order</h1><p class="page-description">Choose active products and quantities. This sends a request for staff review; it does not reserve stock or place a confirmed sale.</p></div>
-        <div class="page-actions"><a asp-action="OrderRequests" class="button button-secondary">My requests</a></div>
+<main class="main-content customer-storefront customer-order-page" id="main-content">
+    <section class="store-order-heading">
+        <div>
+            <a asp-action="Products" class="storefront-back-link"><svg class="icon" aria-hidden="true"><use href="#i-arrow-left"></use></svg> Back to catalogue</a>
+            <span class="eyebrow">CUSTOMER PORTAL / ORDER BUILDER</span>
+            <h1>Build your order</h1>
+            <p class="page-description">Choose the products and quantities you need. You can add several products to one request.</p>
+        </div>
+        <a asp-action="OrderRequests" class="button button-secondary">My order requests</a>
     </section>
+
+    <ol class="order-progress" aria-label="Order request steps">
+        <li class="is-current"><span>1</span><div><strong>Build order</strong><small>Select products</small></div></li>
+        <li><span>2</span><div><strong>Staff review</strong><small>Stock and price check</small></div></li>
+        <li><span>3</span><div><strong>Invoice</strong><small>Confirm and pay</small></div></li>
+    </ol>
+
     <div asp-validation-summary="ModelOnly" class="validation-summary" role="alert"></div>
-    <form asp-action="CreateOrderRequest" method="post" class="card" id="order-request-form">
-        @Html.AntiForgeryToken()
-        <input asp-for="RequestKey" type="hidden" />
-        <div class="card-header"><h2 class="card-title">Requested products</h2><span class="text-muted">Up to 100 lines</span></div>
-        <div class="card-body">
-            <div id="order-lines" class="form-grid">
-                @for (var i = 0; i < Model.Lines.Count; i++)
-                {
-                    <div class="form-row order-request-line">
+
+    <div class="customer-order-layout">
+        <form asp-action="CreateOrderRequest" method="post" class="card customer-order-form" id="order-request-form">
+            @Html.AntiForgeryToken()
+            <input asp-for="RequestKey" type="hidden" />
+            <div class="card-header customer-order-card-header">
+                <div><span class="eyebrow">YOUR SELECTION</span><h2 class="card-title">Requested products</h2></div>
+                <span class="storefront-line-limit">Up to 100 products</span>
+            </div>
+            <div class="card-body customer-order-card-body">
+                <div id="order-lines" class="customer-order-lines">
+                    @for (var i = 0; i < Model.Lines.Count; i++)
+                    {
+                        <div class="customer-order-line">
+                            <div class="form-field">
+                                <label for="order-product-@i">Product</label>
+                                <select id="order-product-@i" name="Lines[@i].ProductId" required>
+                                    <option value="">Choose a product</option>
+                                    @foreach (var p in products)
+                                    {
+                                        <option value="@p.ProductId" data-price="@p.SellingPrice.ToString(CultureInfo.InvariantCulture)" selected="@(Model.Lines[i].ProductId == p.ProductId)">@p.Name — ৳ @p.SellingPrice.ToString("N2") / @p.Unit</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="form-field customer-order-quantity">
+                                <label for="order-quantity-@i">Quantity</label>
+                                <input id="order-quantity-@i" name="Lines[@i].Quantity" type="number" min="0.0001" step="0.0001" value="@Model.Lines[i].Quantity.ToString(CultureInfo.InvariantCulture)" required />
+                            </div>
+                            <button type="button" class="button button-secondary remove-line" aria-label="Remove product line">
+                                <svg class="icon" aria-hidden="true"><use href="#i-trash"></use></svg><span>Remove</span>
+                            </button>
+                        </div>
+                    }
+                </div>
+                <template id="order-line-template">
+                    <div class="customer-order-line">
                         <div class="form-field">
                             <label>Product</label>
-                            <select name="Lines[@i].ProductId" required>
-                                <option value="">Select a product</option>
+                            <select name="Lines[__index__].ProductId" required>
+                                <option value="">Choose a product</option>
                                 @foreach (var p in products)
                                 {
-                                    <option value="@p.ProductId" selected="@(Model.Lines[i].ProductId == p.ProductId)">@p.Name — ৳ @p.SellingPrice.ToString("N2") / @p.Unit</option>
+                                    <option value="@p.ProductId" data-price="@p.SellingPrice.ToString(CultureInfo.InvariantCulture)">@p.Name — ৳ @p.SellingPrice.ToString("N2") / @p.Unit</option>
                                 }
                             </select>
                         </div>
-                        <div class="form-field">
+                        <div class="form-field customer-order-quantity">
                             <label>Quantity</label>
-                            <input name="Lines[@i].Quantity" type="number" min="0.0001" step="0.0001" value="@Model.Lines[i].Quantity" required />
+                            <input name="Lines[__index__].Quantity" type="number" min="0.0001" step="0.0001" value="1" required />
                         </div>
-                        <button type="button" class="button button-secondary remove-line">Remove</button>
+                        <button type="button" class="button button-secondary remove-line">
+                            <svg class="icon" aria-hidden="true"><use href="#i-trash"></use></svg><span>Remove</span>
+                        </button>
                     </div>
-                }
+                </template>
+                <button type="button" id="add-order-line" class="button button-secondary customer-add-line">
+                    <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg> Add another product
+                </button>
             </div>
-            <template id="order-line-template">
-                <div class="form-row order-request-line">
-                    <div class="form-field">
-                        <label>Product</label>
-                        <select name="Lines[__index__].ProductId" required>
-                            <option value="">Select a product</option>
-                            @foreach (var p in products)
-                            {
-                                <option value="@p.ProductId">@p.Name — ৳ @p.SellingPrice.ToString("N2") / @p.Unit</option>
-                            }
-                        </select>
-                    </div>
-                    <div class="form-field">
-                        <label>Quantity</label>
-                        <input name="Lines[__index__].Quantity" type="number" min="0.0001" step="0.0001" value="1" required />
-                    </div>
-                    <button type="button" class="button button-secondary remove-line">Remove</button>
-                </div>
-            </template>
-            <p class="page-actions">
-                <button type="button" id="add-order-line" class="button button-secondary">Add another product</button>
-            </p>
-        </div>
-        <div class="card-footer">
-            <p class="text-muted">Prices shown now are indicative. Staff will review current prices, availability, and delivery options before preparing a draft sale.</p>
-            <button type="submit" class="button button-primary">Submit order request</button>
-        </div>
-    </form>
+            <div class="card-footer customer-order-submit">
+                <div><strong>Ready to send?</strong><p>Staff will review this request before confirming an order.</p></div>
+                <button type="submit" class="button button-primary">Submit order request <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg></button>
+            </div>
+        </form>
+
+        <aside class="customer-order-aside">
+            <section class="card customer-order-summary">
+                <span class="eyebrow">REQUEST SUMMARY</span>
+                <h2>Almost there.</h2>
+                <div class="order-summary-metric"><span>Selected products</span><strong id="order-line-count">0</strong></div>
+                <div class="order-summary-total"><span>Indicative total</span><strong id="order-estimated-total">৳ 0.00</strong></div>
+                <p class="order-summary-caption">This estimate uses catalogue prices and is not a final quote. Staff will confirm the price and availability.</p>
+                <div class="order-summary-divider"></div>
+                <div class="order-summary-benefit"><span><svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg></span><div><strong>Reviewed before confirmation</strong><p>Your request is checked before a sale is prepared.</p></div></div>
+                <div class="order-summary-benefit"><span><svg class="icon" aria-hidden="true"><use href="#i-box"></use></svg></span><div><strong>No stock is reserved yet</strong><p>Stock changes only through the approved sales workflow.</p></div></div>
+            </section>
+            <a asp-action="Products" class="customer-order-continue-link"><svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg> Add more from catalogue</a>
+        </aside>
+    </div>
 </main>
+@section Styles {
+    <link rel="stylesheet" href="~/css/customer-storefront.css" asp-append-version="true" />
+}
 @section Scripts {
 <script>
 (() => {
     const list = document.getElementById('order-lines');
     const template = document.getElementById('order-line-template');
     const add = document.getElementById('add-order-line');
+    const lineCount = document.getElementById('order-line-count');
+    const estimate = document.getElementById('order-estimated-total');
     if (!list || !template || !add) return;
-    let index = list.querySelectorAll('.order-request-line').length;
+
     const maximum = 100;
-    const updateButton = () => { add.disabled = list.querySelectorAll('.order-request-line').length >= maximum; };
+    let index = list.querySelectorAll('.customer-order-line').length;
+
+    const updateSummary = () => {
+        let count = 0;
+        let total = 0;
+        list.querySelectorAll('.customer-order-line').forEach(row => {
+            const select = row.querySelector('select');
+            const quantityInput = row.querySelector('input[type="number"]');
+            const quantity = Number(quantityInput?.value || 0);
+            const price = Number(select?.selectedOptions?.[0]?.dataset.price || 0);
+            if (select?.value && quantity > 0) {
+                count++;
+                total += quantity * price;
+            }
+        });
+        if (lineCount) lineCount.textContent = String(count);
+        if (estimate) estimate.textContent = '৳ ' + total.toLocaleString('en-BD', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        add.disabled = list.querySelectorAll('.customer-order-line').length >= maximum;
+    };
+
     const reindex = () => {
-        list.querySelectorAll('.order-request-line').forEach((row, i) => {
+        list.querySelectorAll('.customer-order-line').forEach((row, i) => {
             row.querySelectorAll('[name]').forEach(input => {
                 input.name = input.name.replace(/Lines\[\d+\]/, 'Lines[' + i + ']');
             });
         });
-        index = list.querySelectorAll('.order-request-line').length;
-        updateButton();
+        index = list.querySelectorAll('.customer-order-line').length;
+        updateSummary();
     };
+
     add.addEventListener('click', () => {
-        if (list.querySelectorAll('.order-request-line').length >= maximum) return;
+        if (list.querySelectorAll('.customer-order-line').length >= maximum) return;
         const html = template.innerHTML.replaceAll('__index__', String(index));
         list.insertAdjacentHTML('beforeend', html);
         index++;
-        updateButton();
+        updateSummary();
+        list.querySelector('.customer-order-line:last-child select')?.focus();
     });
-    list.addEventListener('click', e => {
-        const button = e.target.closest('.remove-line');
+
+    list.addEventListener('input', updateSummary);
+    list.addEventListener('change', updateSummary);
+    list.addEventListener('click', event => {
+        const button = event.target.closest('.remove-line');
         if (!button) return;
-        const rows = list.querySelectorAll('.order-request-line');
+        const rows = list.querySelectorAll('.customer-order-line');
         if (rows.length === 1) {
             rows[0].querySelector('select').value = '';
             rows[0].querySelector('input').value = '1';
         } else {
-            button.closest('.order-request-line').remove();
+            button.closest('.customer-order-line').remove();
         }
         reindex();
     });
-    updateButton();
+
+    updateSummary();
 })();
 </script>
 }
