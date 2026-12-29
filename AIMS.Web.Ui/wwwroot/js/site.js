@@ -90,6 +90,53 @@
     window.SSUI = SSUI;
 
     $(function () {
+        // Keep the employee notification badge fresh without a full page reload.
+        const notificationButton = document.querySelector('[data-unread-count-url]');
+        if (notificationButton) {
+            const notificationBadge = notificationButton.querySelector('[data-unread-count]');
+            const countUrl = notificationButton.getAttribute('data-unread-count-url');
+            let requestInFlight = false;
+
+            const refreshUnreadCount = async function () {
+                if (document.visibilityState === 'hidden' || requestInFlight || !countUrl) return;
+                requestInFlight = true;
+                try {
+                    const response = await fetch(countUrl, {
+                        method: 'GET',
+                        credentials: 'same-origin',
+                        cache: 'no-store',
+                        headers: { 'Accept': 'application/json' }
+                    });
+                    if (!response.ok) return;
+
+                    const payload = await response.json();
+                    const unreadCount = Number.isFinite(Number(payload.count))
+                        ? Math.max(0, Math.floor(Number(payload.count)))
+                        : 0;
+                    if (notificationBadge) {
+                        notificationBadge.textContent = unreadCount > 99 ? '99+' : String(unreadCount);
+                        notificationBadge.hidden = unreadCount === 0;
+                    }
+                    const label = unreadCount > 0
+                        ? 'Notifications, ' + unreadCount + ' unread'
+                        : 'Notifications';
+                    notificationButton.setAttribute('aria-label', label);
+                    notificationButton.setAttribute('title', label);
+                } catch (error) {
+                    // Keep the last known count if the network is temporarily unavailable.
+                } finally {
+                    requestInFlight = false;
+                }
+            };
+
+            refreshUnreadCount();
+            window.setInterval(refreshUnreadCount, 30000);
+            document.addEventListener('visibilitychange', function () {
+                if (document.visibilityState === 'visible') refreshUnreadCount();
+            });
+            window.addEventListener('pageshow', refreshUnreadCount);
+        }
+
         // Mobile sidebar drawer controls.
         const $sidebar = $('#sidebar');
         const $backdrop = $('#sidebar-backdrop');

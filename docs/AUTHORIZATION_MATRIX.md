@@ -124,3 +124,21 @@ The following items are still incomplete or have not been demonstrated against a
 ## Scope decision to resolve
 
 The SRS v1.5 describes a single-business, single-location system and excludes warehouse transfers. The current implementation contains multi-warehouse and stock-transfer concepts. This differs from earlier project requirements that requested multiple warehouses. The intended release scope should be formally confirmed before removing or accepting those capabilities; this status document does not silently change the product scope.
+
+
+## Inventory notification centre
+
+- The authenticated employee notification centre is available to Owner, Manager and Storekeeper at `/Notifications`.
+- Owner can view active inventory alerts across warehouses. Manager and Storekeeper can view alerts only for assigned warehouses. Low-stock alert scope is derived from its warehouse-qualified condition key; expiry alerts are scoped through the related product batch.
+- Mark as read and Mark all as read are POST-only and require antiforgery validation. Each employee's read receipt is stored separately in `ss.NotificationRead`; these actions do not change the shared operational acknowledgement fields on `ss.Alert`. The feature does not expose customer notifications or email-delivery controls.
+- Notification delivery tracking remains separate from this in-app inventory alert centre. Purchase/sales event notifications and per-user read state are follow-up work, not implied by this first release.
+
+
+## Per-user notification read state
+
+- Active inventory alerts have a separate `ss.NotificationRead` row for each employee who has read them. The composite key (`AlertId`, `UserId`) guarantees one read receipt per alert/account; the timestamp is stored in UTC.
+- Mark as read and Mark all as read affect only the signed-in Owner, Manager or Storekeeper. They do not modify the shared operational acknowledgement fields on `ss.Alert`.
+- Alert visibility remains warehouse-scoped for Managers and Storekeepers. A read receipt cannot be created through the notification endpoints for an alert outside the account's permitted warehouses.
+
+
+- The notification bell's authenticated `GET /Notifications/UnreadCount` endpoint returns only the signed-in employee's unread count and applies the same Owner-wide / Manager-Storekeeper assigned-warehouse scope as the notification list. Responses are marked no-store; the UI refreshes every 30 seconds while the page is visible.

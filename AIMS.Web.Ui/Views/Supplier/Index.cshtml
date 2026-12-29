@@ -101,7 +101,7 @@
                             var qvPayload = JsonSerializer.Serialize(new[]
                             {
                                 new { label = "Code", value = $"SUP-{supplier.SupplierId:D4}" },
-                                new { label = "Supplier name", value = supplier.Name },
+                                new { label = "Supplier name", value = supplier.Name ?? "—" },
                                 new { label = "Contact person", value = supplier.ContactName ?? "—" },
                                 new { label = "Phone", value = supplier.Phone ?? "—" },
                                 new { label = "Email", value = supplier.Email ?? "—" },

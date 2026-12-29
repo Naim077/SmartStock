@@ -1,0 +1,85 @@
+@model IReadOnlyList<AIMS.Entities.Alert>
+@{
+    ViewData["Title"] = "Notifications";
+    Layout = "_PrivateLayout";
+    var openCount = (int)(ViewBag.OpenCount ?? 0);
+    var unreadCount = (int)(ViewBag.UnreadCount ?? 0);
+    var readAlertIds = ViewBag.ReadAlertIds as HashSet<long> ?? new HashSet<long>();
+}
+<main class="page-shell" id="main-content">
+    <header class="page-header">
+        <div>
+            <p class="eyebrow">WORKSPACE UPDATES</p>
+            <h1>Notifications</h1>
+            <p class="page-description">Your personal read status for active inventory alerts. Reading an alert does not acknowledge it for other employees.</p>
+        </div>
+        <div class="page-header-actions">
+            <span class="status-pill">@unreadCount unread</span>
+            @if (unreadCount > 0)
+            {
+                <form asp-action="MarkAllRead" method="post">
+                    @Html.AntiForgeryToken()
+                    <button class="button button-secondary" type="submit">Mark all as read</button>
+                </form>
+            }
+        </div>
+    </header>
+
+    <section class="metric-grid" aria-label="Notification summary">
+        <article class="metric-card">
+            <span class="metric-label">Open alerts</span>
+            <strong class="metric-value">@openCount</strong>
+        </article>
+        <article class="metric-card">
+            <span class="metric-label">Unread for you</span>
+            <strong class="metric-value">@unreadCount</strong>
+        </article>
+    </section>
+
+    <section class="content-card">
+        <div class="section-heading">
+            <div><h2>Active inventory alerts</h2><p>Read status is private to your employee account.</p></div>
+        </div>
+        @if (Model.Count == 0)
+        {
+            <div class="empty-state">
+                <h3>You're all caught up</h3>
+                <p>There are no active inventory alerts in your accessible warehouses.</p>
+            </div>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead><tr><th>Alert</th><th>Severity</th><th>Raised</th><th>Last checked</th><th>Your status</th><th class="text-right">Action</th></tr></thead>
+                    <tbody>
+                    @foreach (var alert in Model)
+                    {
+                        var isRead = readAlertIds.Contains(alert.AlertId);
+                        <tr>
+                            <td>
+                                <strong>@alert.AlertKind</strong>
+                                <div class="table-secondary">@alert.SafeMessage</div>
+                            </td>
+                            <td><span class="status-pill">@alert.Severity</span></td>
+                            <td>@alert.RaisedUtc.ToLocalTime().ToString("dd MMM yyyy, HH:mm")</td>
+                            <td>@alert.LastObservedUtc.ToLocalTime().ToString("dd MMM yyyy, HH:mm")</td>
+                            <td>@(isRead ? "Read" : "Unread")</td>
+                            <td class="text-right">
+                                @if (!isRead)
+                                {
+                                    <form asp-action="MarkRead" method="post">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@alert.AlertId" />
+                                        <button class="button button-secondary button-sm" type="submit">Mark as read</button>
+                                    </form>
+                                }
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+</main>

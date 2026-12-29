@@ -78,3 +78,39 @@ Record the result and evidence for each role/action pair. These tests require ac
 ## Verification status
 
 As of this branch update, the repository changes can be validated by GitHub Actions and the automated tests in AIMS.Tests. Live SQL Server execution, mailbox delivery through a real SMTP provider, and SSLCommerz Sandbox callbacks have not been run from this session because deployment credentials and an accessible test environment were not provided. Record the date, test database, role used, outcome, and evidence for each checklist item before release.
+
+## 7. Inventory notification centre
+
+- Sign in as Owner and open the bell in the private top bar. Verify active low-stock, out-of-stock, and expiring-batch alerts are listed and resolved alerts are hidden.
+- Sign in as Manager and Storekeeper with assignments to different warehouses. Verify each account sees only alerts for its assigned warehouses; attempt to POST an alert ID from an unassigned warehouse and verify access is denied.
+- Verify Mark as read and Mark all as read are POST requests with antiforgery tokens, update only the signed-in user's read receipts, and do not change shared alert acknowledgement state or stock balances.
+- Verify a user with Sales Staff or Customer role cannot access `/Notifications`.
+- Confirm the page remains usable when there are no active alerts and when the alert list is large.
+- Note: personal read receipts are separate from the shared operational acknowledgement metadata. This version does not yet send email or generate purchase/sales workflow notifications.
+
+
+### 7.1 Per-user read/unread regression
+
+- Sign in as two employees who can see the same active alert. Mark it as read as Employee A; verify it remains unread for Employee B until B reads it.
+- Use Mark all as read as Employee A and verify only A's visible alerts are marked read. Confirm Employee B's unread count is unchanged.
+- Verify read timestamps are stored in UTC and the composite key prevents duplicate receipts for the same alert/account.
+- Verify Mark as read and Mark all as read are POST-only with antiforgery tokens and do not modify `Alert.AcknowledgedByUserId`, `Alert.AcknowledgedUtc`, stock balances, or alert resolution.
+- Verify Manager and Storekeeper cannot create read receipts for alerts belonging to unassigned warehouses; Sales Staff and Customer remain denied access.
+
+
+### 7.2 Live notification badge
+
+- Sign in as Owner, Manager and Storekeeper. Verify the bell badge displays each account's own unread count, capped visually at `99+`, and is hidden at zero.
+- Create or resolve an inventory alert within the user's visible warehouse scope. Verify the badge refreshes within 30 seconds without a page reload; switching back to a visible browser tab triggers an immediate refresh.
+- Mark an alert read and verify the count falls after the redirected page loads. Mark all as read and verify the badge disappears when the count reaches zero.
+- Verify the unread-count endpoint is not cached and is inaccessible to anonymous, Sales Staff and Customer accounts. Verify a Manager/Storekeeper cannot infer unread alerts from unassigned warehouses.
+- Simulate a temporary network failure and verify the badge retains its last known value without breaking navigation.
+
+## 8. AI warehouse-scope regression
+
+- Run `AiWarehouseScopePolicyTests` in the automated test suite.
+- Create a Manager assigned to one warehouse and another active warehouse containing different low-stock and reconciliation alerts. Ask the AI Assistant for an inventory summary and reorder suggestions; it must not count or disclose alerts from the unassigned warehouse.
+- Verify batch-expiry alerts are visible only when the related batch belongs to an assigned warehouse.
+- Verify unknown alert condition-key formats fail closed rather than becoming visible to a partial-warehouse user.
+- Verify business-wide reorder suggestions are shown only when the user's accessible warehouse set covers every active warehouse. Until `ReorderSuggestion` stores a warehouse key, scoped users should receive an explicit unavailable-scope explanation rather than aggregated suggestions.
+- Repeat with Owner access and confirm business-wide results remain available.
