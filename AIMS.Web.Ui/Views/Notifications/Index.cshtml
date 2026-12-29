@@ -5,81 +5,171 @@
     var openCount = (int)(ViewBag.OpenCount ?? 0);
     var unreadCount = (int)(ViewBag.UnreadCount ?? 0);
     var readAlertIds = ViewBag.ReadAlertIds as HashSet<long> ?? new HashSet<long>();
+    string SeverityClass(string severity) => severity?.ToLowerInvariant() switch
+    {
+        "critical" or "high" => "is-critical",
+        "warning" or "medium" => "is-warning",
+        _ => "is-info"
+    };
+    string SeverityLabel(string severity) => string.IsNullOrWhiteSpace(severity) ? "Information" : severity;
 }
-<main class="page-shell" id="main-content">
-    <header class="page-header">
+<main class="page-shell notification-page" id="main-content">
+    <header class="page-header notification-page-header">
         <div>
             <p class="eyebrow">WORKSPACE UPDATES</p>
             <h1>Notifications</h1>
-            <p class="page-description">Your personal read status for active inventory alerts. Reading an alert does not acknowledge it for other employees.</p>
+            <p class="page-description">Stay ahead of stock risks and inventory changes across your accessible warehouses.</p>
         </div>
         <div class="page-header-actions">
-            <span class="status-pill">@unreadCount unread</span>
+            <span class="notification-unread-summary"><span class="notification-live-dot"></span>@unreadCount unread</span>
             @if (unreadCount > 0)
             {
                 <form asp-action="MarkAllRead" method="post">
                     @Html.AntiForgeryToken()
-                    <button class="button button-secondary" type="submit">Mark all as read</button>
+                    <button class="button button-secondary" type="submit">
+                        <svg class="icon" aria-hidden="true"><use href="#i-check-circle"></use></svg>
+                        Mark all as read
+                    </button>
                 </form>
             }
         </div>
     </header>
 
-    <section class="metric-grid" aria-label="Notification summary">
-        <article class="metric-card">
-            <span class="metric-label">Open alerts</span>
-            <strong class="metric-value">@openCount</strong>
+    <section class="notification-metrics" aria-label="Notification summary">
+        <article class="notification-metric-card">
+            <span class="notification-metric-icon metric-icon-open"><svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg></span>
+            <span class="notification-metric-copy"><span>Active alerts</span><strong>@openCount</strong><small>Needs attention in your workspace</small></span>
         </article>
-        <article class="metric-card">
-            <span class="metric-label">Unread for you</span>
-            <strong class="metric-value">@unreadCount</strong>
+        <article class="notification-metric-card">
+            <span class="notification-metric-icon metric-icon-unread"><svg class="icon" aria-hidden="true"><use href="#i-bell"></use></svg></span>
+            <span class="notification-metric-copy"><span>Unread for you</span><strong>@unreadCount</strong><small>Your personal read status</small></span>
+        </article>
+        <article class="notification-metric-card">
+            <span class="notification-metric-icon metric-icon-read"><svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg></span>
+            <span class="notification-metric-copy"><span>Already reviewed</span><strong>@(Math.Max(0, openCount - unreadCount))</strong><small>Read by your account</small></span>
         </article>
     </section>
 
-    <section class="content-card">
-        <div class="section-heading">
-            <div><h2>Active inventory alerts</h2><p>Read status is private to your employee account.</p></div>
+    <section class="content-card notification-inbox-card">
+        <div class="notification-inbox-heading">
+            <div>
+                <p class="eyebrow">INVENTORY INBOX</p>
+                <h2>Active alerts</h2>
+                <p>Reading an alert is private to your account. It does not resolve the underlying stock condition or acknowledge it for other employees.</p>
+            </div>
+            <div class="notification-filter-group" role="group" aria-label="Filter notifications">
+                <button type="button" class="notification-filter is-active" data-notification-filter="all" aria-pressed="true">All <span>@openCount</span></button>
+                <button type="button" class="notification-filter" data-notification-filter="unread" aria-pressed="false">Unread <span>@unreadCount</span></button>
+                <button type="button" class="notification-filter" data-notification-filter="read" aria-pressed="false">Read <span>@(Math.Max(0, openCount - unreadCount))</span></button>
+            </div>
         </div>
+
         @if (Model.Count == 0)
         {
-            <div class="empty-state">
+            <div class="notification-empty-state">
+                <span class="notification-empty-icon"><svg class="icon" aria-hidden="true"><use href="#i-check-circle"></use></svg></span>
                 <h3>You're all caught up</h3>
-                <p>There are no active inventory alerts in your accessible warehouses.</p>
+                <p>There are no active inventory alerts in your accessible warehouses. New low-stock and batch-expiry alerts will appear here.</p>
             </div>
         }
         else
         {
-            <div class="table-wrap">
-                <table class="data-table">
-                    <thead><tr><th>Alert</th><th>Severity</th><th>Raised</th><th>Last checked</th><th>Your status</th><th class="text-right">Action</th></tr></thead>
-                    <tbody>
-                    @foreach (var alert in Model)
-                    {
-                        var isRead = readAlertIds.Contains(alert.AlertId);
-                        <tr>
-                            <td>
-                                <strong>@alert.AlertKind</strong>
-                                <div class="table-secondary">@alert.SafeMessage</div>
-                            </td>
-                            <td><span class="status-pill">@alert.Severity</span></td>
-                            <td>@alert.RaisedUtc.ToLocalTime().ToString("dd MMM yyyy, HH:mm")</td>
-                            <td>@alert.LastObservedUtc.ToLocalTime().ToString("dd MMM yyyy, HH:mm")</td>
-                            <td>@(isRead ? "Read" : "Unread")</td>
-                            <td class="text-right">
-                                @if (!isRead)
-                                {
-                                    <form asp-action="MarkRead" method="post">
-                                        @Html.AntiForgeryToken()
-                                        <input type="hidden" name="id" value="@alert.AlertId" />
-                                        <button class="button button-secondary button-sm" type="submit">Mark as read</button>
-                                    </form>
-                                }
-                            </td>
-                        </tr>
-                    }
-                    </tbody>
-                </table>
+            <div class="notification-list" id="notification-list">
+                @foreach (var alert in Model)
+                {
+                    var isRead = readAlertIds.Contains(alert.AlertId);
+                    var severityClass = SeverityClass(alert.Severity);
+                    var raised = alert.RaisedUtc.ToLocalTime();
+                    <article class="notification-card @(isRead ? "is-read" : "is-unread") @severityClass"
+                             data-notification-card data-read="@(isRead ? "true" : "false")">
+                        <span class="notification-card-icon" aria-hidden="true">
+                            @if (alert.AlertKind?.Contains("expir", StringComparison.OrdinalIgnoreCase) == true)
+                            {
+                                <svg class="icon"><use href="#i-clock"></use></svg>
+                            }
+                            else if (alert.AlertKind?.Contains("stock", StringComparison.OrdinalIgnoreCase) == true)
+                            {
+                                <svg class="icon"><use href="#i-box"></use></svg>
+                            }
+                            else
+                            {
+                                <svg class="icon"><use href="#i-alert"></use></svg>
+                            }
+                        </span>
+                        <div class="notification-card-content">
+                            <div class="notification-card-topline">
+                                <div class="notification-card-heading">
+                                    <span class="notification-kind">@alert.AlertKind</span>
+                                    @if (!isRead)
+                                    {
+                                        <span class="notification-new-indicator"><span></span>New</span>
+                                    }
+                                </div>
+                                <span class="notification-severity @severityClass">@SeverityLabel(alert.Severity)</span>
+                            </div>
+                            <p class="notification-message">@alert.SafeMessage</p>
+                            <div class="notification-card-meta">
+                                <span><svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg>Raised @raised.ToString("dd MMM yyyy, HH:mm")</span>
+                                <span>Last checked @alert.LastObservedUtc.ToLocalTime().ToString("dd MMM yyyy, HH:mm")</span>
+                            </div>
+                        </div>
+                        <div class="notification-card-action">
+                            @if (!isRead)
+                            {
+                                <form asp-action="MarkRead" method="post">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="id" value="@alert.AlertId" />
+                                    <button class="button button-secondary button-sm" type="submit" aria-label="Mark @alert.AlertKind as read">
+                                        <svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>
+                                        Mark read
+                                    </button>
+                                </form>
+                            }
+                            else
+                            {
+                                <span class="notification-read-label"><svg class="icon" aria-hidden="true"><use href="#i-check-circle"></use></svg>Read</span>
+                            }
+                        </div>
+                    </article>
+                }
+            </div>
+            <div class="notification-filter-empty" data-notification-filter-empty hidden>
+                <strong>No notifications in this view</strong>
+                <span>Choose another filter to see your active alerts.</span>
             </div>
         }
+        <footer class="notification-inbox-footer">
+            <span>Showing @Model.Count active @(Model.Count == 1 ? "alert" : "alerts")</span>
+            <span><svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg>Read status is private to your account</span>
+        </footer>
     </section>
 </main>
+
+@section Scripts {
+    <script>
+        (() => {
+            const filters = document.querySelectorAll('[data-notification-filter]');
+            const cards = Array.from(document.querySelectorAll('[data-notification-card]'));
+            const empty = document.querySelector('[data-notification-filter-empty]');
+            if (!filters.length || !cards.length) return;
+
+            filters.forEach(button => button.addEventListener('click', () => {
+                const selected = button.dataset.notificationFilter;
+                let visible = 0;
+                filters.forEach(item => {
+                    const active = item === button;
+                    item.classList.toggle('is-active', active);
+                    item.setAttribute('aria-pressed', String(active));
+                });
+                cards.forEach(card => {
+                    const matches = selected === 'all' ||
+                        (selected === 'unread' && card.dataset.read === 'false') ||
+                        (selected === 'read' && card.dataset.read === 'true');
+                    card.hidden = !matches;
+                    if (matches) visible++;
+                });
+                if (empty) empty.hidden = visible > 0;
+            }));
+        })();
+    </script>
+}
