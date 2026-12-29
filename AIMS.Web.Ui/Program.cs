@@ -93,14 +93,17 @@ builder.Services.AddRateLimiter(options =>
 // AIMS DataAccess + Facade + ApplicationDbContext
 builder.Services.AddAIMSFacade(builder.Configuration);
 
-// Share Data Protection key ring with AIMS.Services so encrypted AI API keys work across both apps.
+// Persist Data Protection keys in the website's private folder on MonsterASP.NET.
+// ContentRootPath is the deployed wwwroot directory; ../private/keys is outside the public web root.
 var dataProtectionKeysPath = builder.Configuration["DataProtection:KeysPath"];
 if (string.IsNullOrWhiteSpace(dataProtectionKeysPath))
 {
-    dataProtectionKeysPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "SmartStock",
-        "DataProtection-Keys");
+    dataProtectionKeysPath = Path.GetFullPath(
+        Path.Combine(
+            builder.Environment.ContentRootPath,
+            "..",
+            "private",
+            "keys"));
 }
 Directory.CreateDirectory(dataProtectionKeysPath);
 builder.Services.AddDataProtection()
