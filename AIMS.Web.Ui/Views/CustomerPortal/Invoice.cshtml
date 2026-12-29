@@ -21,25 +21,34 @@
         <article class="stat-card"><div class="stat-label">Invoice total</div><div class="stat-value">@Model.CurrencyCode @Model.TotalAmount.ToString("N2")</div></article>
         <article class="stat-card"><div class="stat-label">Outstanding due</div><div class="stat-value">@Model.CurrencyCode @Model.DueAmount.ToString("N2")</div></article>
     </section>
-    @if (!Model.IsReadOnly && Model.DueAmount >= 10m)
+    @if (!Model.IsReadOnly && Model.DueAmount >= 10m && Model.OnlinePaymentConfigured)
     {
-        <section class="card">
-            <div class="card-header"><h2 class="card-title">Pay this invoice online</h2></div>
+        <section class="card customer-online-payment">
+            <div class="card-header"><h2 class="card-title">Pay securely with SSLCommerz</h2></div>
             <div class="card-body">
-                <p>Pay all or part of the outstanding BDT due using SSLCommerz. One open checkout is allowed per invoice.</p>
+                <p>Pay all or part of your outstanding BDT invoice using the secure SSLCommerz checkout. The payment is recorded only after the gateway transaction is validated by SmartStock.</p>
                 <form asp-action="PayInvoice" method="post" class="page-actions">
                     @Html.AntiForgeryToken()
                     <input type="hidden" name="id" value="@Model.SaleId" />
                     <label for="payment-amount">Payment amount (BDT)</label>
                     <input id="payment-amount" name="amount" type="number" min="10" max="@Math.Min(500000m, Model.DueAmount).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)" step="0.01" value="@Math.Min(500000m, Model.DueAmount).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)" required />
-                    <button type="submit" class="button button-primary">Continue to secure payment</button>
+                    <button type="submit" class="button button-primary">Continue to SSLCommerz</button>
                 </form>
+                <p class="form-hint">Minimum payment: BDT 10.00. Maximum per checkout: BDT 500,000.00. Only one checkout can be open for this invoice at a time.</p>
             </div>
         </section>
     }
-    else if (Model.DueAmount > 0)
+    else if (!Model.IsReadOnly && Model.DueAmount >= 10m && !Model.OnlinePaymentConfigured)
     {
-        <p class="page-description">Online payment is unavailable for this archived account or for amounts below the gateway minimum.</p>
+        <div class="notice notice-warning" role="status">Online payment is temporarily unavailable because SSLCommerz has not been configured by the business. Please contact the business to arrange payment.</div>
+    }
+    else if (Model.DueAmount > 0m && Model.IsReadOnly)
+    {
+        <p class="page-description">This customer account is archived. You can review this invoice, but online payment is disabled.</p>
+    }
+    else if (Model.DueAmount > 0m && Model.DueAmount < 10m)
+    {
+        <p class="page-description">The remaining due is below SSLCommerz's BDT 10.00 minimum checkout amount. Please contact the business to settle the remaining balance.</p>
     }
     <section class="card">
         <div class="card-header"><h2 class="card-title">Invoice items</h2></div>
