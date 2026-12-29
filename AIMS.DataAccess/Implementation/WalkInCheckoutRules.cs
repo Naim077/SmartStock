@@ -26,6 +26,14 @@ public static class WalkInCheckoutRules
         return customer.IsWalkIn;
     }
 
+    public static bool IsValidPaymentMethod(Customer customer, string? method)
+    {
+        ArgumentNullException.ThrowIfNull(customer);
+        return customer.IsWalkIn
+            ? string.Equals(method, "Cash", StringComparison.Ordinal)
+            : method is "Cash" or "BankTransfer" or "Cheque";
+    }
+
     public static bool IsFullyPaid(Customer customer, decimal saleTotal, decimal checkoutPaymentAmount)
     {
         ArgumentNullException.ThrowIfNull(customer);
