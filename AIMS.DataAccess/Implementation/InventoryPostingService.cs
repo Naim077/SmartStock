@@ -611,12 +611,12 @@ public sealed class InventoryPostingService : IInventoryPostingService
             return "The checkout payment amount is invalid.";
         if (!WalkInCheckoutRules.IsFullyPaid(customer, sale.TotalAmount, checkoutAmount))
             return "Walk-in sales must be paid in full before stock can be issued.";
-        if (customer.IsWalkIn && sale.CheckoutPaymentMethod != "Cash")
-            return "Walk-in sales must be settled in cash at the counter.";
         if (checkoutAmount > 0m)
         {
-            if (sale.CheckoutPaymentMethod is not ("Cash" or "BankTransfer" or "Cheque"))
-                return "Select a valid checkout payment method.";
+            if (!WalkInCheckoutRules.IsValidPaymentMethod(customer, sale.CheckoutPaymentMethod))
+                return customer.IsWalkIn
+                    ? "Walk-in sales must be settled in cash at the counter."
+                    : "Select a valid checkout payment method.";
             if (sale.CheckoutPaymentMethod == "Cash" &&
                 (!sale.CheckoutCashTenderedAmount.HasValue ||
                  sale.CheckoutCashTenderedAmount.Value < checkoutAmount))
