@@ -696,6 +696,10 @@ namespace AIMS.DataAccess.Migrations
 
                     b.HasKey("CustomerId");
 
+                    b.HasIndex("IsWalkIn")
+                        .IsUnique()
+                        .HasFilter("[IsWalkIn] = 1");
+
                     b.HasIndex("UserId")
                         .IsUnique()
                         .HasFilter("[UserId] IS NOT NULL");
