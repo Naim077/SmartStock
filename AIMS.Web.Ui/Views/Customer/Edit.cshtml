@@ -49,10 +49,7 @@
                 <span asp-validation-for="Address"></span>
             </div>
             <div class="customer-field customer-field-full customer-options">
-                <label class="customer-check-label">
-                    <input asp-for="IsWalkIn" type="checkbox" />
-                    <span><strong>Walk-in customer</strong><small>Use this record for counter or point-of-sale transactions.</small></span>
-                </label>
+                <p class="page-description">Customer type is fixed when the record is created. The protected Walk-in Customer is managed by SmartStock and cannot be edited or deactivated.</p>
                 <label class="customer-check-label">
                     <input asp-for="IsActive" type="checkbox" />
                     <span><strong>Active customer</strong><small>Active customers can be selected for new sales.</small></span>
