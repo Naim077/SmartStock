@@ -836,17 +836,12 @@ public class SalesController : Controller
             return;
         }
 
-        if (customer.IsWalkIn && model.CheckoutPaymentMethod != "Cash")
+        if (!WalkInCheckoutRules.IsValidPaymentMethod(customer, model.CheckoutPaymentMethod))
         {
             ModelState.AddModelError(nameof(model.CheckoutPaymentMethod),
-                "Walk-in sales are cash-only and must be paid in full at the counter.");
-            return;
-        }
-
-        if (model.CheckoutPaymentMethod is not ("Cash" or "BankTransfer" or "Cheque"))
-        {
-            ModelState.AddModelError(nameof(model.CheckoutPaymentMethod),
-                "Select a valid checkout payment method.");
+                customer.IsWalkIn
+                    ? "Walk-in sales are cash-only and must be paid in full at the counter."
+                    : "Select a valid checkout payment method.");
             return;
         }
 
