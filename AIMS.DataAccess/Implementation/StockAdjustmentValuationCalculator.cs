@@ -56,7 +56,9 @@ public static class StockAdjustmentValuationCalculator
             return false;
         }
 
-        var weightedAverageCost = currentQuantity > 0m
+        // A zero carrying value is not a usable unit cost. Fall back to the
+        // product default so positive adjustments can still be valued safely.
+        var weightedAverageCost = currentQuantity > 0m && currentInventoryValue > 0m
             ? Money(currentInventoryValue / currentQuantity)
             : defaultPurchaseUnitCost;
 
