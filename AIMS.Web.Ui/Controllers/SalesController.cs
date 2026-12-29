@@ -820,7 +820,8 @@ public class SalesController : Controller
 
         // Walk-in is a protected cash-only system account: ignore any partial
         // amount posted by the browser and settle the complete sale at the counter.
-        if (model.CheckoutPaymentAmount < 0m || model.CheckoutPaymentAmount > saleTotal && !customer.IsWalkIn)
+        if (!customer.IsWalkIn &&
+            (model.CheckoutPaymentAmount < 0m || model.CheckoutPaymentAmount > saleTotal))
             ModelState.AddModelError(nameof(model.CheckoutPaymentAmount),
                 $"Checkout payment must be between 0.00 and the invoice total ({saleTotal:N2}).");
 
