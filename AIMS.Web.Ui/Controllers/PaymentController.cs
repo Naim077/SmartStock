@@ -802,7 +802,8 @@ public class PaymentController : Controller
             TransactionId = tranId,
             Amount = payment?.Amount,
             Currency = doc?.CurrencyCode ?? "BDT",
-            PaymentDocumentId = doc?.DocumentId
+            PaymentDocumentId = doc?.DocumentId,
+            SaleId = payment?.AppliedToSaleId
         });
     }
 
@@ -835,7 +836,8 @@ public class PaymentController : Controller
             TransactionId = tranId,
             Amount = payment?.Amount,
             Currency = doc?.CurrencyCode ?? "BDT",
-            PaymentDocumentId = doc?.DocumentId
+            PaymentDocumentId = doc?.DocumentId,
+            SaleId = payment?.AppliedToSaleId
         });
     }
 
