@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\AIMS.Web.Ui\AIMS.Web.Ui.csproj" />
+    <ProjectReference Include="..\AIMS.Services\AIMS.Services.csproj" />
   </ItemGroup>
 
 </Project>
