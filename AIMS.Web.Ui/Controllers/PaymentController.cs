@@ -771,7 +771,9 @@ public class PaymentController : Controller
             TransactionId = tranId,
             Amount = payment.Amount,
             Currency = doc.CurrencyCode,
-            PaymentDocumentId = doc.DocumentId
+            PaymentDocumentId = doc.DocumentId,
+            SaleId = payment.AppliedToSaleId,
+            IsCustomerPortalPayment = isCustomerPortalPayment
         });
     }
 
