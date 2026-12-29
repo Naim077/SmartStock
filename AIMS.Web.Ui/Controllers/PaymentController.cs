@@ -695,6 +695,8 @@ public class PaymentController : Controller
             });
         }
 
+        var isCustomerPortalPayment = await IsCustomerPortalPaymentAsync(payment, doc);
+
         var validation = await _sslCommerz.ValidatePaymentAsync(valId);
         var amountMatches = Math.Abs(validation.Amount - payment.Amount) <= 0.01m;
         var tranMatches = string.Equals(validation.TransactionId, tranId, StringComparison.OrdinalIgnoreCase);
@@ -719,7 +721,9 @@ public class PaymentController : Controller
                     TransactionId = tranId,
                     Amount = payment.Amount,
                     Currency = doc.CurrencyCode,
-                    PaymentDocumentId = doc.DocumentId
+                    PaymentDocumentId = doc.DocumentId,
+                    SaleId = payment.AppliedToSaleId,
+                    IsCustomerPortalPayment = isCustomerPortalPayment
                 });
             }
 
@@ -740,7 +744,9 @@ public class PaymentController : Controller
                 TransactionId = tranId,
                 Amount = payment.Amount,
                 Currency = doc.CurrencyCode,
-                PaymentDocumentId = doc.DocumentId
+                PaymentDocumentId = doc.DocumentId,
+                SaleId = payment.AppliedToSaleId,
+                IsCustomerPortalPayment = isCustomerPortalPayment
             });
         }
 
@@ -782,6 +788,8 @@ public class PaymentController : Controller
             : await _db.Payments.SingleOrDefaultAsync(x => x.ExternalReference == tranId);
         var doc = payment == null ? null : await _db.Documents.SingleOrDefaultAsync(x => x.DocumentId == payment.DocumentId);
 
+        var isCustomerPortalPayment = await IsCustomerPortalPaymentAsync(payment, doc);
+
         if (payment != null && doc != null &&
             (doc.Status == "Pending" || doc.Status == "Initiated"))
         {
@@ -803,7 +811,8 @@ public class PaymentController : Controller
             Amount = payment?.Amount,
             Currency = doc?.CurrencyCode ?? "BDT",
             PaymentDocumentId = doc?.DocumentId,
-            SaleId = payment?.AppliedToSaleId
+            SaleId = payment?.AppliedToSaleId,
+            IsCustomerPortalPayment = isCustomerPortalPayment
         });
     }
 
@@ -818,6 +827,8 @@ public class PaymentController : Controller
             ? null
             : await _db.Payments.SingleOrDefaultAsync(x => x.ExternalReference == tranId);
         var doc = payment == null ? null : await _db.Documents.SingleOrDefaultAsync(x => x.DocumentId == payment.DocumentId);
+
+        var isCustomerPortalPayment = await IsCustomerPortalPaymentAsync(payment, doc);
 
         if (payment != null && doc != null &&
             (doc.Status == "Pending" || doc.Status == "Initiated"))
@@ -837,7 +848,8 @@ public class PaymentController : Controller
             Amount = payment?.Amount,
             Currency = doc?.CurrencyCode ?? "BDT",
             PaymentDocumentId = doc?.DocumentId,
-            SaleId = payment?.AppliedToSaleId
+            SaleId = payment?.AppliedToSaleId,
+            IsCustomerPortalPayment = isCustomerPortalPayment
         });
     }
 
@@ -901,6 +913,15 @@ public class PaymentController : Controller
         }
 
         return Ok(new { received = true, tran_id = tranId });
+    }
+
+    private async Task<bool> IsCustomerPortalPaymentAsync(Payment? payment, Document? document)
+    {
+        if (payment?.CustomerId is not long customerId || document == null)
+            return false;
+
+        return await _db.Customers.AsNoTracking().AnyAsync(x =>
+            x.CustomerId == customerId && x.UserId == document.CreatedByUserId);
     }
 
     private async Task AppendSettlementEventAsync(
