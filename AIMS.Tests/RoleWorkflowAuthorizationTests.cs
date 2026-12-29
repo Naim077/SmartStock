@@ -79,10 +79,14 @@ public sealed class RoleWorkflowAuthorizationTests
     }
 
     [Fact]
-    public void CustomerDataController_DoesNotExposeEmployeeRoleAccess()
+    public void CustomerAndStaffRequestControllers_UseSrsRoleBoundaries()
     {
         Assert.Equal("Customer", ControllerAuthorization(typeof(CustomerPortalController)).Roles);
-        Assert.Equal("Owner,Manager", ControllerAuthorization(typeof(CustomerOrderRequestsController)).Roles);
+
+        // SRS v1.5 FR-PORT-05 permits Sales Staff to convert customer order requests.
+        Assert.Equal("Owner,Manager,Sales Staff", ControllerAuthorization(typeof(CustomerOrderRequestsController)).Roles);
+
+        // Customer return approval/rejection remains an Owner/Manager operation.
         Assert.Equal("Owner,Manager", ControllerAuthorization(typeof(CustomerReturnRequestsController)).Roles);
     }
 
