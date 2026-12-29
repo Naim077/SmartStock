@@ -6,6 +6,15 @@
     var selectedCategoryId = (long?)ViewBag.SelectedCategoryId;
     var resultCount = (int?)ViewBag.ResultCount ?? Model.Count;
     var isReadOnly = ViewBag.IsReadOnly == true;
+
+    bool IsSafeImageUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return false;
+        var trimmed = url.Trim();
+        if (trimmed.StartsWith("/", StringComparison.Ordinal) && !trimmed.StartsWith("//", StringComparison.Ordinal)) return true;
+        return Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) &&
+               (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+    }
 }
 <main class="main-content customer-storefront" id="main-content">
     <section class="storefront-hero">
@@ -97,17 +106,23 @@
             <div class="storefront-product-grid">
                 @foreach (var product in Model)
                 {
+                    var hasImage = IsSafeImageUrl(product.ImageAssetReference);
                     <article class="storefront-product-card">
-                        <div class="storefront-product-visual storefront-product-tone-@(product.ProductId % 4)">
+                        <div class="storefront-product-visual storefront-product-tone-@(product.ProductId % 4) @(hasImage ? "has-photo" : string.Empty)">
                             <span class="storefront-product-category">@product.CategoryName</span>
-                            <div class="storefront-product-mark" aria-hidden="true">
+                            @if (hasImage)
+                            {
+                                <img class="storefront-product-image" src="@product.ImageAssetReference" alt="@product.Name" loading="lazy"
+                                     onerror="this.hidden=true;this.parentElement.classList.remove('has-photo');this.nextElementSibling.hidden=false;" />
+                            }
+                            <div class="storefront-product-mark" aria-hidden="true" hidden="@(hasImage ? "hidden" : null)">
                                 <svg viewBox="0 0 72 72" fill="none">
                                     <path d="m36 7 26 13v32L36 65 10 52V20L36 7Z" stroke="currentColor" stroke-width="2"/>
                                     <path d="m10 20 26 14 26-14M36 34v31" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
                                     <path d="m25 15 26 14" stroke="currentColor" stroke-width="2" opacity=".6"/>
                                 </svg>
                             </div>
-                            <span class="storefront-product-monogram">@((product.Name.Length > 0 ? product.Name.Substring(0, Math.Min(2, product.Name.Length)) : "SS").ToUpperInvariant())</span>
+                            <span class="storefront-product-monogram" hidden="@(hasImage ? "hidden" : null)">@((product.Name.Length > 0 ? product.Name.Substring(0, Math.Min(2, product.Name.Length)) : "SS").ToUpperInvariant())</span>
                             @if (product.IsInStock)
                             {
                                 <span class="storefront-stock-pill is-available"><span></span> Available</span>
