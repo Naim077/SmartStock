@@ -48,34 +48,34 @@ public sealed class RoleWorkflowAuthorizationTests
     public void PurchaseApproval_IsOwnerOrManagerOnly()
     {
         Assert.Equal("Owner,Manager", ActionAuthorization(
-            typeof(InventoryWorkflowController), nameof(InventoryWorkflowController.ApprovePurchaseOrder)));
+            typeof(InventoryWorkflowController), nameof(InventoryWorkflowController.ApprovePurchaseOrder))).Roles;
     }
 
     [Fact]
     public void GoodsReceiving_IsLimitedToInventoryRoles()
     {
         Assert.Equal("Owner,Manager,Storekeeper", ActionAuthorization(
-            typeof(InventoryWorkflowController), nameof(InventoryWorkflowController.CreateReceipt)));
+            typeof(InventoryWorkflowController), nameof(InventoryWorkflowController.CreateReceipt))).Roles;
         Assert.Equal("Owner,Manager,Storekeeper", ActionAuthorization(
-            typeof(InventoryWorkflowController), nameof(InventoryWorkflowController.PostReceipt)));
+            typeof(InventoryWorkflowController), nameof(InventoryWorkflowController.PostReceipt))).Roles;
     }
 
     [Fact]
     public void SalesFulfilment_AllowsSalesRolesButReturnPostingRequiresApproval()
     {
         Assert.Equal("Owner,Manager,Sales Staff", ActionAuthorization(
-            typeof(InventoryWorkflowController), nameof(InventoryWorkflowController.FulfillSale)));
+            typeof(InventoryWorkflowController), nameof(InventoryWorkflowController.FulfillSale))).Roles;
         Assert.Equal("Owner,Manager", ActionAuthorization(
-            typeof(InventoryWorkflowController), nameof(InventoryWorkflowController.PostReturn)));
+            typeof(InventoryWorkflowController), nameof(InventoryWorkflowController.PostReturn))).Roles;
     }
 
     [Fact]
     public void StockAdjustmentApproval_IsOwnerOrManagerOnly()
     {
         Assert.Equal("Owner,Manager", ActionAuthorization(
-            typeof(InventoryWorkflowController), nameof(InventoryWorkflowController.ApproveAdjustment)));
+            typeof(InventoryWorkflowController), nameof(InventoryWorkflowController.ApproveAdjustment))).Roles;
         Assert.Equal("Owner,Manager", ActionAuthorization(
-            typeof(InventoryWorkflowController), nameof(InventoryWorkflowController.RejectAdjustment)));
+            typeof(InventoryWorkflowController), nameof(InventoryWorkflowController.RejectAdjustment))).Roles;
     }
 
     [Fact]
