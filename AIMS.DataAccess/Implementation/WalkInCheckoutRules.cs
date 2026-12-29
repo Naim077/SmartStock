@@ -1,0 +1,41 @@
+using AIMS.Entities;
+
+namespace AIMS.DataAccess.Implementation;
+
+/// <summary>
+/// Shared, server-side checkout rules for the protected cash-only Walk-in account.
+/// Named customers may use the configured payment/credit workflow.
+/// </summary>
+public static class WalkInCheckoutRules
+{
+    public static decimal ResolveCheckoutPaymentAmount(
+        Customer customer,
+        decimal saleTotal,
+        decimal enteredPaymentAmount)
+    {
+        ArgumentNullException.ThrowIfNull(customer);
+        if (saleTotal < 0m || enteredPaymentAmount < 0m)
+            throw new ArgumentOutOfRangeException(nameof(saleTotal), "Checkout amounts cannot be negative.");
+
+        return Money(customer.IsWalkIn ? saleTotal : enteredPaymentAmount);
+    }
+
+    public static bool RequiresFullCashPayment(Customer customer)
+    {
+        ArgumentNullException.ThrowIfNull(customer);
+        return customer.IsWalkIn;
+    }
+
+    public static bool IsFullyPaid(Customer customer, decimal saleTotal, decimal checkoutPaymentAmount)
+    {
+        ArgumentNullException.ThrowIfNull(customer);
+        if (saleTotal < 0m || checkoutPaymentAmount < 0m)
+            return false;
+
+        return !customer.IsWalkIn ||
+               Money(checkoutPaymentAmount) == Money(saleTotal);
+    }
+
+    private static decimal Money(decimal value) =>
+        decimal.Round(value, 2, MidpointRounding.AwayFromZero);
+}
