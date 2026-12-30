@@ -1,6 +1,6 @@
 @using AIMS.Entities
 @using AIMS.Web.Ui.Models
-@model List<AuditLog>
+@model List<AuditLogRowViewModel>
 @{
     ViewData["Title"] = "Audit log";
     Layout = "_PrivateLayout";
@@ -37,7 +37,7 @@
         <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
             <h2 class="card-title">Activity records (@ViewBag.TotalLogs)</h2>
             <form method="get" asp-controller="AuditLog" asp-action="Index" class="page-actions" style="display:flex;gap:8px;align-items:center;">
-                <input name="search" value="@ViewBag.Search" placeholder="Search action, entity or outcome" class="form-control" style="min-width:240px;" />
+                <input name="search" value="@ViewBag.Search" placeholder="Search person, action, entity or name" class="form-control" style="min-width:240px;" />
                 <button type="submit" class="button button-secondary">Search</button>
                 @if (!string.IsNullOrWhiteSpace(ViewBag.Search?.ToString()))
                 {
@@ -72,10 +72,12 @@
                         var badgeClass = isSuccess ? "status-success" : isDenied ? "status-warning" : "status-danger";
                         <tr>
                             <td style="white-space:nowrap;">@log.OccurredUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm:ss tt")</td>
-                            <td>@log.ActorType</td>
-                            <td><strong>@log.Action</strong></td>
-                            <td>@log.EntityType</td>
-                            <td><span class="text-muted">@(log.EntityReference ?? "—")</span></td>
+                            <td>
+                                <strong>@log.ActorDisplayName</strong>
+                            </td>
+                            <td><strong>@log.ActionDisplayName</strong></td>
+                            <td>@log.EntityDisplayName</td>
+                            <td><span class="text-muted">@log.ReferenceDisplayName</span></td>
                             <td><span class="status @badgeClass">@log.Outcome</span></td>
                         </tr>
                     }

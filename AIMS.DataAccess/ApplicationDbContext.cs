@@ -117,7 +117,8 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, Identi
         foreach (var entry in changedEntries)
         {
             var state = entry.State;
-            var entityType = entry.Metadata.ClrType.Name;
+            var rawEntityType = entry.Metadata.ClrType.Name;
+            var entityType = ResolveAuditEntityName(rawEntityType);
             var key = ResolveEntityKey(entry);
             var before = state == EntityState.Added ? null : CaptureValues(entry, current: false);
             var after = state == EntityState.Deleted ? null : CaptureValues(entry, current: true);
@@ -152,6 +153,17 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, Identi
             });
         }
     }
+
+    private static string ResolveAuditEntityName(string entityName) =>
+        entityName switch
+        {
+            "IdentityUser`1" => "User Account",
+            "IdentityUserRole`1" => "User Role Assignment",
+            "IdentityRole`1" => "Security Role",
+            "WarehouseUserAssignment" => "Warehouse Access",
+            "UserProfile" => "User Profile",
+            _ => entityName
+        };
 
     private static bool ShouldAudit(string entityName)
     {
