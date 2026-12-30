@@ -25,7 +25,7 @@
     </section>
     <section class="card">
         <div class="card-header"><h2 class="card-title">Reorder suggestions</h2>
-            <form method="get" asp-controller="SmartReorder" asp-action="Index" class="page-actions">
+            <form method="get" asp-controller="SmartReorder" asp-action="Index" class="page-actions smart-filter-bar">
                 <select name="status"><option value="All">All statuses</option>
                     @foreach (var status in statuses) { <option value="@status" selected="@(ViewBag.SelectedStatus?.ToString() == status)">@status</option> }
                 </select>

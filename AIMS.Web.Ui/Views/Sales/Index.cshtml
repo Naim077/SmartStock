@@ -30,7 +30,7 @@
     </section>
     <section class="card">
         <div class="card-header"><h2 class="card-title">Sales records</h2>
-            <form method="get" asp-controller="Sales" asp-action="Index" class="page-actions">
+            <form method="get" asp-controller="Sales" asp-action="Index" class="page-actions smart-filter-bar">
                 <input name="search" value="@ViewBag.Search" placeholder="Search invoice or customer" />
                 <select name="status"><option value="All">All statuses</option>
                     @foreach (var status in statuses) { <option value="@status" selected="@(ViewBag.SelectedStatus?.ToString() == status)">@status</option> }

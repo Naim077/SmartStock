@@ -9,7 +9,7 @@
     @if (TempData["SuccessMessage"] != null) { <div class="notice notice-success" role="status">@TempData["SuccessMessage"]</div> }
     @if (TempData["ErrorMessage"] != null) { <div class="notice notice-warning" role="alert">@TempData["ErrorMessage"]</div> }
     <section class="card">
-        <form method="get" asp-action="Index" class="toolbar">
+        <form method="get" asp-action="Index" class="toolbar smart-filter-bar">
             <select name="status">
                 <option value="Submitted" selected="@(selected == "Submitted")">Submitted</option>
                 <option value="Approved" selected="@(selected == "Approved")">Approved</option>

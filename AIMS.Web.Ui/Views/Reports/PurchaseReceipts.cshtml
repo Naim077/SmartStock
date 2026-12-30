@@ -11,7 +11,7 @@
         <div class="page-actions"><a asp-action="ExportPurchaseReceiptsCsv" asp-route-fromDate="@Model.FromDate.ToString("yyyy-MM-dd")" asp-route-toDate="@Model.ToDate.ToString("yyyy-MM-dd")" asp-route-warehouseId="@Model.WarehouseId" class="button button-secondary">CSV</a><a asp-action="ExportPurchaseReceiptsExcel" asp-route-fromDate="@Model.FromDate.ToString("yyyy-MM-dd")" asp-route-toDate="@Model.ToDate.ToString("yyyy-MM-dd")" asp-route-warehouseId="@Model.WarehouseId" class="button button-secondary">Excel</a><a asp-action="ExportPurchaseReceiptsPdf" asp-route-fromDate="@Model.FromDate.ToString("yyyy-MM-dd")" asp-route-toDate="@Model.ToDate.ToString("yyyy-MM-dd")" asp-route-warehouseId="@Model.WarehouseId" class="button button-primary">PDF</a></div>
     </section>
     <section class="card" style="padding:20px">
-        <form method="get" asp-action="PurchaseReceipts" class="form-grid">
+        <form method="get" asp-action="PurchaseReceipts" class="form-grid smart-filter-bar">
             <label>From <input type="date" name="fromDate" value="@Model.FromDate.ToString("yyyy-MM-dd")" /></label>
             <label>To <input type="date" name="toDate" value="@Model.ToDate.ToString("yyyy-MM-dd")" /></label>
             <label>Warehouse <select name="warehouseId"><option value="">All assigned warehouses</option>@foreach (var w in warehouses) { <option value="@w.WarehouseId" selected="@(Model.WarehouseId == w.WarehouseId)">@w.Name</option> }</select></label>

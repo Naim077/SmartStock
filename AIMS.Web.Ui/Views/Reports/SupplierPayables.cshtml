@@ -9,7 +9,7 @@
         <div class="page-actions"><a asp-action="ExportSupplierPayablesCsv" asp-route-asOfDate="@Model.AsOfDate.ToString("yyyy-MM-dd")" class="button button-secondary">CSV</a><a asp-action="ExportSupplierPayablesExcel" asp-route-asOfDate="@Model.AsOfDate.ToString("yyyy-MM-dd")" class="button button-secondary">Excel</a><a asp-action="ExportSupplierPayablesPdf" asp-route-asOfDate="@Model.AsOfDate.ToString("yyyy-MM-dd")" class="button button-primary">PDF</a></div>
     </section>
     <section class="card" style="padding:20px">
-        <form method="get" asp-action="SupplierPayables" class="page-actions">
+        <form method="get" asp-action="SupplierPayables" class="page-actions smart-filter-bar">
             <label>As of date <input type="date" name="asOfDate" value="@Model.AsOfDate.ToString("yyyy-MM-dd")" /></label>
             <button type="submit" class="button button-primary">Apply</button>
         </form>

@@ -27,7 +27,7 @@
     @if (TempData["ErrorMessage"] != null) { <div class="notice notice-warning">@TempData["ErrorMessage"]</div> }
     <section class="card">
         <div class="card-header"><h2 class="card-title">Adjustment documents</h2>
-            <form method="get" asp-controller="Stock" asp-action="Adjustments" class="page-actions">
+            <form method="get" asp-controller="Stock" asp-action="Adjustments" class="page-actions smart-filter-bar">
                 <input name="search" value="@ViewBag.Search" placeholder="Search reason or type" />
                 <button class="button button-secondary" type="submit">Search</button>
             </form>

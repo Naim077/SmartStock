@@ -105,7 +105,7 @@
             <span class="status status-neutral">@Model.TotalFilteredProducts result(s)</span>
         </div>
 
-        <form asp-action="Index" method="get" class="toolbar" style="align-items:end">
+        <form asp-action="Index" method="get" class="toolbar smart-filter-bar" style="align-items:end">
             <input type="hidden" name="page" value="1" />
             <input type="hidden" name="pageSize" value="@Model.PageSize" />
             <label style="flex:2;min-width:220px;font-size:12px;font-weight:600">

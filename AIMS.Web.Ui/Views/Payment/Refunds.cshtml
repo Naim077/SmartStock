@@ -13,7 +13,7 @@
     <section class="card">
         <div class="card-header">
             <h2 class="card-title">Refund records</h2>
-            <form method="get" asp-action="Refunds" class="page-actions">
+            <form method="get" asp-action="Refunds" class="page-actions smart-filter-bar">
                 <input name="search" value="@ViewBag.Search" placeholder="Search customer, reference, or reason" />
                 <select name="status">
                     <option value="Open" selected="@((string?)ViewBag.SelectedStatus == "Open")">Open</option>

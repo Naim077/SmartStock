@@ -50,7 +50,7 @@
     <section class="card">
         <div class="card-header">
             <h2 class="card-title">Payment records</h2>
-            <form method="get" asp-controller="Payment" asp-action="Index" class="page-actions">
+            <form method="get" asp-controller="Payment" asp-action="Index" class="page-actions smart-filter-bar">
                 <input name="search" value="@Model.Search" placeholder="Search counterparty or transaction ID" />
                 <select name="status">
                     <option value="All" selected="@(Model.SelectedStatus == "All")">All statuses</option>

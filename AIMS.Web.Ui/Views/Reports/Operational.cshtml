@@ -33,7 +33,7 @@
     </section>
 
     <section class="card" style="padding:20px">
-        <form method="get" asp-action="@actionName" class="page-actions" style="align-items:end;flex-wrap:wrap">
+        <form method="get" asp-action="@actionName" class="page-actions smart-filter-bar" style="align-items:end;flex-wrap:wrap">
             @if (useDateRange)
             {
                 <label>From date<input type="date" name="fromDate" value="@Model.FromDate.ToString("yyyy-MM-dd")" required /></label>
