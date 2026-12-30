@@ -1,4 +1,204 @@
 @using AIMS.Entities
 @model AIMS.Web.Ui.Models.StockTransferEntryViewModel
-@{ViewData["Title"]="Create transfer";Layout="_PrivateLayout";var warehouses=(List<Warehouse>)ViewBag.Warehouses;var batches=(IEnumerable<dynamic>)ViewBag.Batches;}
-<main class="main-content" id="main-content"><section class="page-heading"><div><h1>Warehouse transfer</h1><p class="page-description">Transfer quantities and value between warehouses in one posting.</p></div></section><form asp-action="CreateTransfer" method="post" class="card" style="padding:24px">@Html.AntiForgeryToken()<div asp-validation-summary="All" class="text-danger"></div><label>Source warehouse<select asp-for="SourceWarehouseId" class="form-control">@foreach(var w in warehouses){<option value="@w.WarehouseId">@w.Name</option>}</select></label><label>Destination warehouse<select asp-for="DestinationWarehouseId" class="form-control"><option value="">Select destination</option>@foreach(var w in warehouses){<option value="@w.WarehouseId">@w.Name</option>}</select></label><label>Reason<textarea asp-for="Reason" class="form-control" required></textarea></label>@for(var i=0;i<Model.Lines.Count;i++){<section class="card" style="padding:16px;margin-top:12px"><label>Batch<select asp-for="Lines[i].ProductBatchId" class="form-control"><option value="">Select source batch</option>@foreach(var b in batches){<option value="@b.ProductBatchId">@b.Product · batch @b.ProductBatchId · @b.BatchNumber · warehouse @b.WarehouseId</option>}</select></label><label>Source bucket<input asp-for="Lines[i].Bucket" class="form-control"/></label><label>Destination bucket<input asp-for="Lines[i].DestinationBucket" class="form-control"/></label><label>Quantity<input asp-for="Lines[i].Quantity" type="number" min="0.01" step="0.01" class="form-control"/></label></section>}<div class="page-actions" style="margin-top:20px"><a asp-action="Transfers" class="button button-secondary">Cancel</a><button class="button button-primary">Save transfer draft</button></div></form></main>
+@{
+    ViewData["Title"] = "Create transfer";
+    Layout = "_PrivateLayout";
+    var warehouses = (List<Warehouse>)ViewBag.Warehouses;
+    var batches = ((IEnumerable<dynamic>)ViewBag.Batches).ToList();
+    var buckets = new[] { "Available", "Quarantine", "Damaged", "Reserved" };
+    var initialLines = Model.Lines.Count > 0 ? Model.Lines.Take(1).ToList() : new();
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div>
+            <span class="eyebrow">WAREHOUSE MOVEMENT</span>
+            <h1>Warehouse transfer</h1>
+            <p class="page-description">Transfer quantities and inventory value between warehouses in a single posting.</p>
+        </div>
+        <div class="page-actions">
+            <a asp-action="Transfers" class="button button-secondary">Back to transfers</a>
+        </div>
+    </section>
+
+    <form asp-action="CreateTransfer" method="post" id="transfer-form">
+        @Html.AntiForgeryToken()
+        <div asp-validation-summary="All" class="notice notice-warning" style="@(ViewData.ModelState.IsValid ? "display:none;" : "")margin-bottom:1rem;"></div>
+
+        <section class="card" style="padding:24px;margin-bottom:1.25rem;">
+            <div class="card-header" style="padding:0 0 1rem 0;border-bottom:1px solid #e2e8f0;margin-bottom:1rem;">
+                <h2 class="card-title">Transfer details</h2>
+            </div>
+
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:1rem;margin-bottom:1rem;">
+                <label style="display:flex;flex-direction:column;gap:0.35rem;font-size:0.875rem;font-weight:600;color:#334155;">
+                    Source warehouse
+                    <select asp-for="SourceWarehouseId" id="source-warehouse" class="form-control" required>
+                        @foreach (var w in warehouses)
+                        {
+                            <option value="@w.WarehouseId">@w.Name</option>
+                        }
+                    </select>
+                </label>
+
+                <label style="display:flex;flex-direction:column;gap:0.35rem;font-size:0.875rem;font-weight:600;color:#334155;">
+                    Destination warehouse
+                    <select asp-for="DestinationWarehouseId" id="destination-warehouse" class="form-control" required>
+                        <option value="">Select destination warehouse</option>
+                        @foreach (var w in warehouses)
+                        {
+                            <option value="@w.WarehouseId">@w.Name</option>
+                        }
+                    </select>
+                </label>
+            </div>
+
+            <label style="display:flex;flex-direction:column;gap:0.35rem;font-size:0.875rem;font-weight:600;color:#334155;">
+                Reason
+                <textarea asp-for="Reason" class="form-control" rows="2" placeholder="e.g. Rebalance stock to meet branch demand" required></textarea>
+            </label>
+        </section>
+
+        <section class="card" style="padding:24px;">
+            <div class="card-header" style="padding:0 0 1rem 0;display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;">
+                <div>
+                    <h2 class="card-title">Transfer lines</h2>
+                    <p class="page-description" style="margin:0.2rem 0 0;">Batches are automatically filtered to the selected source warehouse.</p>
+                </div>
+                <button type="button" id="add-line-btn" class="button button-secondary">+ Add line</button>
+            </div>
+
+            <div class="table-wrap">
+                <table class="data-table" id="transfer-lines-table">
+                    <thead>
+                        <tr>
+                            <th style="min-width:260px;">Source batch</th>
+                            <th style="min-width:150px;">Source bucket</th>
+                            <th style="min-width:150px;">Destination bucket</th>
+                            <th style="width:130px;">Quantity</th>
+                            <th style="width:90px;">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="transfer-lines-body">
+                        @for (var i = 0; i < initialLines.Count; i++)
+                        {
+                            var line = initialLines[i];
+                            <tr class="transfer-line-row">
+                                <td>
+                                    <select name="Lines[@i].ProductBatchId" class="form-control batch-select">
+                                        <option value="">Select source batch</option>
+                                        @foreach (var b in batches)
+                                        {
+                                            <option value="@b.ProductBatchId" data-warehouse-id="@b.WarehouseId" selected="@(line.ProductBatchId == (long)b.ProductBatchId)">
+                                                @b.Product · Batch @b.BatchNumber (#@b.ProductBatchId)
+                                            </option>
+                                        }
+                                    </select>
+                                </td>
+                                <td>
+                                    <select name="Lines[@i].Bucket" class="form-control">
+                                        @foreach (var bucket in buckets)
+                                        {
+                                            <option value="@bucket" selected="@(string.Equals(line.Bucket, bucket, StringComparison.OrdinalIgnoreCase) || (string.IsNullOrWhiteSpace(line.Bucket) && bucket == "Available"))">@bucket</option>
+                                        }
+                                    </select>
+                                </td>
+                                <td>
+                                    <select name="Lines[@i].DestinationBucket" class="form-control">
+                                        @foreach (var bucket in buckets)
+                                        {
+                                            <option value="@bucket" selected="@(string.Equals(line.DestinationBucket, bucket, StringComparison.OrdinalIgnoreCase) || (string.IsNullOrWhiteSpace(line.DestinationBucket) && bucket == "Available"))">@bucket</option>
+                                        }
+                                    </select>
+                                </td>
+                                <td>
+                                    <input name="Lines[@i].Quantity" type="number" min="0.01" step="0.01" value="@(line.Quantity > 0 ? line.Quantity.ToString("0.00") : "")" placeholder="0.00" class="form-control" />
+                                </td>
+                                <td>
+                                    <button type="button" class="button button-secondary remove-line-btn" disabled>Remove</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="page-actions" style="margin-top:1.25rem;display:flex;justify-content:flex-end;gap:0.75rem;">
+                <a asp-action="Transfers" class="button button-secondary">Cancel</a>
+                <button type="submit" class="button button-primary">Save transfer draft</button>
+            </div>
+        </section>
+    </form>
+</main>
+
+<script>
+    (function () {
+        const sourceSelect = document.getElementById('source-warehouse');
+        const destSelect = document.getElementById('destination-warehouse');
+        const body = document.getElementById('transfer-lines-body');
+        const addBtn = document.getElementById('add-line-btn');
+
+        function syncWarehousesAndBatches() {
+            const srcId = sourceSelect.value;
+
+            // Disable selecting the same warehouse as source & destination.
+            Array.from(destSelect.options).forEach(opt => {
+                if (!opt.value) return;
+                const isSame = opt.value === srcId;
+                opt.disabled = isSame;
+                if (isSame && destSelect.value === srcId) {
+                    destSelect.value = '';
+                }
+            });
+
+            // Show only batches belonging to the selected source warehouse.
+            body.querySelectorAll('.batch-select').forEach(sel => {
+                const currentOpt = sel.options[sel.selectedIndex];
+                Array.from(sel.options).forEach(opt => {
+                    if (!opt.value) return;
+                    const match = opt.dataset.warehouseId === srcId;
+                    opt.hidden = !match;
+                    opt.disabled = !match;
+                });
+                if (currentOpt && currentOpt.value && currentOpt.dataset.warehouseId !== srcId) {
+                    sel.value = '';
+                }
+            });
+        }
+
+        function reindexRows() {
+            const rows = body.querySelectorAll('.transfer-line-row');
+            rows.forEach((row, idx) => {
+                row.querySelectorAll('select, input').forEach(el => {
+                    if (!el.name) return;
+                    el.name = el.name.replace(/Lines\[\d+\]/, `Lines[${idx}]`);
+                });
+                const removeBtn = row.querySelector('.remove-line-btn');
+                if (removeBtn) removeBtn.disabled = rows.length === 1;
+            });
+        }
+
+        addBtn.addEventListener('click', function () {
+            const firstRow = body.querySelector('.transfer-line-row');
+            if (!firstRow) return;
+            const clone = firstRow.cloneNode(true);
+            clone.querySelectorAll('input').forEach(inp => inp.value = '');
+            const batchSel = clone.querySelector('.batch-select');
+            if (batchSel) batchSel.value = '';
+            body.appendChild(clone);
+            reindexRows();
+            syncWarehousesAndBatches();
+        });
+
+        body.addEventListener('click', function (e) {
+            if (!e.target.classList.contains('remove-line-btn')) return;
+            const rows = body.querySelectorAll('.transfer-line-row');
+            if (rows.length <= 1) return;
+            e.target.closest('.transfer-line-row').remove();
+            reindexRows();
+        });
+
+        sourceSelect.addEventListener('change', syncWarehousesAndBatches);
+        syncWarehousesAndBatches();
+        reindexRows();
+    })();
+</script>

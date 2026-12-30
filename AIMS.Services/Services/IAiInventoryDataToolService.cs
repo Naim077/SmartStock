@@ -28,5 +28,7 @@ public interface IAiInventoryDataToolService
         string currencyCode,
         string timeZoneId,
         int defaultExpiryWarningDays,
+        bool isOwner = false,
+        Guid? actorUserId = null,
         CancellationToken cancellationToken = default);
 }

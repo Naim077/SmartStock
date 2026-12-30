@@ -10,9 +10,9 @@ public class AiAssistantOptions
     public string Provider { get; set; } = "gemini";
 
     /// <summary>
-    /// Model name (e.g. "gemini-2.5-flash", "gpt-4o-mini").
+    /// Model name (e.g. "gemini-3.5-flash-lite", "gemini-3.8-flash", "gpt-4o-mini").
     /// </summary>
-    public string Model { get; set; } = "gemini-2.5-flash";
+    public string Model { get; set; } = "gemini-3.5-flash-lite";
 
     /// <summary>
     /// Optional API key override. Prefer setting via User Secrets or environment variables

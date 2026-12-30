@@ -1,9 +1,29 @@
+@using System.Text.Json
 @using AIMS.Entities
 @model List<Alert>
 @{
     ViewData["Title"] = "Stock integrity";
     Layout = "_PrivateLayout";
     var jobs = ViewBag.RecentJobs as List<JobRun> ?? new();
+
+    string FormatCheckpoint(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return "—";
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            var buckets = root.TryGetProperty("BucketDiscrepancies", out var b) ? b.GetInt32() : 0;
+            var products = root.TryGetProperty("ProductDiscrepancies", out var p) ? p.GetInt32() : 0;
+            var opened = root.TryGetProperty("AlertsOpened", out var o) ? o.GetInt32() : 0;
+            var resolved = root.TryGetProperty("AlertsResolved", out var r) ? r.GetInt32() : 0;
+            return $"Bucket mismatches: {buckets} · Product mismatches: {products} · Alerts +{opened} / -{resolved}";
+        }
+        catch
+        {
+            return json;
+        }
+    }
 }
 <main class="main-content" id="main-content">
     <section class="page-heading">
@@ -24,11 +44,21 @@
     @if (TempData["ErrorMessage"] != null) { <div class="notice notice-warning">@TempData["ErrorMessage"]</div> }
 
     <section class="stats-grid">
-        <article class="stat-card"><div class="stat-label">Open discrepancies</div><div class="stat-value">@ViewBag.OpenAlertCount</div></article>
-        <article class="stat-card"><div class="stat-label">Recent reconciliation runs</div><div class="stat-value">@jobs.Count</div></article>
+        <article class="stat-card">
+            <div class="stat-label">Open discrepancies</div>
+            <div class="stat-value" style="color:@((int)(ViewBag.OpenAlertCount ?? 0) == 0 ? "#15803d" : "#b91c1c");">@ViewBag.OpenAlertCount</div>
+        </article>
+        <article class="stat-card">
+            <div class="stat-label">Recent reconciliation runs</div>
+            <div class="stat-value">@jobs.Count</div>
+        </article>
+        <article class="stat-card">
+            <div class="stat-label">Last check status</div>
+            <div class="stat-value" style="font-size:1.35rem;">@(jobs.FirstOrDefault()?.Status ?? "Not run yet")</div>
+        </article>
     </section>
 
-    <section class="card">
+    <section class="card" style="margin-bottom:1.25rem;">
         <div class="card-header">
             <h2 class="card-title">Open stock discrepancies</h2>
             <span class="text-muted">Daily background check</span>
@@ -39,7 +69,7 @@
                 <tbody>
                 @if (!Model.Any())
                 {
-                    <tr><td colspan="6">No open stock discrepancies. The latest completed reconciliation found no differences.</td></tr>
+                    <tr><td colspan="6" style="text-align:center;padding:2rem;color:#64748b;">All clear — no open stock discrepancies were found in the latest reconciliation.</td></tr>
                 }
                 @foreach (var alert in Model)
                 {
@@ -65,18 +95,23 @@
                 <tbody>
                 @if (!jobs.Any())
                 {
-                    <tr><td colspan="7">No reconciliation run has been recorded yet.</td></tr>
+                    <tr><td colspan="7" style="text-align:center;padding:2rem;color:#64748b;">No reconciliation run has been recorded yet.</td></tr>
                 }
                 @foreach (var job in jobs)
                 {
+                    var badgeClass = string.Equals(job.Status, "Succeeded", StringComparison.OrdinalIgnoreCase)
+                        ? "status-success"
+                        : string.Equals(job.Status, "Failed", StringComparison.OrdinalIgnoreCase)
+                            ? "status-danger"
+                            : "status-warning";
                     <tr>
-                        <td>#@job.JobRunId</td>
-                        <td>@job.Status</td>
-                        <td>@job.QueuedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm")</td>
-                        <td>@(job.StartedUtc?.ToLocalTime().ToString("dd MMM yyyy, hh:mm") ?? "—")</td>
-                        <td>@(job.CompletedUtc?.ToLocalTime().ToString("dd MMM yyyy, hh:mm") ?? "—")</td>
+                        <td><strong>#@job.JobRunId</strong></td>
+                        <td><span class="status @badgeClass">@job.Status</span></td>
+                        <td style="white-space:nowrap;">@job.QueuedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")</td>
+                        <td style="white-space:nowrap;">@(job.StartedUtc?.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt") ?? "—")</td>
+                        <td style="white-space:nowrap;">@(job.CompletedUtc?.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt") ?? "—")</td>
                         <td>@job.AttemptCount</td>
-                        <td>@(job.SafeErrorMessage ?? job.CheckpointJson ?? "—")</td>
+                        <td>@(job.SafeErrorMessage ?? FormatCheckpoint(job.CheckpointJson))</td>
                     </tr>
                 }
                 </tbody>

@@ -1,14 +1,90 @@
 @using AIMS.Entities
+@using AIMS.Web.Ui.Models
 @model List<AuditLog>
 @{
     ViewData["Title"] = "Audit log";
     Layout = "_PrivateLayout";
+    var pagination = ViewBag.Pagination as PaginationViewModel ?? new PaginationViewModel();
 }
 <main class="main-content" id="main-content">
-    <section class="page-heading"><div><span class="eyebrow">ADMINISTRATION</span><h1>Audit log</h1><p class="page-description">Review recorded system actions and their outcomes.</p></div></section>
-    <section class="card"><div class="card-header"><h2 class="card-title">Activity records (@ViewBag.TotalLogs)</h2><div class="page-actions"><a class="button button-secondary" asp-controller="AuditLog" asp-action="ExportCsv">Export CSV</a><form method="get" asp-controller="AuditLog" asp-action="Index" class="page-actions"><input name="search" value="@ViewBag.Search" placeholder="Search action, entity or outcome" /><button class="button button-secondary">Search</button></form></div></div>
-    <div class="table-wrap"><table class="data-table"><thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Entity</th><th>Reference</th><th>Outcome</th></tr></thead><tbody>
-    @if (!Model.Any()) { <tr><td colspan="6">No audit records found.</td></tr> }
-    @foreach (var log in Model) { <tr><td>@log.OccurredUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm:ss tt")</td><td>@log.ActorType</td><td>@log.Action</td><td>@log.EntityType</td><td>@(log.EntityReference ?? "—")</td><td>@log.Outcome</td></tr> }
-    </tbody></table></div></section>
+    <section class="page-heading">
+        <div>
+            <span class="eyebrow">ADMINISTRATION</span>
+            <h1>Audit log</h1>
+            <p class="page-description">Review recorded system actions, actors, and outcomes across SmartStock.</p>
+        </div>
+        <div class="page-actions">
+            <a class="button button-secondary" asp-controller="AuditLog" asp-action="ExportCsv">Export CSV</a>
+        </div>
+    </section>
+
+    <section class="stats-grid">
+        <article class="stat-card">
+            <div class="stat-label">Total records</div>
+            <div class="stat-value">@ViewBag.TotalLogs</div>
+        </article>
+        <article class="stat-card">
+            <div class="stat-label">Succeeded</div>
+            <div class="stat-value" style="color:#15803d;">@(ViewBag.SucceededCount ?? 0)</div>
+        </article>
+        <article class="stat-card">
+            <div class="stat-label">Denied / Failed</div>
+            <div class="stat-value" style="color:#b91c1c;">@(ViewBag.IssueCount ?? 0)</div>
+        </article>
+    </section>
+
+    <section class="card">
+        <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <h2 class="card-title">Activity records (@ViewBag.TotalLogs)</h2>
+            <form method="get" asp-controller="AuditLog" asp-action="Index" class="page-actions" style="display:flex;gap:8px;align-items:center;">
+                <input name="search" value="@ViewBag.Search" placeholder="Search action, entity or outcome" class="form-control" style="min-width:240px;" />
+                <button type="submit" class="button button-secondary">Search</button>
+                @if (!string.IsNullOrWhiteSpace(ViewBag.Search?.ToString()))
+                {
+                    <a asp-controller="AuditLog" asp-action="Index" class="button button-secondary">Clear</a>
+                }
+            </form>
+        </div>
+
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Time</th>
+                        <th>Actor</th>
+                        <th>Action</th>
+                        <th>Entity</th>
+                        <th>Reference</th>
+                        <th>Outcome</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (!Model.Any())
+                    {
+                        <tr>
+                            <td colspan="6" style="text-align:center;padding:2rem;color:#64748b;">No audit records found.</td>
+                        </tr>
+                    }
+                    @foreach (var log in Model)
+                    {
+                        var isSuccess = string.Equals(log.Outcome, "Succeeded", StringComparison.OrdinalIgnoreCase);
+                        var isDenied = string.Equals(log.Outcome, "Denied", StringComparison.OrdinalIgnoreCase);
+                        var badgeClass = isSuccess ? "status-success" : isDenied ? "status-warning" : "status-danger";
+                        <tr>
+                            <td style="white-space:nowrap;">@log.OccurredUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm:ss tt")</td>
+                            <td>@log.ActorType</td>
+                            <td><strong>@log.Action</strong></td>
+                            <td>@log.EntityType</td>
+                            <td><span class="text-muted">@(log.EntityReference ?? "—")</span></td>
+                            <td><span class="status @badgeClass">@log.Outcome</span></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div style="padding:0 20px;">
+            @await Html.PartialAsync("_Pagination", pagination)
+        </div>
+    </section>
 </main>

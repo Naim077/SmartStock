@@ -32,7 +32,64 @@ public sealed class InventoryWorkflowController : Controller
     }
 
     [HttpGet]
-    public IActionResult Index() => View();
+    public async Task<IActionResult> Index()
+    {
+        var allowed = await AllowedWarehouseIdsAsync();
+
+        var openPurchaseOrders = await (
+            from po in _db.PurchaseOrders.AsNoTracking()
+            join d in _db.Documents.AsNoTracking() on po.DocumentId equals d.DocumentId
+            where allowed.Contains(po.WarehouseId) &&
+                  (d.Status == "Draft" || d.Status == "Approved" || d.Status == "PartiallyReceived")
+            select po.DocumentId).CountAsync();
+
+        var draftReceipts = await (
+            from gr in _db.GoodsReceipts.AsNoTracking()
+            join po in _db.PurchaseOrders.AsNoTracking() on gr.PurchaseOrderId equals po.DocumentId
+            join d in _db.Documents.AsNoTracking() on gr.DocumentId equals d.DocumentId
+            where allowed.Contains(po.WarehouseId) && d.Status == "Draft"
+            select gr.DocumentId).CountAsync();
+
+        var draftSales = await (
+            from s in _db.Sales.AsNoTracking()
+            join d in _db.Documents.AsNoTracking() on s.DocumentId equals d.DocumentId
+            where allowed.Contains(s.WarehouseId) && d.Status == "Draft"
+            select s.DocumentId).CountAsync();
+
+        var draftReturns = await (
+            from r in _db.SalesReturns.AsNoTracking()
+            join d in _db.Documents.AsNoTracking() on r.DocumentId equals d.DocumentId
+            where d.Status == "Draft"
+            select r.DocumentId).CountAsync();
+
+        var pendingTransfers = await (
+            from sc in _db.StockChanges.AsNoTracking()
+            join d in _db.Documents.AsNoTracking() on sc.DocumentId equals d.DocumentId
+            where sc.ChangeKind == "Transfer" && d.Status != "Posted" && d.Status != "Cancelled"
+            select sc.DocumentId).CountAsync();
+
+        var pendingApprovals = await (
+            from sc in _db.StockChanges.AsNoTracking()
+            join d in _db.Documents.AsNoTracking() on sc.DocumentId equals d.DocumentId
+            where sc.ChangeKind != "Transfer" && (d.Status == "PendingApproval" || d.Status == "Submitted")
+            select sc.DocumentId).CountAsync();
+
+        var draftAdjustments = await (
+            from sc in _db.StockChanges.AsNoTracking()
+            join d in _db.Documents.AsNoTracking() on sc.DocumentId equals d.DocumentId
+            where sc.ChangeKind != "Transfer" && d.Status == "Draft"
+            select sc.DocumentId).CountAsync();
+
+        ViewBag.OpenPurchaseOrders = openPurchaseOrders;
+        ViewBag.DraftReceipts = draftReceipts;
+        ViewBag.DraftSales = draftSales;
+        ViewBag.DraftReturns = draftReturns;
+        ViewBag.PendingTransfers = pendingTransfers;
+        ViewBag.PendingApprovals = pendingApprovals;
+        ViewBag.DraftAdjustments = draftAdjustments;
+
+        return View();
+    }
 
     [HttpGet]
     [Authorize(Roles = "Owner,Manager,Storekeeper")]

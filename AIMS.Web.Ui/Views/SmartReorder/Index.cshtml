@@ -4,11 +4,14 @@
     ViewData["Title"] = "Smart Reorder";
     Layout = "_PrivateLayout";
     var products = (Dictionary<long, Product>)ViewBag.Products;
+    var suppliers = (List<Supplier>)(ViewBag.Suppliers ?? new List<Supplier>());
+    var warehouses = (List<Warehouse>)(ViewBag.Warehouses ?? new List<Warehouse>());
+    var convertedIds = (HashSet<long>)(ViewBag.ConvertedIds ?? new HashSet<long>());
     var statuses = Model.Select(x => x.Status).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().OrderBy(x => x).ToList();
 }
 <main class="main-content" id="main-content">
     <section class="page-heading">
-        <div><span class="eyebrow">INVENTORY INTELLIGENCE</span><h1>Smart Reorder</h1><p class="page-description">Review generated replenishment suggestions and record human review notes.</p></div>
+        <div><span class="eyebrow">INVENTORY INTELLIGENCE</span><h1>Smart Reorder</h1><p class="page-description">Review generated replenishment suggestions, approve them into draft purchase orders, or reject them.</p></div>
         <form asp-controller="SmartReorder" asp-action="Generate" method="post" class="page-actions">
             @Html.AntiForgeryToken()
             <button type="submit" class="button button-primary">Run Forecast</button>
@@ -30,19 +33,81 @@
             </form>
         </div>
         <div class="table-wrap"><table class="data-table">
-            <thead><tr><th>Product</th><th>Generated</th><th>Status</th><th>Available</th><th>Reorder point</th><th>Suggested qty</th><th>Estimated cost</th><th>Review note</th></tr></thead>
+            <thead><tr><th>Product</th><th>Generated</th><th>Status</th><th>Available</th><th>Reorder point</th><th>Suggested qty</th><th>Estimated cost</th><th>Decision / Action</th><th>Review note</th></tr></thead>
             <tbody>
-            @if (!Model.Any()) { <tr><td colspan="8">No reorder suggestions have been generated yet.</td></tr> }
+            @if (!Model.Any()) { <tr><td colspan="9">No reorder suggestions have been generated yet.</td></tr> }
             @foreach (var suggestion in Model)
             {
+                products.TryGetValue(suggestion.ProductId, out var product);
+                var isApproved = string.Equals(suggestion.Status, "Approved", StringComparison.OrdinalIgnoreCase) || convertedIds.Contains(suggestion.SuggestionId);
+                var isRejected = string.Equals(suggestion.Status, "Rejected", StringComparison.OrdinalIgnoreCase);
+                var canOrder = !isApproved && !isRejected && (suggestion.SuggestedQuantity ?? 0m) > 0m;
+                var preferredSupplierId = suggestion.SupplierId ?? product?.PreferredSupplierId;
                 <tr>
-                    <td>@(products.TryGetValue(suggestion.ProductId, out var product) ? product.Name : $"Product #{suggestion.ProductId}")</td>
+                    <td>@(product != null ? product.Name : $"Product #{suggestion.ProductId}")</td>
                     <td>@suggestion.GeneratedUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
                     <td>@suggestion.Status</td>
                     <td>@suggestion.SaleableQuantity.ToString("N2")</td>
                     <td>@(suggestion.EffectiveRop?.ToString("N2") ?? "—")</td>
                     <td>@(suggestion.SuggestedQuantity?.ToString("N2") ?? "—")</td>
                     <td>@(suggestion.EstimatedCost.HasValue ? $"BDT {suggestion.EstimatedCost.Value:N2}" : "—")</td>
+                    <td>
+                        @if (isApproved)
+                        {
+                            <a asp-controller="Purchase" asp-action="Index" class="button button-secondary">View POs</a>
+                        }
+                        else if (isRejected)
+                        {
+                            <small>Rejected</small>
+                        }
+                        else if (canOrder)
+                        {
+                            var unitLabel = !string.IsNullOrWhiteSpace(product?.BaseUnit) ? $" ({product.BaseUnit})" : "";
+                            <form asp-controller="SmartReorder" asp-action="ApproveToPurchase" asp-route-id="@suggestion.SuggestionId" method="post" style="display:flex;flex-direction:column;gap:0.45rem;margin-bottom:0.5rem;min-width:260px;">
+                                @Html.AntiForgeryToken()
+                                <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.4rem;">
+                                    <label style="display:flex;flex-direction:column;gap:0.15rem;font-size:0.75rem;color:#475569;font-weight:600;">
+                                        Supplier
+                                        <select name="supplierId" class="form-control" required>
+                                            @foreach (var s in suppliers)
+                                            {
+                                                <option value="@s.SupplierId" selected="@(preferredSupplierId == s.SupplierId)">@s.Name</option>
+                                            }
+                                        </select>
+                                    </label>
+                                    <label style="display:flex;flex-direction:column;gap:0.15rem;font-size:0.75rem;color:#475569;font-weight:600;">
+                                        Warehouse
+                                        <select name="warehouseId" class="form-control" required>
+                                            @foreach (var w in warehouses)
+                                            {
+                                                <option value="@w.WarehouseId">@w.Name</option>
+                                            }
+                                        </select>
+                                    </label>
+                                </div>
+                                <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:0.4rem;align-items:end;">
+                                    <label style="display:flex;flex-direction:column;gap:0.15rem;font-size:0.75rem;color:#475569;font-weight:600;">
+                                        Order qty@(unitLabel)
+                                        <input type="number" name="orderQuantity" step="0.01" min="0.01" value="@((suggestion.SuggestedQuantity ?? 1m).ToString("0.00"))" class="form-control" required />
+                                    </label>
+                                    <label style="display:flex;flex-direction:column;gap:0.15rem;font-size:0.75rem;color:#475569;font-weight:600;">
+                                        Unit cost (BDT)
+                                        <input type="number" name="unitCost" step="0.01" min="0" value="@((suggestion.ProposedUnitCost ?? product?.DefaultPurchaseUnitCost ?? 0m).ToString("0.00"))" class="form-control" required />
+                                    </label>
+                                    <button type="submit" class="button button-primary" style="white-space:nowrap;">Approve &amp; Create PO</button>
+                                </div>
+                            </form>
+                            <form asp-controller="SmartReorder" asp-action="Reject" asp-route-id="@suggestion.SuggestionId" method="post" style="display:flex;gap:0.4rem;min-width:260px;">
+                                @Html.AntiForgeryToken()
+                                <input name="outcomeReason" maxlength="1000" placeholder="Reject reason (optional)" class="form-control" />
+                                <button type="submit" class="button button-secondary">Reject</button>
+                            </form>
+                        }
+                        else
+                        {
+                            <small>No order needed</small>
+                        }
+                    </td>
                     <td>
                         @if (suggestion.OutcomeUtc.HasValue) { <small>Reviewed @suggestion.OutcomeUtc.Value.ToLocalTime().ToString("dd MMM yyyy")</small> }
                         <form asp-controller="SmartReorder" asp-action="Review" asp-route-id="@suggestion.SuggestionId" method="post">
@@ -56,5 +121,5 @@
             </tbody>
         </table></div>
     </section>
-    <p class="page-description">Forecast inputs and generated quantities are preserved as historical snapshots. Review notes do not change stock or create a purchase order.</p>
+    <p class="page-description">Forecast inputs and generated quantities are preserved as historical snapshots. Approving a suggestion creates a Draft Purchase Order linked via SuggestionConversion; rejecting records your decision without creating an order.</p>
 </main>

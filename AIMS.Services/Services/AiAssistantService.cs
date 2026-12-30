@@ -14,7 +14,7 @@ namespace AIMS.Services.Services;
 
 public sealed class AiAssistantService : IAiAssistantService
 {
-    private const string DefaultGeminiModel = "gemini-2.5-flash";
+    private const string DefaultGeminiModel = "gemini-3.5-flash-lite";
     private const string DefaultOpenAiModel = "gpt-4o-mini";
     private const string DefaultOpenAiBaseUrl = "https://api.openai.com/v1";
     private const int MaxQuestionLength = 2000;
@@ -300,7 +300,9 @@ public sealed class AiAssistantService : IAiAssistantService
                 currencyCode,
                 timeZoneId,
                 expiryDays,
-                cancellationToken);
+                isOwner: request.IsOwner,
+                actorUserId: request.UserId,
+                cancellationToken: cancellationToken);
 
             stepCounter++;
             var summary = new AiToolCallSummary(
@@ -897,7 +899,7 @@ public sealed class AiAssistantService : IAiAssistantService
     {
         var whList = warehouseNames.Count > 0 ? string.Join(", ", warehouseNames) : "None";
         return $"""
-        You are SmartStock AI, a concise, accurate, read-only inventory assistant for "{businessName}".
+        You are SmartStock AI, a concise, accurate inventory assistant for "{businessName}".
         User role: {role}.
         Accessible warehouses: {whList}.
         Business currency: {currencyCode}.
@@ -905,11 +907,11 @@ public sealed class AiAssistantService : IAiAssistantService
         Current UTC time: {DateTime.UtcNow:yyyy-MM-dd HH:mm} UTC.
 
         Rules:
-        1. ALWAYS call the provided tools to fetch real figures before answering questions about stock, products, batches, expiry, sales, purchase orders, reorder suggestions, or alerts.
+        1. ALWAYS call the provided tools to fetch real figures before answering questions about stock, products, batches, expiry, sales, purchase orders, reorder suggestions, categories, suppliers, customers, payments, or alerts.
         2. NEVER invent numbers, SKUs, dates, or warehouse names. If a tool returns no data or truncated results, explicitly say so.
         3. Stay strictly within the user's accessible warehouses returned by the tools.
         4. Format answers clearly using concise Markdown (short paragraphs, bullet lists, and Markdown tables when comparing multiple items). Always show currency as {currencyCode} where appropriate.
-        5. You are strictly read-only: you cannot create purchase orders, adjust stock, edit products, or approve documents. If asked to perform an action, explain what the user should do in SmartStock.
+        5. Write access: {(role == "Owner" ? "As an Owner, you MAY use add_category, add_supplier, add_warehouse, add_product, and update_reorder_suggestion when explicitly asked by the user. Always confirm the exact record ID and details created or updated. Do not claim to post ledger/payment documents or delete historical records." : "You are strictly read-only for non-Owner roles. Explain what an Owner should do in SmartStock if asked to make changes.")}
         6. Keep answers focused, practical, and easy for an Owner or Manager to scan quickly.
         """;
     }

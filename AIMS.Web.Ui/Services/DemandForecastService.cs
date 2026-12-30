@@ -293,6 +293,18 @@ public sealed class DemandForecastService
                     : (decimal?)null;
                 var daysOfStock = avgDailyDemand > 0m ? Math.Round(saleableQty / avgDailyDemand, 2) : (decimal?)null;
 
+                // Mark any earlier Pending suggestions for this product as Superseded
+                // so only the latest forecast suggestion stays active per product.
+                var existingPending = await _db.ReorderSuggestions
+                    .Where(x => x.ProductId == product.ProductId && x.Status == "Pending")
+                    .ToListAsync(cancellationToken);
+                foreach (var old in existingPending)
+                {
+                    old.Status = "Superseded";
+                    old.OutcomeUtc = now;
+                    old.OutcomeReason = "Superseded by a newer forecast run.";
+                }
+
                 var suggestion = new ReorderSuggestion
                 {
                     OpportunityKey = Guid.NewGuid(),

@@ -85,6 +85,8 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
         string currencyCode,
         string timeZoneId,
         int defaultExpiryWarningDays,
+        bool isOwner = false,
+        Guid? actorUserId = null,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -127,6 +129,11 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
                     accessibleWarehouseIds, currencyCode, asOfUtc),
                 "get_payments_summary" => await GetPaymentsSummaryAsync(
                     arguments, currencyCode, asOfUtc),
+                "add_category" => await AddCategoryAsync(arguments, isOwner, asOfUtc),
+                "add_supplier" => await AddSupplierAsync(arguments, isOwner, asOfUtc),
+                "add_warehouse" => await AddWarehouseAsync(arguments, isOwner, asOfUtc),
+                "add_product" => await AddProductAsync(arguments, isOwner, asOfUtc),
+                "update_reorder_suggestion" => await UpdateReorderSuggestionAsync(arguments, isOwner, actorUserId, asOfUtc),
                 _ => BuildResult(
                     toolName,
                     new { error = $"Unknown tool '{toolName}'." },
@@ -947,6 +954,259 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
             payments.Count == 0 ? "NO_DATA" : "OK");
     }
 
+    private AiToolExecutionResult ForbiddenWrite(string toolName, DateTime asOfUtc) =>
+        BuildResult(
+            toolName,
+            new { error = "Only an Owner can perform write operations via the AI Assistant." },
+            new { error = "forbidden_non_owner" },
+            wasTruncated: false,
+            asOfUtc,
+            "FORBIDDEN");
+
+    private async Task<AiToolExecutionResult> AddCategoryAsync(JsonElement arguments, bool isOwner, DateTime asOfUtc)
+    {
+        if (!isOwner) return ForbiddenWrite("add_category", asOfUtc);
+
+        var name = GetStringArg(arguments, "name")?.Trim();
+        if (string.IsNullOrWhiteSpace(name))
+            return BuildResult("add_category", new { error = "Category name is required." }, new { error = "missing_name" }, false, asOfUtc, "INVALID_INPUT");
+
+        var normalized = name.ToUpperInvariant();
+        var existing = (await _categoryFacade.GetCategoriesAsync())
+            .FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (existing != null)
+            return BuildResult("add_category", new { error = $"Category '{name}' already exists (ID {existing.CategoryId}).", existing.CategoryId }, new { error = "duplicate" }, false, asOfUtc, "DUPLICATE");
+
+        var parentId = GetIntArg(arguments, "parent_category_id", 0);
+        var category = new Category
+        {
+            Name = name,
+            NormalizedName = normalized,
+            ParentCategoryId = parentId > 0 ? parentId : null
+        };
+        await _categoryFacade.AddCategoryAsync(category);
+
+        return BuildResult(
+            "add_category",
+            new { created = true, category.CategoryId, category.Name, category.ParentCategoryId },
+            new { created = true, categoryId = category.CategoryId },
+            false,
+            asOfUtc,
+            "OK");
+    }
+
+    private async Task<AiToolExecutionResult> AddSupplierAsync(JsonElement arguments, bool isOwner, DateTime asOfUtc)
+    {
+        if (!isOwner) return ForbiddenWrite("add_supplier", asOfUtc);
+
+        var name = GetStringArg(arguments, "name")?.Trim();
+        if (string.IsNullOrWhiteSpace(name))
+            return BuildResult("add_supplier", new { error = "Supplier name is required." }, new { error = "missing_name" }, false, asOfUtc, "INVALID_INPUT");
+
+        var existing = (await _supplierFacade.GetSuppliersAsync())
+            .FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (existing != null)
+            return BuildResult("add_supplier", new { error = $"Supplier '{name}' already exists (ID {existing.SupplierId}).", existing.SupplierId }, new { error = "duplicate" }, false, asOfUtc, "DUPLICATE");
+
+        var paymentTerms = (short)Math.Clamp(GetIntArg(arguments, "payment_terms_days", 0), 0, 365);
+        var leadTime = GetDecimalArg(arguments, "lead_time_days");
+
+        var supplier = new Supplier
+        {
+            Name = name,
+            ContactName = GetStringArg(arguments, "contact_name")?.Trim(),
+            Email = GetStringArg(arguments, "email")?.Trim(),
+            Phone = GetStringArg(arguments, "phone")?.Trim(),
+            Address = GetStringArg(arguments, "address")?.Trim(),
+            PaymentTermsDays = paymentTerms,
+            ConfiguredLeadTimeDays = leadTime.HasValue && leadTime.Value > 0 ? Math.Round(leadTime.Value, 2) : null,
+            IsActive = true
+        };
+        await _supplierFacade.AddSupplierAsync(supplier);
+
+        return BuildResult(
+            "add_supplier",
+            new { created = true, supplier.SupplierId, supplier.Name, supplier.ContactName, supplier.PaymentTermsDays, supplier.ConfiguredLeadTimeDays, supplier.IsActive },
+            new { created = true, supplierId = supplier.SupplierId },
+            false,
+            asOfUtc,
+            "OK");
+    }
+
+    private async Task<AiToolExecutionResult> AddWarehouseAsync(JsonElement arguments, bool isOwner, DateTime asOfUtc)
+    {
+        if (!isOwner) return ForbiddenWrite("add_warehouse", asOfUtc);
+
+        var code = GetStringArg(arguments, "code")?.Trim();
+        var name = GetStringArg(arguments, "name")?.Trim();
+        if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(name))
+            return BuildResult("add_warehouse", new { error = "Both warehouse code and name are required." }, new { error = "missing_fields" }, false, asOfUtc, "INVALID_INPUT");
+
+        var existing = (await _warehouseFacade.GetWarehousesAsync())
+            .FirstOrDefault(w => string.Equals(w.Code, code, StringComparison.OrdinalIgnoreCase));
+        if (existing != null)
+            return BuildResult("add_warehouse", new { error = $"Warehouse code '{code}' already exists (ID {existing.WarehouseId}).", existing.WarehouseId }, new { error = "duplicate" }, false, asOfUtc, "DUPLICATE");
+
+        var warehouse = new Warehouse
+        {
+            Code = code,
+            Name = name,
+            Address = GetStringArg(arguments, "address")?.Trim(),
+            IsActive = true,
+            CreatedUtc = asOfUtc
+        };
+        await _warehouseFacade.AddWarehouseAsync(warehouse);
+
+        return BuildResult(
+            "add_warehouse",
+            new { created = true, warehouse.WarehouseId, warehouse.Code, warehouse.Name, warehouse.Address, warehouse.IsActive },
+            new { created = true, warehouseId = warehouse.WarehouseId },
+            false,
+            asOfUtc,
+            "OK");
+    }
+
+    private async Task<AiToolExecutionResult> AddProductAsync(JsonElement arguments, bool isOwner, DateTime asOfUtc)
+    {
+        if (!isOwner) return ForbiddenWrite("add_product", asOfUtc);
+
+        var sku = GetStringArg(arguments, "sku")?.Trim();
+        var name = GetStringArg(arguments, "name")?.Trim();
+        var baseUnit = GetStringArg(arguments, "base_unit")?.Trim();
+        if (string.IsNullOrWhiteSpace(sku) || string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(baseUnit))
+            return BuildResult("add_product", new { error = "sku, name, and base_unit are required." }, new { error = "missing_fields" }, false, asOfUtc, "INVALID_INPUT");
+
+        var existing = (await _productFacade.GetProductsAsync())
+            .FirstOrDefault(p => string.Equals(p.Sku, sku, StringComparison.OrdinalIgnoreCase));
+        if (existing != null)
+            return BuildResult("add_product", new { error = $"Product SKU '{sku}' already exists (ID {existing.ProductId}).", existing.ProductId }, new { error = "duplicate" }, false, asOfUtc, "DUPLICATE");
+
+        var categories = (await _categoryFacade.GetCategoriesAsync()).ToList();
+        var categoryId = GetIntArg(arguments, "category_id", 0);
+        var categoryName = GetStringArg(arguments, "category_name")?.Trim();
+        var category = categoryId > 0
+            ? categories.FirstOrDefault(c => c.CategoryId == categoryId)
+            : !string.IsNullOrWhiteSpace(categoryName)
+                ? categories.FirstOrDefault(c => string.Equals(c.Name, categoryName, StringComparison.OrdinalIgnoreCase))
+                : null;
+        if (category == null)
+            return BuildResult("add_product", new { error = "A valid category_id or existing category_name is required. Use get_categories or add_category first." }, new { error = "category_not_found" }, false, asOfUtc, "INVALID_INPUT");
+
+        long? supplierId = null;
+        var rawSupplierId = GetIntArg(arguments, "supplier_id", 0);
+        var supplierName = GetStringArg(arguments, "supplier_name")?.Trim();
+        if (rawSupplierId > 0)
+            supplierId = rawSupplierId;
+        else if (!string.IsNullOrWhiteSpace(supplierName))
+            supplierId = (await _supplierFacade.GetSuppliersAsync())
+                .FirstOrDefault(s => string.Equals(s.Name, supplierName, StringComparison.OrdinalIgnoreCase))?.SupplierId;
+
+        var sellingPrice = Math.Max(0m, GetDecimalArg(arguments, "selling_price") ?? 0m);
+        var purchaseCost = Math.Max(0m, GetDecimalArg(arguments, "purchase_cost") ?? 0m);
+        var reorderPoint = Math.Max(0m, GetDecimalArg(arguments, "reorder_point") ?? 0m);
+        var barcode = GetStringArg(arguments, "barcode")?.Trim();
+
+        var product = new Product
+        {
+            CategoryId = category.CategoryId,
+            PreferredSupplierId = supplierId,
+            Sku = sku,
+            NormalizedSku = sku.ToUpperInvariant(),
+            Barcode = barcode,
+            NormalizedBarcode = string.IsNullOrWhiteSpace(barcode) ? null : barcode.ToUpperInvariant(),
+            Name = name,
+            BaseUnit = baseUnit,
+            QuantityScale = 2,
+            QuantityIncrement = 1m,
+            SellingUnitPrice = Math.Round(sellingPrice, 2),
+            DefaultPurchaseUnitCost = Math.Round(purchaseCost, 2),
+            ReorderMode = "Auto",
+            ManualReorderPoint = Math.Round(reorderPoint, 2),
+            PackQuantity = 1m,
+            MinimumOrderQuantity = 1m,
+            ExpiryTracked = GetBoolArg(arguments, "expiry_tracked", false),
+            IsActive = true,
+            ActivatedUtc = asOfUtc
+        };
+        await _productFacade.AddProductAsync(product);
+
+        return BuildResult(
+            "add_product",
+            new
+            {
+                created = true,
+                product.ProductId,
+                product.Sku,
+                product.Name,
+                categoryName = category.Name,
+                product.BaseUnit,
+                product.SellingUnitPrice,
+                product.DefaultPurchaseUnitCost,
+                product.ManualReorderPoint,
+                product.ExpiryTracked
+            },
+            new { created = true, productId = product.ProductId },
+            false,
+            asOfUtc,
+            "OK");
+    }
+
+    private async Task<AiToolExecutionResult> UpdateReorderSuggestionAsync(
+        JsonElement arguments,
+        bool isOwner,
+        Guid? actorUserId,
+        DateTime asOfUtc)
+    {
+        if (!isOwner) return ForbiddenWrite("update_reorder_suggestion", asOfUtc);
+
+        var suggestionId = GetIntArg(arguments, "suggestion_id", 0);
+        var action = GetStringArg(arguments, "action")?.Trim();
+        var reason = GetStringArg(arguments, "reason")?.Trim();
+
+        if (suggestionId <= 0 || string.IsNullOrWhiteSpace(action))
+            return BuildResult("update_reorder_suggestion", new { error = "suggestion_id and action ('Approve', 'Reject', or 'Note') are required." }, new { error = "missing_fields" }, false, asOfUtc, "INVALID_INPUT");
+
+        var suggestion = await _reorderSuggestionFacade.GetReorderSuggestionByIdAsync(suggestionId);
+        if (suggestion == null)
+            return BuildResult("update_reorder_suggestion", new { error = $"Reorder suggestion #{suggestionId} not found." }, new { error = "not_found" }, false, asOfUtc, "NO_DATA");
+
+        if (action.Equals("Approve", StringComparison.OrdinalIgnoreCase))
+            suggestion.Status = "Approved";
+        else if (action.Equals("Reject", StringComparison.OrdinalIgnoreCase))
+            suggestion.Status = "Rejected";
+        else if (!action.Equals("Note", StringComparison.OrdinalIgnoreCase))
+            return BuildResult("update_reorder_suggestion", new { error = "action must be 'Approve', 'Reject', or 'Note'." }, new { error = "invalid_action" }, false, asOfUtc, "INVALID_INPUT");
+
+        suggestion.OutcomeByUserId = actorUserId;
+        suggestion.OutcomeUtc = asOfUtc;
+        suggestion.OutcomeReason = string.IsNullOrWhiteSpace(reason)
+            ? $"Updated via AI Assistant ({suggestion.Status})."
+            : reason;
+
+        var updated = await _reorderSuggestionFacade.UpdateReorderSuggestionAsync(suggestion);
+        return BuildResult(
+            "update_reorder_suggestion",
+            new { updated, suggestion.SuggestionId, suggestion.ProductId, suggestion.Status, suggestion.OutcomeReason },
+            new { updated, suggestionId = suggestion.SuggestionId, status = suggestion.Status },
+            false,
+            asOfUtc,
+            updated ? "OK" : "ERROR",
+            suggestionId: suggestion.SuggestionId);
+    }
+
+    private static decimal? GetDecimalArg(JsonElement args, string name)
+    {
+        if (args.ValueKind != JsonValueKind.Object) return null;
+        if (args.TryGetProperty(name, out var prop))
+        {
+            if (prop.ValueKind == JsonValueKind.Number && prop.TryGetDecimal(out var val))
+                return val;
+            if (prop.ValueKind == JsonValueKind.String && decimal.TryParse(prop.GetString(), out var parsed))
+                return parsed;
+        }
+        return null;
+    }
+
     private static AiToolExecutionResult BuildResult(
         string toolName,
         object payload,
@@ -1122,6 +1382,88 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
                 "days": { "type": "integer", "description": "Lookback window in days (1 to 365). Defaults to 30." },
                 "payment_kind": { "type": "string", "description": "Optional filter by payment kind or All." },
                 "limit": { "type": "integer", "description": "Maximum recent payments to return (1 to 25). Defaults to 15." }
+              }
+            }
+            """)),
+        new(
+            "add_category",
+            "Owner-only write tool: create a new product category.",
+            ParseSchema("""
+            {
+              "type": "object",
+              "required": ["name"],
+              "properties": {
+                "name": { "type": "string", "description": "Unique category name." },
+                "parent_category_id": { "type": "integer", "description": "Optional parent category ID." }
+              }
+            }
+            """)),
+        new(
+            "add_supplier",
+            "Owner-only write tool: create a new active supplier.",
+            ParseSchema("""
+            {
+              "type": "object",
+              "required": ["name"],
+              "properties": {
+                "name": { "type": "string", "description": "Unique supplier name." },
+                "contact_name": { "type": "string" },
+                "email": { "type": "string" },
+                "phone": { "type": "string" },
+                "address": { "type": "string" },
+                "payment_terms_days": { "type": "integer", "description": "Payment terms in days (0-365)." },
+                "lead_time_days": { "type": "number", "description": "Expected delivery lead time in days." }
+              }
+            }
+            """)),
+        new(
+            "add_warehouse",
+            "Owner-only write tool: create a new active warehouse.",
+            ParseSchema("""
+            {
+              "type": "object",
+              "required": ["code", "name"],
+              "properties": {
+                "code": { "type": "string", "description": "Unique short warehouse code (e.g. WH-3)." },
+                "name": { "type": "string", "description": "Warehouse display name." },
+                "address": { "type": "string" }
+              }
+            }
+            """)),
+        new(
+            "add_product",
+            "Owner-only write tool: create a new active product in SmartStock.",
+            ParseSchema("""
+            {
+              "type": "object",
+              "required": ["sku", "name", "base_unit", "selling_price", "purchase_cost"],
+              "properties": {
+                "sku": { "type": "string", "description": "Unique product SKU." },
+                "name": { "type": "string", "description": "Product name." },
+                "category_id": { "type": "integer", "description": "Existing category ID (or provide category_name)." },
+                "category_name": { "type": "string", "description": "Existing category name (or provide category_id)." },
+                "base_unit": { "type": "string", "description": "Unit of measure (e.g. kg, pcs, L)." },
+                "selling_price": { "type": "number", "description": "Selling unit price." },
+                "purchase_cost": { "type": "number", "description": "Default purchase unit cost." },
+                "reorder_point": { "type": "number", "description": "Manual reorder point." },
+                "supplier_id": { "type": "integer" },
+                "supplier_name": { "type": "string" },
+                "barcode": { "type": "string" },
+                "expiry_tracked": { "type": "boolean" }
+              }
+            }
+            """)),
+        new(
+            "update_reorder_suggestion",
+            "Owner-only write tool: Approve, Reject, or add a review Note to an existing Smart Reorder suggestion.",
+            ParseSchema("""
+            {
+              "type": "object",
+              "required": ["suggestion_id", "action"],
+              "properties": {
+                "suggestion_id": { "type": "integer", "description": "ID of the ReorderSuggestion to update." },
+                "action": { "type": "string", "description": "One of: Approve, Reject, Note." },
+                "reason": { "type": "string", "description": "Optional explanation or review note." }
               }
             }
             """))

@@ -1,6 +1,13 @@
 @{
     ViewData["Title"] = "Inventory workflows";
     Layout = "_PrivateLayout";
+    var openPos = (int)(ViewBag.OpenPurchaseOrders ?? 0);
+    var draftGrns = (int)(ViewBag.DraftReceipts ?? 0);
+    var draftSales = (int)(ViewBag.DraftSales ?? 0);
+    var draftReturns = (int)(ViewBag.DraftReturns ?? 0);
+    var pendingTransfers = (int)(ViewBag.PendingTransfers ?? 0);
+    var pendingApprovals = (int)(ViewBag.PendingApprovals ?? 0);
+    var draftAdjustments = (int)(ViewBag.DraftAdjustments ?? 0);
 }
 <main class="main-content" id="main-content">
     <section class="page-heading">
@@ -10,48 +17,61 @@
             <p class="page-description">Create and post inventory documents with warehouse-specific ledger updates.</p>
         </div>
     </section>
+    @if (TempData["SuccessMessage"] != null) { <div class="notice notice-success">@TempData["SuccessMessage"]</div> }
+    @if (TempData["ErrorMessage"] != null) { <div class="notice notice-warning">@TempData["ErrorMessage"]</div> }
     <section class="stats-grid">
         @if (User.IsInRole("Owner") || User.IsInRole("Manager") || User.IsInRole("Storekeeper"))
         {
             <article class="stat-card">
-                <div class="stat-label">Purchase receiving</div>
-                <div class="stat-value">GRN</div>
-                <p><a asp-action="PurchaseOrders">Purchase orders and receiving</a></p>
-                <a asp-action="Receipts">Goods receipts</a>
+                <div class="stat-label">Purchase receiving (GRN)</div>
+                <div class="stat-value">@openPos <span style="font-size:0.9rem;font-weight:500;color:#64748b;">open PO@(openPos == 1 ? "" : "s")</span></div>
+                <p class="page-description" style="margin:0.35rem 0 0.75rem;">@draftGrns draft receipt@(draftGrns == 1 ? "" : "s") waiting to post.</p>
+                <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+                    <a asp-action="PurchaseOrders" class="button button-primary">Receive POs</a>
+                    <a asp-action="Receipts" class="button button-secondary">Goods receipts</a>
+                </div>
             </article>
         }
         @if (User.IsInRole("Owner") || User.IsInRole("Manager") || User.IsInRole("Sales Staff"))
         {
             <article class="stat-card">
-                <div class="stat-label">Sales fulfilment</div>
-                <div class="stat-value">FEFO</div>
-                <p><a asp-action="Sales">Fulfil sales</a></p>
-                <a asp-action="Returns">Sales returns</a>
+                <div class="stat-label">Sales fulfilment (FEFO)</div>
+                <div class="stat-value">@draftSales <span style="font-size:0.9rem;font-weight:500;color:#64748b;">draft sale@(draftSales == 1 ? "" : "s")</span></div>
+                <p class="page-description" style="margin:0.35rem 0 0.75rem;">@draftReturns draft return@(draftReturns == 1 ? "" : "s") waiting to post.</p>
+                <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+                    <a asp-action="Sales" class="button button-primary">Fulfil sales</a>
+                    <a asp-action="Returns" class="button button-secondary">Sales returns</a>
+                </div>
             </article>
         }
         @if (User.IsInRole("Owner") || User.IsInRole("Manager") || User.IsInRole("Storekeeper"))
         {
             <article class="stat-card">
                 <div class="stat-label">Warehouse movement</div>
-                <div class="stat-value">Transfer</div>
-                <p><a asp-action="CreateTransfer">Create transfer</a></p>
-                <a asp-action="Transfers">Transfer documents</a>
+                <div class="stat-value">@pendingTransfers <span style="font-size:0.9rem;font-weight:500;color:#64748b;">pending</span></div>
+                <p class="page-description" style="margin:0.35rem 0 0.75rem;">Move stock between warehouses.</p>
+                <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+                    <a asp-action="CreateTransfer" class="button button-primary">Create transfer</a>
+                    <a asp-action="Transfers" class="button button-secondary">Transfers</a>
+                </div>
             </article>
         }
         @if (User.IsInRole("Owner") || User.IsInRole("Manager"))
         {
             <article class="stat-card">
-                <div class="stat-label">Stock control</div>
-                <div class="stat-value">Approval</div>
-                <p><a asp-action="Approvals">Approve adjustments</a></p>
+                <div class="stat-label">Stock control approvals</div>
+                <div class="stat-value">@pendingApprovals <span style="font-size:0.9rem;font-weight:500;color:#64748b;">awaiting</span></div>
+                <p class="page-description" style="margin:0.35rem 0 0.75rem;">Approve and post stock adjustments.</p>
+                <a asp-action="Approvals" class="button button-primary">Approve adjustments</a>
             </article>
         }
         @if (User.IsInRole("Owner") || User.IsInRole("Manager") || User.IsInRole("Storekeeper"))
         {
             <article class="stat-card">
                 <div class="stat-label">Adjustment drafts</div>
-                <div class="stat-value">Drafts</div>
-                <p><a asp-controller="Stock" asp-action="Adjustments">Review adjustment drafts</a></p>
+                <div class="stat-value">@draftAdjustments <span style="font-size:0.9rem;font-weight:500;color:#64748b;">draft@(draftAdjustments == 1 ? "" : "s")</span></div>
+                <p class="page-description" style="margin:0.35rem 0 0.75rem;">Review and edit unposted adjustments.</p>
+                <a asp-controller="Stock" asp-action="Adjustments" class="button button-secondary">Review drafts</a>
             </article>
         }
     </section>

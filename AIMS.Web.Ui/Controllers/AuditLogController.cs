@@ -20,8 +20,9 @@ public class AuditLogController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index(string? search)
+    public async Task<IActionResult> Index(string? search, int page = 1)
     {
+        const int pageSize = 20;
         var logs = await _auditLogFacade.GetAuditLogsAsync();
 
         if (!string.IsNullOrWhiteSpace(search))
@@ -36,17 +37,37 @@ public class AuditLogController : Controller
                 .ToList();
         }
 
+        var ordered = logs.OrderByDescending(x => x.OccurredUtc).ToList();
+        var totalLogs = ordered.Count;
+        var totalPages = Math.Max(1, (int)Math.Ceiling(totalLogs / (double)pageSize));
+        var currentPage = Math.Clamp(page, 1, totalPages);
+        var paged = ordered.Skip((currentPage - 1) * pageSize).Take(pageSize).ToList();
+
         var actorId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var parsedActor)
             ? parsedActor
             : (Guid?)null;
         await _auditTrailWriter.WriteAsync(
-            "AuditLog.View", "Succeeded", "AuditLog", "Latest250",
+            "AuditLog.View", "Succeeded", "AuditLog", $"Page{currentPage}",
             actorId, "Owner",
-            after: new { SearchProvided = !string.IsNullOrWhiteSpace(search), ResultCount = Math.Min(logs.Count, 250) });
+            after: new { SearchProvided = !string.IsNullOrWhiteSpace(search), Page = currentPage, ResultCount = paged.Count });
 
         ViewBag.Search = search ?? string.Empty;
-        ViewBag.TotalLogs = logs.Count;
-        return View(logs.OrderByDescending(x => x.OccurredUtc).Take(250).ToList());
+        ViewBag.TotalLogs = totalLogs;
+        ViewBag.SucceededCount = ordered.Count(x => string.Equals(x.Outcome, "Succeeded", StringComparison.OrdinalIgnoreCase));
+        ViewBag.IssueCount = ordered.Count(x => !string.Equals(x.Outcome, "Succeeded", StringComparison.OrdinalIgnoreCase));
+        ViewBag.Pagination = new AIMS.Web.Ui.Models.PaginationViewModel
+        {
+            Page = currentPage,
+            PageSize = pageSize,
+            TotalItems = totalLogs,
+            Controller = "AuditLog",
+            Action = "Index",
+            RouteValues = string.IsNullOrWhiteSpace(search)
+                ? new Dictionary<string, string>()
+                : new Dictionary<string, string> { ["search"] = search.Trim() }
+        };
+
+        return View(paged);
     }
     [HttpGet]
     public async Task<IActionResult> ExportCsv()
