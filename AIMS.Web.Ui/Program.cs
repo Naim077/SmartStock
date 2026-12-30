@@ -127,6 +127,10 @@ builder.Services.AddHttpClient<ISslCommerzService, SslCommerzService>();
 builder.Services.AddScoped<SslCommerzReconciliationService>();
 builder.Services.AddHostedService<SslCommerzReconciliationWorker>();
 
+// Reserve customer checkout stock while SSLCommerz is processing payment.
+builder.Services.AddScoped<CustomerCheckoutReservationService>();
+builder.Services.AddHostedService<CheckoutReservationCleanupWorker>();
+
 // Periodic inventory health checks create and resolve low-stock and expiry alerts.
 builder.Services.AddScoped<InventoryAlertCheckService>();
 builder.Services.AddHostedService<InventoryAlertCheckWorker>();

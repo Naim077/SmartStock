@@ -32,6 +32,7 @@ public class PaymentController : Controller
     private readonly SslCommerzReconciliationService _reconciliationService;
     private readonly ManualPaymentPostingService _manualPaymentPostingService;
     private readonly PaymentReversalService _paymentReversalService;
+    private readonly CustomerCheckoutReservationService _checkoutReservations;
 
     public PaymentController(
         ApplicationDbContext db,
@@ -46,7 +47,8 @@ public class PaymentController : Controller
         CustomerPaymentPostingService customerPaymentPostingService,
         SslCommerzReconciliationService reconciliationService,
         ManualPaymentPostingService manualPaymentPostingService,
-        PaymentReversalService paymentReversalService)
+        PaymentReversalService paymentReversalService,
+        CustomerCheckoutReservationService checkoutReservations)
     {
         _db = db;
         _paymentFacade = paymentFacade;
@@ -61,6 +63,7 @@ public class PaymentController : Controller
         _reconciliationService = reconciliationService;
         _manualPaymentPostingService = manualPaymentPostingService;
         _paymentReversalService = paymentReversalService;
+        _checkoutReservations = checkoutReservations;
     }
 
     [HttpGet]
@@ -795,10 +798,23 @@ public class PaymentController : Controller
         if (payment != null && doc != null &&
             (doc.Status == "Pending" || doc.Status == "Initiated"))
         {
-            await AppendSettlementEventAsync(doc, payment, "Failed", tranId,
-                string.IsNullOrWhiteSpace(error) ? "Payment failed at gateway." : error);
-            doc.Status = "Failed";
-            await _db.SaveChangesAsync();
+            var reason = string.IsNullOrWhiteSpace(error) ? "Payment failed at gateway." : error;
+            if (payment.AppliedToSaleId.HasValue &&
+                await _checkoutReservations.IsCheckoutSaleAsync(payment.AppliedToSaleId.Value))
+            {
+                await _checkoutReservations.ReleaseForSaleAsync(
+                    payment.AppliedToSaleId.Value,
+                    $"SSLCommerz checkout failed: {reason}",
+                    "Failed");
+                doc = await _db.Documents.AsNoTracking()
+                    .SingleOrDefaultAsync(x => x.DocumentId == payment.DocumentId);
+            }
+            else
+            {
+                await AppendSettlementEventAsync(doc, payment, "Failed", tranId, reason);
+                doc.Status = "Failed";
+                await _db.SaveChangesAsync();
+            }
         }
 
         return View("Result", new PaymentResultViewModel
@@ -835,9 +851,22 @@ public class PaymentController : Controller
         if (payment != null && doc != null &&
             (doc.Status == "Pending" || doc.Status == "Initiated"))
         {
-            await AppendSettlementEventAsync(doc, payment, "Cancelled", tranId, "Payment cancelled by user.");
-            doc.Status = "Cancelled";
-            await _db.SaveChangesAsync();
+            if (payment.AppliedToSaleId.HasValue &&
+                await _checkoutReservations.IsCheckoutSaleAsync(payment.AppliedToSaleId.Value))
+            {
+                await _checkoutReservations.ReleaseForSaleAsync(
+                    payment.AppliedToSaleId.Value,
+                    "Customer cancelled SSLCommerz checkout; reserved stock was released.",
+                    "Cancelled");
+                doc = await _db.Documents.AsNoTracking()
+                    .SingleOrDefaultAsync(x => x.DocumentId == payment.DocumentId);
+            }
+            else
+            {
+                await AppendSettlementEventAsync(doc, payment, "Cancelled", tranId, "Payment cancelled by user.");
+                doc.Status = "Cancelled";
+                await _db.SaveChangesAsync();
+            }
         }
 
         return View("Result", new PaymentResultViewModel
@@ -902,16 +931,38 @@ public class PaymentController : Controller
         else if (string.Equals(status, "FAILED", StringComparison.OrdinalIgnoreCase) &&
                  (doc.Status == "Pending" || doc.Status == "Initiated"))
         {
-            await AppendSettlementEventAsync(doc, payment, "Failed", tranId, "IPN reported failure");
-            doc.Status = "Failed";
-            await _db.SaveChangesAsync();
+            if (payment.AppliedToSaleId.HasValue &&
+                await _checkoutReservations.IsCheckoutSaleAsync(payment.AppliedToSaleId.Value))
+            {
+                await _checkoutReservations.ReleaseForSaleAsync(
+                    payment.AppliedToSaleId.Value,
+                    "SSLCommerz IPN reported failure; reserved stock was released.",
+                    "Failed");
+            }
+            else
+            {
+                await AppendSettlementEventAsync(doc, payment, "Failed", tranId, "IPN reported failure");
+                doc.Status = "Failed";
+                await _db.SaveChangesAsync();
+            }
         }
         else if (string.Equals(status, "CANCELLED", StringComparison.OrdinalIgnoreCase) &&
                  (doc.Status == "Pending" || doc.Status == "Initiated"))
         {
-            await AppendSettlementEventAsync(doc, payment, "Cancelled", tranId, "IPN reported cancellation");
-            doc.Status = "Cancelled";
-            await _db.SaveChangesAsync();
+            if (payment.AppliedToSaleId.HasValue &&
+                await _checkoutReservations.IsCheckoutSaleAsync(payment.AppliedToSaleId.Value))
+            {
+                await _checkoutReservations.ReleaseForSaleAsync(
+                    payment.AppliedToSaleId.Value,
+                    "SSLCommerz IPN reported cancellation; reserved stock was released.",
+                    "Cancelled");
+            }
+            else
+            {
+                await AppendSettlementEventAsync(doc, payment, "Cancelled", tranId, "IPN reported cancellation");
+                doc.Status = "Cancelled";
+                await _db.SaveChangesAsync();
+            }
         }
 
         return Ok(new { received = true, tran_id = tranId });
@@ -1057,6 +1108,19 @@ public class PaymentController : Controller
         if (actor == Guid.Empty)
             return Forbid();
         var result = await _customerPaymentPostingService.RejectHeldPaymentAsync(id, actor, reason);
+        if (result.Succeeded && result.Status == "RefundDue")
+        {
+            var payment = await _db.Payments.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.DocumentId == id);
+            if (payment?.AppliedToSaleId is long saleId &&
+                await _checkoutReservations.IsCheckoutSaleAsync(saleId))
+            {
+                await _checkoutReservations.ReleaseForSaleAsync(
+                    saleId,
+                    $"Owner rejected the validated checkout payment: {reason.Trim()}",
+                    "RefundDue");
+            }
+        }
         TempData[result.Succeeded ? "SuccessMessage" : "ErrorMessage"] = result.Message;
         return RedirectToAction(nameof(Details), new { id });
     }

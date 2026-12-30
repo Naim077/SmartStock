@@ -50,6 +50,8 @@ public sealed class CustomerOrderRequestLineInputViewModel
 
     [Range(typeof(decimal), "0.0001", "999999999", ErrorMessage = "Enter a quantity greater than zero.")]
     public decimal Quantity { get; set; }
+
+    public decimal DisplayedUnitPrice { get; set; }
 }
 
 public sealed class CustomerOrderRequestEntryViewModel
@@ -57,9 +59,25 @@ public sealed class CustomerOrderRequestEntryViewModel
     [Required]
     public Guid RequestKey { get; set; }
 
+    [Required, StringLength(20)]
+    public string FulfilmentType { get; set; } = "Delivery";
+
+    [StringLength(500)]
+    public string? DeliveryAddress { get; set; }
+
+    [StringLength(50)]
+    public string? PickupLocationCode { get; set; }
+
     [MinLength(1, ErrorMessage = "Add at least one product line.")]
-    [MaxLength(100, ErrorMessage = "An order request can contain at most 100 product lines.")]
+    [MaxLength(100, ErrorMessage = "A checkout can contain at most 100 product lines.")]
     public List<CustomerOrderRequestLineInputViewModel> Lines { get; set; } = new() { new() };
+}
+
+public sealed class CustomerPickupLocationViewModel
+{
+    public string Code { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string Address { get; set; } = string.Empty;
 }
 
 public sealed class CustomerOrderRequestLineViewModel

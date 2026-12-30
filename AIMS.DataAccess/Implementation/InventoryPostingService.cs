@@ -603,6 +603,45 @@ public sealed class InventoryPostingService : IInventoryPostingService
             .ToListAsync();
         if (lines.Count == 0)
             return "Add at least one sale line.";
+
+        var saleLineIds = lines.Select(x => x.LineId).ToArray();
+        var documentLines = await _db.DocumentLines
+            .Where(x => saleLineIds.Contains(x.LineId))
+            .ToDictionaryAsync(x => x.LineId);
+        if (documentLines.Count != lines.Count)
+            return "A sale line is missing its source document line.";
+
+        var checkoutSnapshots = new Dictionary<long, CheckoutReservationSnapshot>();
+        foreach (var line in lines)
+        {
+            var snapshot = CheckoutReservationSnapshot.TryParse(documentLines[line.LineId].SourceReference);
+            if (snapshot != null)
+                checkoutSnapshots[line.LineId] = snapshot;
+        }
+
+        var isCustomerCheckout = checkoutSnapshots.Count > 0;
+        if (isCustomerCheckout)
+        {
+            if (checkoutSnapshots.Count != lines.Count)
+                return "The customer checkout reservation snapshot is incomplete.";
+
+            var checkoutKeys = checkoutSnapshots.Values.Select(x => x.CheckoutKey).Distinct().ToArray();
+            if (checkoutKeys.Length != 1)
+                return "Sale lines do not belong to the same customer checkout.";
+
+            foreach (var line in lines)
+            {
+                var snapshot = checkoutSnapshots[line.LineId];
+                if (snapshot.Status != "Reserved" || snapshot.ExpiresUtc <= DateTime.UtcNow)
+                    return "The customer checkout reservation has expired or was already released.";
+                if (snapshot.Allocations.Count == 0 ||
+                    snapshot.Allocations.Any(x => x.ProductBatchId <= 0 || x.Quantity <= 0m) ||
+                    snapshot.Allocations.GroupBy(x => x.ProductBatchId).Any(x => x.Count() > 1) ||
+                    Math.Abs(snapshot.Allocations.Sum(x => x.Quantity) - line.Quantity) > 0.01m)
+                    return "The reserved batch quantities do not match the customer order quantity.";
+            }
+        }
+
         if (sale.TotalAmount <= 0m)
             return "The sale total must be greater than zero.";
 
@@ -722,8 +761,26 @@ public sealed class InventoryPostingService : IInventoryPostingService
         {
             if (!byProduct.ContainsKey(productId))
                 byProduct[productId] = new List<ProductBatch>();
-            foreach (var batch in byProduct[productId])
-                await GetBucketAsync(bucketBalances, batch.ProductBatchId, Available, productId);
+
+            if (isCustomerCheckout)
+            {
+                foreach (var line in lines.Where(x => x.ProductId == productId))
+                {
+                    foreach (var allocation in checkoutSnapshots[line.LineId].Allocations)
+                    {
+                        var batch = byProduct[productId]
+                            .SingleOrDefault(x => x.ProductBatchId == allocation.ProductBatchId);
+                        if (batch == null)
+                            return "A reserved batch is expired, missing, or belongs to a different warehouse.";
+                        await GetBucketAsync(bucketBalances, batch.ProductBatchId, "Reserved", productId);
+                    }
+                }
+            }
+            else
+            {
+                foreach (var batch in byProduct[productId])
+                    await GetBucketAsync(bucketBalances, batch.ProductBatchId, Available, productId);
+            }
         }
 
         foreach (var line in lines)
@@ -733,22 +790,51 @@ public sealed class InventoryPostingService : IInventoryPostingService
 
             var pb = productBalances[(sale.WarehouseId, line.ProductId)];
             var unitCost = unitCosts[line.ProductId];
-            var available = byProduct[line.ProductId]
-                .Sum(batch => Math.Max(0m, bucketBalances[(batch.ProductBatchId, Available)].Quantity));
-            if (available < line.Quantity || pb.Quantity < line.Quantity)
-                return $"Insufficient Available stock in the selected warehouse for {line.ProductNameSnapshot}.";
+            var snapshot = isCustomerCheckout ? checkoutSnapshots[line.LineId] : null;
+            var sourceBucket = snapshot == null ? Available : "Reserved";
+            var candidates = new List<(ProductBatch Batch, StockBalance Balance, decimal AllocatableQuantity)>();
+
+            if (snapshot != null)
+            {
+                foreach (var allocation in snapshot.Allocations)
+                {
+                    var batch = byProduct[line.ProductId]
+                        .SingleOrDefault(x => x.ProductBatchId == allocation.ProductBatchId);
+                    if (batch == null)
+                        return "A reserved batch is expired, missing, or belongs to a different warehouse.";
+
+                    var balance = bucketBalances[(batch.ProductBatchId, sourceBucket)];
+                    if (balance.Quantity < allocation.Quantity)
+                        return "Reserved stock is no longer available. The payment will be held for review.";
+                    candidates.Add((batch, balance, allocation.Quantity));
+                }
+            }
+            else
+            {
+                foreach (var batch in byProduct[line.ProductId])
+                {
+                    var balance = bucketBalances[(batch.ProductBatchId, sourceBucket)];
+                    if (balance.Quantity > 0m)
+                        candidates.Add((batch, balance, balance.Quantity));
+                }
+            }
+
+            var fulfillableQuantity = candidates.Sum(x =>
+                Math.Max(0m, Math.Min(x.Balance.Quantity, x.AllocatableQuantity)));
+            if (fulfillableQuantity < line.Quantity || pb.Quantity < line.Quantity)
+            {
+                var bucketDescription = snapshot == null ? "Available" : "Reserved";
+                return $"Insufficient {bucketDescription} stock in the selected warehouse for {line.ProductNameSnapshot}.";
+            }
 
             var remaining = line.Quantity;
             var lineValue = 0m;
-            var candidates = byProduct[line.ProductId]
-                .Where(batch => bucketBalances[(batch.ProductBatchId, Available)].Quantity > 0m)
-                .ToList();
-
             for (var i = 0; i < candidates.Count && remaining > 0m; i++)
             {
-                var batch = candidates[i];
-                var balance = bucketBalances[(batch.ProductBatchId, Available)];
-                var take = Math.Min(remaining, balance.Quantity);
+                var candidate = candidates[i];
+                var batch = candidate.Batch;
+                var balance = candidate.Balance;
+                var take = Math.Min(remaining, Math.Min(balance.Quantity, candidate.AllocatableQuantity));
                 var value = i == candidates.Count - 1 || take == remaining
                     ? Money(line.Quantity * unitCost - lineValue)
                     : Money(take * unitCost);
@@ -774,16 +860,24 @@ public sealed class InventoryPostingService : IInventoryPostingService
                     SourceLineId = line.LineId,
                     ProductId = line.ProductId,
                     ProductBatchId = batch.ProductBatchId,
-                    Bucket = Available,
-                    MovementKind = "Sale",
+                    Bucket = sourceBucket,
+                    MovementKind = snapshot == null ? "Sale" : "CustomerCheckoutSale",
                     QuantityDelta = -take,
                     ValueDelta = -value,
-                    Reason = $"Sale {sale.DocumentId}"
+                    Reason = snapshot == null
+                        ? $"Sale {sale.DocumentId}"
+                        : $"Issue reserved customer checkout sale {sale.DocumentId}"
                 });
             }
 
             if (remaining > 0m)
-                return "Insufficient available stock after batch allocation.";
+                return "Insufficient stock after batch allocation.";
+
+            if (snapshot != null)
+            {
+                snapshot.Status = "Consumed";
+                documentLines[line.LineId].SourceReference = snapshot.Serialize();
+            }
 
             pb.Quantity = Qty(pb.Quantity - line.Quantity);
             pb.InventoryValue = Money(pb.InventoryValue - lineValue);
@@ -831,6 +925,9 @@ public sealed class InventoryPostingService : IInventoryPostingService
         decimal amount)
     {
         var method = sale.CheckoutPaymentMethod!;
+        if (string.Equals(method, "SSLCommerz", StringComparison.OrdinalIgnoreCase))
+            return await RecordSslCommerzCheckoutReceiptAsync(sale, saleDocument, salePosting, invoiceEntry, amount);
+
         var now = salePosting.PostedUtc;
         var tendered = method == "Cash"
             ? Money(sale.CheckoutCashTenderedAmount!.Value)
@@ -973,6 +1070,158 @@ public sealed class InventoryPostingService : IInventoryPostingService
             PaymentDocumentId = paymentDocument.DocumentId,
             SaleDocumentId = sale.DocumentId,
             Amount = amount
+        });
+
+        await _db.SaveChangesAsync();
+        return null;
+    }
+
+    private async Task<string?> RecordSslCommerzCheckoutReceiptAsync(
+        Sale sale,
+        Document saleDocument,
+        Posting salePosting,
+        AccountEntry invoiceEntry,
+        decimal amount)
+    {
+        var reference = sale.CheckoutPaymentReference?.Trim();
+        if (string.IsNullOrWhiteSpace(reference))
+            return "SSLCommerz checkout transaction reference is missing.";
+
+        const string gatewayMethod = "SSLCommerz";
+        var payment = await _db.Payments
+            .FromSqlInterpolated(
+                $"SELECT * FROM [ss].[Payment] WITH (UPDLOCK, HOLDLOCK) WHERE [ExternalReference] = {reference} AND [AppliedToSaleId] = {sale.DocumentId} AND [Method] = {gatewayMethod}")
+            .SingleOrDefaultAsync();
+        if (payment == null ||
+            payment.PaymentKind != "CustomerReceipt" ||
+            payment.CustomerId != sale.CustomerId ||
+            Math.Abs(payment.Amount - amount) > 0.01m)
+            return "The validated SSLCommerz checkout payment record does not match the sale.";
+
+        var paymentDocument = await _db.Documents
+            .FromSqlInterpolated(
+                $"SELECT * FROM [ss].[Document] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {payment.DocumentId}")
+            .SingleOrDefaultAsync();
+        if (paymentDocument == null ||
+            paymentDocument.DocumentKind != "Payment" ||
+            (paymentDocument.Status != "Pending" && paymentDocument.Status != "Initiated") ||
+            !string.Equals(paymentDocument.CurrencyCode, saleDocument.CurrencyCode, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(paymentDocument.CurrencyCode, "BDT", StringComparison.OrdinalIgnoreCase))
+            return "The SSLCommerz payment attempt is no longer pending or has an invalid currency.";
+
+        var now = salePosting.PostedUtc;
+        var checkoutPayload = string.Join("|",
+            "sale.checkout-payment",
+            sale.DocumentId,
+            salePosting.VersionNo,
+            amount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture),
+            "SSLCommerz",
+            reference);
+        var checkoutPayloadHash = SHA256.HashData(Encoding.UTF8.GetBytes(checkoutPayload));
+        var checkoutRequest = new IdempotencyRequest
+        {
+            ActorUserId = salePosting.ActorUserId,
+            Operation = "sale.checkout-payment",
+            RequestKey = new Guid(checkoutPayloadHash.AsSpan(0, 16)),
+            PayloadHash = checkoutPayloadHash,
+            RequestStatus = "InProgress",
+            CreatedUtc = now
+        };
+        _db.IdempotencyRequests.Add(checkoutRequest);
+        await _db.SaveChangesAsync();
+
+        paymentDocument.Status = "Paid";
+        payment.ExternalEffectiveDate = now.Date;
+        var paymentSnapshotJson = JsonSerializer.Serialize(new
+        {
+            paymentDocument.DocumentId,
+            paymentDocument.DocumentKind,
+            paymentDocument.DocumentNo,
+            paymentDocument.CurrentVersionNo,
+            paymentDocument.Status,
+            SaleDocumentId = sale.DocumentId,
+            payment.PaymentKind,
+            payment.CustomerId,
+            payment.AppliedToSaleId,
+            payment.Amount,
+            payment.Method,
+            payment.ExternalReference,
+            payment.ExternalEffectiveDate
+        });
+        if (!await _db.DocumentVersions.AnyAsync(x =>
+                x.DocumentId == paymentDocument.DocumentId &&
+                x.VersionNo == paymentDocument.CurrentVersionNo))
+        {
+            _db.DocumentVersions.Add(new DocumentVersion
+            {
+                DocumentId = paymentDocument.DocumentId,
+                VersionNo = paymentDocument.CurrentVersionNo,
+                PayloadHash = SHA256.HashData(Encoding.UTF8.GetBytes(paymentSnapshotJson)),
+                SnapshotJson = paymentSnapshotJson,
+                CapturedByUserId = salePosting.ActorUserId,
+                CapturedUtc = now
+            });
+        }
+
+        var paymentPosting = new Posting
+        {
+            DocumentId = paymentDocument.DocumentId,
+            VersionNo = paymentDocument.CurrentVersionNo,
+            RequestId = checkoutRequest.RequestId,
+            ActorUserId = salePosting.ActorUserId,
+            PostedUtc = now,
+            BusinessDate = now.Date,
+            CorrelationId = salePosting.CorrelationId
+        };
+        _db.Postings.Add(paymentPosting);
+        await _db.SaveChangesAsync();
+
+        var receiptEntry = new AccountEntry
+        {
+            PostingId = paymentPosting.PostingId,
+            CustomerId = sale.CustomerId,
+            EntryKind = "CustomerReceipt",
+            Side = "Credit",
+            Amount = amount
+        };
+        _db.AccountEntries.Add(receiptEntry);
+        await _db.SaveChangesAsync();
+
+        _db.AccountAllocations.Add(new AccountAllocation
+        {
+            CreditEntryId = receiptEntry.AccountEntryId,
+            DebitEntryId = invoiceEntry.AccountEntryId,
+            Amount = amount,
+            AllocationKind = "CustomerReceipt",
+            RequestId = checkoutRequest.RequestId,
+            ActorUserId = salePosting.ActorUserId,
+            AllocatedUtc = now,
+            Reason = $"SSLCommerz customer checkout {reference}"
+        });
+
+        var lastEvent = (await _db.PaymentSettlementEvents
+            .Where(x => x.PaymentId == payment.DocumentId)
+            .Select(x => (int?)x.EventNo)
+            .MaxAsync()) ?? 0;
+        _db.PaymentSettlementEvents.Add(new PaymentSettlementEvent
+        {
+            PaymentId = payment.DocumentId,
+            EventNo = lastEvent + 1,
+            SettlementStatus = "Paid",
+            ExternalReference = reference,
+            EvidenceReference = "SSLCommerz validation accepted and sale posting committed.",
+            RecordedByUserId = salePosting.ActorUserId,
+            RecordedUtc = now
+        });
+
+        checkoutRequest.RequestStatus = "Completed";
+        checkoutRequest.CompletedUtc = now;
+        checkoutRequest.ResultJson = JsonSerializer.Serialize(new
+        {
+            PaymentDocumentId = payment.DocumentId,
+            SaleDocumentId = sale.DocumentId,
+            Amount = amount,
+            TransactionId = reference
         });
 
         await _db.SaveChangesAsync();

@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using AIMS.Entities;
+using AIMS.DataAccess.Interface;
 using Microsoft.EntityFrameworkCore;
 
 namespace AIMS.DataAccess.Implementation;
@@ -27,19 +28,40 @@ public sealed class CustomerPaymentPostingResult
 public sealed class CustomerPaymentPostingService
 {
     private readonly ApplicationDbContext _db;
+    private readonly IInventoryPostingService _inventoryPostingService;
 
-    public CustomerPaymentPostingService(ApplicationDbContext db) => _db = db;
+    public CustomerPaymentPostingService(
+        ApplicationDbContext db,
+        IInventoryPostingService inventoryPostingService)
+    {
+        _db = db;
+        _inventoryPostingService = inventoryPostingService;
+    }
 
-    public Task<CustomerPaymentPostingResult> PostValidatedPaymentAsync(
+    public async Task<CustomerPaymentPostingResult> PostValidatedPaymentAsync(
         long paymentId, decimal validatedAmount, string? validatedCurrency,
-        string? transactionId, string? riskLevel, string? evidenceReference) =>
-        PostAsync(paymentId, validatedAmount, validatedCurrency, transactionId,
-            riskLevel, evidenceReference, actorOverride: null, ownerReviewed: false);
+        string? transactionId, string? riskLevel, string? evidenceReference)
+    {
+        if (await IsCustomerCheckoutPaymentAsync(paymentId))
+            return await PostValidatedCheckoutPaymentAsync(
+                paymentId, validatedAmount, validatedCurrency, transactionId,
+                riskLevel, evidenceReference, ownerReviewed: false, ownerId: null);
 
-    public Task<CustomerPaymentPostingResult> ApproveHeldPaymentAsync(
-        long paymentId, Guid ownerId, string? reason) =>
-        PostAsync(paymentId, null, null, null, "0", reason,
+        return await PostAsync(paymentId, validatedAmount, validatedCurrency, transactionId,
+            riskLevel, evidenceReference, actorOverride: null, ownerReviewed: false);
+    }
+
+    public async Task<CustomerPaymentPostingResult> ApproveHeldPaymentAsync(
+        long paymentId, Guid ownerId, string? reason)
+    {
+        if (await IsCustomerCheckoutPaymentAsync(paymentId))
+            return await PostValidatedCheckoutPaymentAsync(
+                paymentId, null, null, null, "0", reason,
+                ownerReviewed: true, ownerId: ownerId);
+
+        return await PostAsync(paymentId, null, null, null, "0", reason,
             actorOverride: ownerId, ownerReviewed: true);
+    }
 
     public async Task<CustomerPaymentPostingResult> RejectHeldPaymentAsync(
         long paymentId, Guid ownerId, string reason)
@@ -292,6 +314,258 @@ public sealed class CustomerPaymentPostingService
         catch
         {
             return await FailAsync(tx, "The payment could not be posted. No ledger changes were committed.");
+        }
+    }
+
+    private async Task<bool> IsCustomerCheckoutPaymentAsync(long paymentId)
+    {
+        var saleId = await _db.Payments.AsNoTracking()
+            .Where(x => x.DocumentId == paymentId &&
+                        x.PaymentKind == "CustomerReceipt" &&
+                        x.Method == "SSLCommerz")
+            .Select(x => x.AppliedToSaleId)
+            .SingleOrDefaultAsync();
+        if (!saleId.HasValue)
+            return false;
+
+        var sourceReferences = await (
+            from saleLine in _db.SaleLines.AsNoTracking()
+            join documentLine in _db.DocumentLines.AsNoTracking()
+                on saleLine.LineId equals documentLine.LineId
+            where saleLine.DocumentId == saleId.Value
+            select documentLine.SourceReference)
+            .ToListAsync();
+
+        return sourceReferences.Any(x => CheckoutReservationSnapshot.TryParse(x) != null);
+    }
+
+    private async Task<CustomerPaymentPostingResult> PostValidatedCheckoutPaymentAsync(
+        long paymentId,
+        decimal? validatedAmount,
+        string? validatedCurrency,
+        string? transactionId,
+        string? riskLevel,
+        string? evidenceReference,
+        bool ownerReviewed,
+        Guid? ownerId)
+    {
+        var saleIdLookup = await _db.Payments.AsNoTracking()
+            .Where(x => x.DocumentId == paymentId &&
+                        x.PaymentKind == "CustomerReceipt" &&
+                        x.Method == "SSLCommerz")
+            .Select(x => x.AppliedToSaleId)
+            .SingleOrDefaultAsync();
+        if (!saleIdLookup.HasValue)
+            return CustomerPaymentPostingResult.Failure("The customer checkout sale link is missing.");
+
+        Payment? payment;
+        Document? paymentDocument;
+        Sale? sale;
+        Document? saleDocument;
+        await using (var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable))
+        {
+            try
+            {
+                // Checkout cancellation/release locks the sale document before payment rows.
+                // Use the same lock order so callbacks and cleanup cannot deadlock each other.
+                saleDocument = await _db.Documents.FromSqlInterpolated(
+                    $"SELECT * FROM [ss].[Document] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {saleIdLookup.Value}")
+                    .SingleOrDefaultAsync();
+
+                payment = await _db.Payments.FromSqlInterpolated(
+                    $"SELECT * FROM [ss].[Payment] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {paymentId}")
+                    .SingleOrDefaultAsync();
+                paymentDocument = await _db.Documents.FromSqlInterpolated(
+                    $"SELECT * FROM [ss].[Document] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {paymentId}")
+                    .SingleOrDefaultAsync();
+
+                if (payment == null || paymentDocument == null ||
+                    payment.PaymentKind != "CustomerReceipt" ||
+                    payment.Method != "SSLCommerz" ||
+                    payment.CustomerId == null ||
+                    payment.AppliedToSaleId == null)
+                    return await FailAsync(tx, "The customer checkout payment record could not be found.");
+
+                if (paymentDocument.Status == "Paid")
+                {
+                    await tx.CommitAsync();
+                    return CustomerPaymentPostingResult.Success("Paid", "Customer checkout was already posted.", true);
+                }
+                if (paymentDocument.Status == "RefundDue")
+                {
+                    await tx.CommitAsync();
+                    return CustomerPaymentPostingResult.Success("RefundDue", "A refund obligation is already recorded.", true);
+                }
+
+                if (ownerReviewed)
+                {
+                    if (paymentDocument.Status != "HeldForReview" ||
+                        !await _db.PaymentSettlementEvents.AnyAsync(x =>
+                            x.PaymentId == paymentId && x.SettlementStatus == "HeldForReview"))
+                        return await FailAsync(tx, "Only a server-validated held checkout payment can be approved.");
+                }
+                else
+                {
+                    if (paymentDocument.Status != "Pending" && paymentDocument.Status != "Initiated")
+                    {
+                        await tx.CommitAsync();
+                    await tx.DisposeAsync();
+                        return await MarkCheckoutHeldForReviewAsync(
+                            paymentId,
+                            "SSLCommerz confirmed a transaction after the payment attempt had already closed. No stock was issued.");
+                    }
+
+                    if (!validatedAmount.HasValue ||
+                        Math.Abs(validatedAmount.Value - payment.Amount) > 0.01m ||
+                        !string.Equals(validatedCurrency, paymentDocument.CurrencyCode, StringComparison.OrdinalIgnoreCase) ||
+                        !string.Equals(paymentDocument.CurrencyCode, "BDT", StringComparison.OrdinalIgnoreCase) ||
+                        string.IsNullOrWhiteSpace(transactionId) ||
+                        !string.Equals(transactionId, payment.ExternalReference, StringComparison.OrdinalIgnoreCase))
+                        return await FailAsync(tx, "Validated SSLCommerz amount, currency, or transaction ID does not match the saved checkout.");
+
+                    if (!string.Equals(riskLevel, "0", StringComparison.OrdinalIgnoreCase))
+                    {
+                        paymentDocument.Status = "HeldForReview";
+                        await AppendEventAsync(paymentId, paymentDocument.CreatedByUserId, "HeldForReview",
+                            transactionId, evidenceReference ?? "SSLCommerz payment requires Owner risk review.");
+                        await _db.SaveChangesAsync();
+                        await tx.CommitAsync();
+                        return CustomerPaymentPostingResult.Success(
+                            "HeldForReview",
+                            "Payment was validated but is held for Owner review. Stock remains reserved temporarily.");
+                    }
+                }
+
+                sale = await _db.Sales.FromSqlInterpolated(
+                    $"SELECT * FROM [ss].[Sale] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {payment.AppliedToSaleId.Value}")
+                    .SingleOrDefaultAsync();
+
+                if (sale == null || saleDocument == null ||
+                    sale.CustomerId != payment.CustomerId ||
+                    saleDocument.DocumentKind != "Sale" ||
+                    saleDocument.Status != "Draft")
+                {
+                    await tx.CommitAsync();
+                        await tx.DisposeAsync();
+                    return await MarkCheckoutHeldForReviewAsync(
+                        paymentId,
+                        "The checkout sale is no longer a draft. Payment was validated but no stock was issued automatically.");
+                }
+
+                if (Math.Abs(payment.Amount - sale.TotalAmount) > 0.01m)
+                {
+                    await tx.CommitAsync();
+                        await tx.DisposeAsync();
+                    return await MarkCheckoutHeldForReviewAsync(
+                        paymentId,
+                        "Validated payment amount does not equal the full customer checkout total. Owner reconciliation is required.");
+                }
+
+                var lineRows = await (
+                    from saleLine in _db.SaleLines.AsNoTracking()
+                    join documentLine in _db.DocumentLines.AsNoTracking()
+                        on saleLine.LineId equals documentLine.LineId
+                    where saleLine.DocumentId == sale.DocumentId
+                    select new { SaleLine = saleLine, DocumentLine = documentLine })
+                    .ToListAsync();
+                var invalidReservation = lineRows.Count == 0;
+                foreach (var row in lineRows)
+                {
+                    var snapshot = CheckoutReservationSnapshot.TryParse(row.DocumentLine.SourceReference);
+                    if (snapshot == null || snapshot.Status != "Reserved" ||
+                        snapshot.ExpiresUtc <= DateTime.UtcNow ||
+                        Math.Abs(snapshot.Allocations.Sum(a => a.Quantity) - row.SaleLine.Quantity) > 0.01m)
+                    {
+                        invalidReservation = true;
+                        break;
+                    }
+                }
+                if (invalidReservation)
+                {
+                    await tx.CommitAsync();
+                        await tx.DisposeAsync();
+                    return await MarkCheckoutHeldForReviewAsync(
+                        paymentId,
+                        "The stock reservation is no longer active or does not match the customer order. Payment requires manual reconciliation.");
+                }
+
+                sale.CheckoutPaymentAmount = payment.Amount;
+                sale.CheckoutPaymentMethod = "SSLCommerz";
+                sale.CheckoutPaymentReference = payment.ExternalReference;
+                await _db.SaveChangesAsync();
+                await tx.CommitAsync();
+            }
+            catch (Exception)
+            {
+                await tx.RollbackAsync();
+                _db.ChangeTracker.Clear();
+                return CustomerPaymentPostingResult.Failure(
+                    "Validated payment could not be prepared for sale posting. The payment needs Owner reconciliation.");
+            }
+        }
+
+        var postingActor = ownerReviewed && ownerId.HasValue
+            ? ownerId.Value
+            : paymentDocument!.CreatedByUserId;
+        var result = await _inventoryPostingService.PostSaleAsync(
+            sale!.DocumentId, postingActor);
+
+        if (result.Succeeded)
+        {
+            var settled = await _db.Documents.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.DocumentId == paymentId);
+            if (settled?.Status == "Paid")
+                return CustomerPaymentPostingResult.Success(
+                    "Paid",
+                    "SSLCommerz payment was verified, the sale was posted, and reserved stock was issued.");
+
+            return await MarkCheckoutHeldForReviewAsync(
+                paymentId,
+                "The sale posting completed but the gateway payment settlement status is inconsistent. Owner reconciliation is required.");
+        }
+
+        return await MarkCheckoutHeldForReviewAsync(
+            paymentId,
+            $"SSLCommerz payment was verified, but the sale could not be posted: {result.ErrorMessage ?? "sale posting failed"}. Reserved stock was not released.");
+    }
+
+    private async Task<CustomerPaymentPostingResult> MarkCheckoutHeldForReviewAsync(
+        long paymentId,
+        string reason)
+    {
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        try
+        {
+            var payment = await _db.Payments.FromSqlInterpolated(
+                $"SELECT * FROM [ss].[Payment] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {paymentId}")
+                .SingleOrDefaultAsync();
+            var document = await _db.Documents.FromSqlInterpolated(
+                $"SELECT * FROM [ss].[Document] WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] = {paymentId}")
+                .SingleOrDefaultAsync();
+
+            if (payment == null || document == null)
+                return await FailAsync(tx, "The checkout payment record could not be found.");
+            if (document.Status == "Paid")
+            {
+                await tx.CommitAsync();
+                return CustomerPaymentPostingResult.Success("Paid", "The checkout sale was already posted.", true);
+            }
+            if (document.Status == "RefundDue")
+            {
+                await tx.CommitAsync();
+                return CustomerPaymentPostingResult.Success("RefundDue", "A refund obligation is already recorded.", true);
+            }
+
+            document.Status = "HeldForReview";
+            await AppendEventAsync(paymentId, document.CreatedByUserId, "HeldForReview",
+                payment.ExternalReference, reason);
+            await _db.SaveChangesAsync();
+            await tx.CommitAsync();
+            return CustomerPaymentPostingResult.Success("HeldForReview", reason);
+        }
+        catch
+        {
+            return await FailAsync(tx, "Payment was validated but could not be moved to Owner review.");
         }
     }
 

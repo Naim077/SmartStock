@@ -115,6 +115,18 @@
 .order-progress strong,.order-progress small { display:block; }
 .order-progress strong { font-size:11px; }
 .order-progress small { margin-top:2px; color:var(--muted); font-size:9px; }
+.checkout-fulfilment { display:grid; gap:13px; margin-bottom:18px; padding:16px; border:1px solid var(--border); border-radius:12px; background:var(--surface-soft); }
+.checkout-fulfilment h3 { margin:4px 0 3px; font-size:14px; }
+.checkout-fulfilment .form-hint { margin:0; color:var(--muted); font-size:10px; line-height:1.6; }
+.checkout-fulfilment-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
+.checkout-choice { display:flex; align-items:flex-start; gap:10px; min-height:76px; padding:12px; border:1px solid var(--border); border-radius:10px; background:var(--surface); cursor:pointer; }
+.checkout-choice input { margin:2px 0 0; accent-color:var(--primary); }
+.checkout-choice span,.checkout-choice strong,.checkout-choice small { display:block; }
+.checkout-choice strong { font-size:11px; }
+.checkout-choice small { margin-top:4px; color:var(--muted); font-size:9px; line-height:1.5; }
+.checkout-fulfilment .form-field { display:grid; gap:6px; }
+.checkout-fulfilment .form-field > label { font-size:10px; font-weight:700; }
+.checkout-fulfilment textarea,.checkout-fulfilment select { width:100%; min-height:40px; padding:9px 10px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font:inherit; font-size:11px; }
 .customer-order-layout { display:grid; grid-template-columns:minmax(0,1.55fr) minmax(260px,.7fr); align-items:start; gap:18px; }
 .customer-order-form { min-width:0; overflow:hidden; }
 .customer-order-card-header { align-items:center; }
@@ -202,6 +214,9 @@
   .customer-order-summary { display:block; }
   .customer-order-submit { align-items:stretch; flex-direction:column; }
   .customer-order-submit .button { width:100%; }
+}
+@media (max-width:680px) {
+  .checkout-fulfilment-options { grid-template-columns:minmax(0,1fr); }
 }
 @media (max-width:400px) {
   .storefront-product-grid { grid-template-columns:minmax(0,1fr); }

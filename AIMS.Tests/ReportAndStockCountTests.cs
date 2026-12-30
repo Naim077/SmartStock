@@ -749,6 +749,7 @@ public sealed class WalkInCheckoutRulesTests
     [InlineData("Cash", true)]
     [InlineData("BankTransfer", false)]
     [InlineData("Cheque", false)]
+    [InlineData("SSLCommerz", false)]
     [InlineData(null, false)]
     public void IsValidPaymentMethod_WalkInIsCashOnly(string? method, bool expected)
     {
@@ -759,6 +760,7 @@ public sealed class WalkInCheckoutRulesTests
     [InlineData("Cash", true)]
     [InlineData("BankTransfer", true)]
     [InlineData("Cheque", true)]
+    [InlineData("SSLCommerz", true)]
     [InlineData(null, false)]
     public void IsValidPaymentMethod_NamedCustomerKeepsSupportedMethods(string? method, bool expected)
     {

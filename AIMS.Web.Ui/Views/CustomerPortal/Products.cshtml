@@ -6,6 +6,7 @@
     var selectedCategoryId = (long?)ViewBag.SelectedCategoryId;
     var resultCount = (int?)ViewBag.ResultCount ?? Model.Count;
     var isReadOnly = ViewBag.IsReadOnly == true;
+    var isWalkIn = ViewBag.IsWalkIn == true;
 
     bool IsSafeImageUrl(string? url)
     {
@@ -21,10 +22,10 @@
         <div class="storefront-hero-copy">
             <span class="storefront-kicker"><span class="storefront-kicker-dot"></span> CUSTOMER SHOP</span>
             <h1>Find what you need.<br /><span>We'll take it from here.</span></h1>
-            <p>Explore the current catalogue, check availability and build an order request. Our team confirms stock and delivery before your order is finalised.</p>
+            <p>Explore the catalogue, add products to your basket and pay securely. SmartStock validates current prices and stock before starting checkout.</p>
             <div class="storefront-hero-actions">
                 <a href="#catalogue" class="button button-primary">Explore products <svg class="icon" aria-hidden="true"><use href="#i-arrow-down-right"></use></svg></a>
-                <a asp-action="OrderRequests" class="storefront-text-link">Track my orders <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"></use></svg></a>
+                <a asp-action="Invoices" class="storefront-text-link">My invoices <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"></use></svg></a>
             </div>
         </div>
         <div class="storefront-hero-art" aria-hidden="true">
@@ -39,14 +40,18 @@
                 </svg>
             </div>
             <div class="storefront-art-label storefront-art-label-top"><span></span> Curated catalogue</div>
-            <div class="storefront-art-label storefront-art-label-bottom">Browse · Request · Receive</div>
+            <div class="storefront-art-label storefront-art-label-bottom">Browse · Reserve · Pay</div>
         </div>
         <div class="storefront-hero-footnote"><span>01 / CATALOGUE</span><span>Product availability is updated from posted stock.</span></div>
     </section>
 
     @if (isReadOnly)
     {
-        <div class="notice notice-warning" role="status">Your customer account is inactive. You can browse the catalogue, but new order requests are disabled.</div>
+        <div class="notice notice-warning" role="status">
+            @(isWalkIn
+                ? "This walk-in account can use counter sales but cannot place online customer checkouts."
+                : "Your customer account is inactive. You can browse the catalogue, but online checkout is disabled.")
+        </div>
     }
 
     <section class="storefront-catalogue" id="catalogue">
@@ -54,11 +59,11 @@
             <div>
                 <span class="eyebrow">THE SMARTSTOCK COLLECTION</span>
                 <h2>Browse products</h2>
-                <p>Find an item and add it to your order request.</p>
+                <p>Find products and add them to your basket for direct checkout.</p>
             </div>
-            <a asp-action="OrderRequests" class="button button-secondary storefront-orders-link">
+            <a asp-action="Invoices" class="button button-secondary storefront-orders-link">
                 <svg class="icon" aria-hidden="true"><use href="#i-cart"></use></svg>
-                My order requests
+                My invoices
             </a>
         </div>
 
@@ -150,7 +155,7 @@
                                 {
                                     <a asp-action="NewOrderRequest" asp-route-productId="@product.ProductId" class="button button-primary storefront-add-button">
                                         <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
-                                        Add to order
+                                        Build basket
                                     </a>
                                 }
                                 else if (!product.IsInStock)
@@ -159,7 +164,7 @@
                                 }
                                 else
                                 {
-                                    <span class="storefront-unavailable-note">Requests are disabled</span>
+                                    <span class="storefront-unavailable-note">Checkout is disabled</span>
                                 }
                             </div>
                         </div>
@@ -172,7 +177,7 @@
 
     <section class="storefront-how-it-works" aria-label="How customer ordering works">
         <div>
-            <span class="eyebrow">A SIMPLE ORDERING FLOW</span>
+            <span class="eyebrow">DIRECT CUSTOMER CHECKOUT</span>
             <h2>From catalogue to delivery.</h2>
             <p>Your order is checked by the SmartStock team before it becomes a confirmed sale.</p>
         </div>
