@@ -1179,3 +1179,45 @@ a { text-underline-offset:3px; }
   .public-hero-art { min-height:220px; }
   .public-art-orbit-two { width:250px; height:250px; }
 }
+
+/* Cross-page navigation: keep the workflow path visible without replacing the role menu. */
+.context-navigation {
+  position: sticky;
+  top: 0;
+  z-index: 18;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 48px;
+  padding: 7px clamp(16px, 2.6vw, 30px);
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+.context-nav-links { display:flex; align-items:center; flex-wrap:wrap; gap:5px; min-width:0; }
+.context-nav-link {
+  display:inline-flex; align-items:center; gap:7px;
+  min-height:34px; padding:7px 11px;
+  border:1px solid transparent; border-radius:8px;
+  color:var(--muted); font-size:12px; font-weight:600;
+  transition: color var(--motion-fast), background var(--motion-fast), border-color var(--motion-fast), transform var(--motion-fast);
+}
+.context-nav-link .icon { width:15px; height:15px; flex-basis:15px; }
+.context-nav-link:hover { color:var(--text); background:var(--surface-soft); transform:translateY(-1px); }
+.context-nav-link.is-current { color:var(--primary); background:var(--primary-soft); border-color:color-mix(in srgb,var(--primary) 20%,var(--border)); }
+.context-nav-meta { color:var(--muted); font-size:11px; white-space:nowrap; }
+.main-content, .purchase-page { scroll-margin-top: 72px; }
+.page-heading .page-actions { display:flex; align-items:center; flex-wrap:wrap; gap:9px; }
+.page-heading .page-actions .button { white-space:nowrap; }
+.table-wrap { overscroll-behavior-x:contain; }
+@media (max-width:900px) {
+  .context-navigation { padding-inline:16px; }
+  .context-nav-meta { display:none; }
+}
+@media (max-width:600px) {
+  .context-navigation { position:relative; min-height:0; padding:8px 12px; }
+  .context-nav-links { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin; padding-bottom:2px; }
+  .context-nav-link { flex:0 0 auto; }
+}
