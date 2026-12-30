@@ -105,26 +105,33 @@
             <span class="status status-neutral">@Model.TotalFilteredProducts result(s)</span>
         </div>
 
-        <form asp-action="Index" method="get" class="toolbar smart-filter-bar" style="align-items:end">
+        <form asp-action="Index" method="get" class="product-catalog-filter" role="search" aria-label="Filter product catalogue">
             <input type="hidden" name="page" value="1" />
             <input type="hidden" name="pageSize" value="@Model.PageSize" />
-            <label style="flex:2;min-width:220px;font-size:12px;font-weight:600">
-                Search
-                <input name="search" value="@Model.Search" class="form-control" placeholder="Name, SKU or barcode" />
-            </label>
-            <label style="font-size:12px;font-weight:600">
-                Category
-                <select name="categoryId" class="form-control">
+
+            <div class="product-filter-field product-filter-search-field">
+                <label for="product-catalog-search">Search</label>
+                <div class="product-filter-input-wrap">
+                    <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
+                    <input id="product-catalog-search" type="search" name="search" value="@Model.Search"
+                           placeholder="Name, SKU or barcode" autocomplete="off" />
+                </div>
+            </div>
+
+            <div class="product-filter-field">
+                <label for="product-category-filter">Category</label>
+                <select id="product-category-filter" name="categoryId">
                     <option value="">All categories</option>
                     @foreach (var category in Model.Categories)
                     {
                         <option value="@category.CategoryId" selected="@(Model.CategoryId == category.CategoryId)">@category.Name</option>
                     }
                 </select>
-            </label>
-            <label style="font-size:12px;font-weight:600">
-                Status
-                <select name="status" class="form-control">
+            </div>
+
+            <div class="product-filter-field">
+                <label for="product-status-filter">Status</label>
+                <select id="product-status-filter" name="status">
                     <option value="All" selected="@(Model.Status == "All")">All</option>
                     <option value="Active" selected="@(Model.Status == "Active")">Active</option>
                     <option value="Archived" selected="@(Model.Status == "Archived")">Archived</option>
@@ -132,10 +139,11 @@
                     <option value="Low" selected="@(Model.Status == "Low")">Low stock</option>
                     <option value="Out" selected="@(Model.Status == "Out")">Out of stock</option>
                 </select>
-            </label>
-            <div class="page-actions">
-                <button type="submit" class="button button-secondary">Filter</button>
-                <a asp-action="Index" class="button button-ghost">Clear</a>
+            </div>
+
+            <div class="product-filter-actions">
+                <button type="submit" class="button button-primary">Filter</button>
+                <a asp-action="Index" class="button button-secondary">Clear</a>
             </div>
         </form>
 
