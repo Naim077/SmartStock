@@ -757,20 +757,58 @@ public class PaymentController : Controller
             (!amountMatches ? "Paid amount does not match expected amount." :
              !currencyMatches ? "Paid currency does not match the saved BDT payment attempt." :
              !tranMatches ? "Transaction ID does not match the saved attempt." : "Transaction validation failed.");
-        if (doc.Status == "Pending" || doc.Status == "Initiated")
+
+        var isCheckoutPayment = payment.AppliedToSaleId.HasValue &&
+            await _checkoutReservations.IsCheckoutSaleAsync(payment.AppliedToSaleId.Value);
+
+        if (isCheckoutPayment)
+        {
+            if (validation.IsValid &&
+                !string.Equals(doc.Status, "Paid", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(doc.Status, "RefundDue", StringComparison.OrdinalIgnoreCase))
+            {
+                // A valid gateway transaction with a mismatched amount, currency,
+                // or transaction reference may still represent captured funds.
+                // Never issue stock automatically; hold for Owner review. The
+                // reservation cleanup worker releases the stock after 30 minutes.
+                await AppendSettlementEventAsync(doc, payment, "HeldForReview", valId,
+                    $"SSLCommerz reported a valid transaction, but checkout validation did not match: {failureReason}");
+                doc.Status = "HeldForReview";
+                await _db.SaveChangesAsync();
+            }
+            else if (!validation.IsValid &&
+                     (doc.Status == "Pending" || doc.Status == "Initiated"))
+            {
+                // Validation API failures can be transient. Keep the attempt
+                // pending so the Transaction Query reconciliation worker can retry.
+                await AppendSettlementEventAsync(doc, payment, "Pending", valId,
+                    $"SSLCommerz validation could not confirm this attempt yet: {failureReason}");
+                await _db.SaveChangesAsync();
+            }
+        }
+        else if (doc.Status == "Pending" || doc.Status == "Initiated")
         {
             await AppendSettlementEventAsync(doc, payment, "ValidationFailed", valId, failureReason);
             doc.Status = "Failed";
             await _db.SaveChangesAsync();
         }
 
+        var resultStatus = doc.Status;
+        var resultTitle = resultStatus == "HeldForReview" ? "Payment Under Review" :
+            resultStatus == "Pending" || resultStatus == "Initiated"
+                ? "Payment Verification Pending"
+                : resultStatus == "Paid" ? "Payment Successful" : "Payment Verification Failed";
         _logger.LogWarning("SSLCommerz validation failed for {TranId}: {Reason}", tranId, failureReason);
         return View("Result", new PaymentResultViewModel
         {
-            Succeeded = false,
-            Status = "Failed",
-            Title = "Payment Verification Failed",
-            Message = failureReason,
+            Succeeded = resultStatus == "Paid",
+            Status = resultStatus,
+            Title = resultTitle,
+            Message = resultStatus == "HeldForReview"
+                ? $"Payment requires Owner review. No stock was issued. {failureReason}"
+                : resultStatus == "Pending" || resultStatus == "Initiated"
+                    ? $"Payment verification is still pending. SmartStock will retry gateway reconciliation. {failureReason}"
+                    : failureReason,
             TransactionId = tranId,
             Amount = payment.Amount,
             Currency = doc.CurrencyCode,
