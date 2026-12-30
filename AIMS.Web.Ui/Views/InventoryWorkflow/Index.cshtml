@@ -86,9 +86,8 @@
                 </div>
                 <h2>Stock transfers</h2>
                 <p>Move stock between warehouses with a traceable draft and posting workflow.</p>
-                <div class="workflow-card-stats">
-                    <div><strong>@pendingTransfers</strong><span>Pending transfers</span></div>
-                    <div><strong>2</strong><span>Transfer stages</span></div>
+                <div class="workflow-card-stats workflow-card-stats-single">
+                    <div><strong>@pendingTransfers</strong><span>Pending transfers · draft to posted</span></div>
                 </div>
                 <div class="workflow-card-actions">
                     <a asp-action="CreateTransfer" class="button button-primary">Create transfer</a>
