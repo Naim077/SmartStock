@@ -80,27 +80,6 @@ namespace AIMS.DataAccess.Migrations
                 });
 
             migrationBuilder.CreateTable(
-                name: "Customer",
-                schema: "ss",
-                columns: table => new
-                {
-                    CustomerId = table.Column<long>(type: "bigint", nullable: false)
-                        .Annotation("SqlServer:Identity", "1, 1"),
-                    Name = table.Column<string>(type: "nvarchar(max)", nullable: false),
-                    Email = table.Column<string>(type: "nvarchar(max)", nullable: true),
-                    Phone = table.Column<string>(type: "nvarchar(max)", nullable: true),
-                    Address = table.Column<string>(type: "nvarchar(max)", nullable: true),
-                    CreditLimit = table.Column<decimal>(type: "decimal(18,2)", nullable: false),
-                    IsWalkIn = table.Column<bool>(type: "bit", nullable: false),
-                    IsActive = table.Column<bool>(type: "bit", nullable: false),
-                    RowVersion = table.Column<byte[]>(type: "rowversion", rowVersion: true, nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_Customer", x => x.CustomerId);
-                });
-
-            migrationBuilder.CreateTable(
                 name: "Permission",
                 schema: "dbo",
                 columns: table => new
@@ -309,6 +288,33 @@ namespace AIMS.DataAccess.Migrations
                         principalTable: "AspNetUsers",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "Customer",
+                schema: "ss",
+                columns: table => new
+                {
+                    CustomerId = table.Column<long>(type: "bigint", nullable: false)
+                        .Annotation("SqlServer:Identity", "1, 1"),
+                    Name = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    Email = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    Phone = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    Address = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    CreditLimit = table.Column<decimal>(type: "decimal(18,2)", nullable: false),
+                    IsWalkIn = table.Column<bool>(type: "bit", nullable: false),
+                    IsActive = table.Column<bool>(type: "bit", nullable: false),
+                    UserId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
+                    RowVersion = table.Column<byte[]>(type: "rowversion", rowVersion: true, nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_Customer", x => x.CustomerId);
+                    table.ForeignKey(
+                        name: "FK_Customer_AspNetUsers_UserId",
+                        column: x => x.UserId,
+                        principalTable: "AspNetUsers",
+                        principalColumn: "Id");
                 });
 
             migrationBuilder.CreateTable(
@@ -745,6 +751,47 @@ namespace AIMS.DataAccess.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "RefundObligation",
+                schema: "ss",
+                columns: table => new
+                {
+                    RefundObligationId = table.Column<long>(type: "bigint", nullable: false)
+                        .Annotation("SqlServer:Identity", "1, 1"),
+                    SourceDocumentId = table.Column<long>(type: "bigint", nullable: false),
+                    CustomerId = table.Column<long>(type: "bigint", nullable: false),
+                    Amount = table.Column<decimal>(type: "decimal(18,2)", nullable: false),
+                    CurrencyCode = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    Reason = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    Status = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    CreatedByUserId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    CreatedUtc = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    ResolvedUtc = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    ResolutionReference = table.Column<string>(type: "nvarchar(max)", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_RefundObligation", x => x.RefundObligationId);
+                    table.ForeignKey(
+                        name: "FK_RefundObligation_Customer_CustomerId",
+                        column: x => x.CustomerId,
+                        principalSchema: "ss",
+                        principalTable: "Customer",
+                        principalColumn: "CustomerId");
+                    table.ForeignKey(
+                        name: "FK_RefundObligation_Document_SourceDocumentId",
+                        column: x => x.SourceDocumentId,
+                        principalSchema: "ss",
+                        principalTable: "Document",
+                        principalColumn: "DocumentId");
+                    table.ForeignKey(
+                        name: "FK_RefundObligation_UserProfile_CreatedByUserId",
+                        column: x => x.CreatedByUserId,
+                        principalSchema: "ss",
+                        principalTable: "UserProfile",
+                        principalColumn: "UserId");
+                });
+
+            migrationBuilder.CreateTable(
                 name: "Sale",
                 schema: "ss",
                 columns: table => new
@@ -754,7 +801,11 @@ namespace AIMS.DataAccess.Migrations
                     WarehouseId = table.Column<long>(type: "bigint", nullable: false),
                     CustomerNameSnapshot = table.Column<string>(type: "nvarchar(max)", nullable: false),
                     InvoiceDiscountAmount = table.Column<decimal>(type: "decimal(18,2)", nullable: false),
-                    TotalAmount = table.Column<decimal>(type: "decimal(18,2)", nullable: false)
+                    TotalAmount = table.Column<decimal>(type: "decimal(18,2)", nullable: false),
+                    CheckoutPaymentAmount = table.Column<decimal>(type: "decimal(18,2)", nullable: true),
+                    CheckoutPaymentMethod = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    CheckoutPaymentReference = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    CheckoutCashTenderedAmount = table.Column<decimal>(type: "decimal(18,2)", nullable: true)
                 },
                 constraints: table =>
                 {
@@ -1090,6 +1141,47 @@ namespace AIMS.DataAccess.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "CustomerOrderRequest",
+                schema: "ss",
+                columns: table => new
+                {
+                    CustomerOrderRequestId = table.Column<long>(type: "bigint", nullable: false)
+                        .Annotation("SqlServer:Identity", "1, 1"),
+                    CustomerId = table.Column<long>(type: "bigint", nullable: false),
+                    RequestKey = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    Status = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    CurrencyCode = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    CreatedUtc = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    UpdatedUtc = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    ReviewedByUserId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
+                    ReviewedUtc = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    RejectionReason = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ConvertedSaleId = table.Column<long>(type: "bigint", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_CustomerOrderRequest", x => x.CustomerOrderRequestId);
+                    table.ForeignKey(
+                        name: "FK_CustomerOrderRequest_Customer_CustomerId",
+                        column: x => x.CustomerId,
+                        principalSchema: "ss",
+                        principalTable: "Customer",
+                        principalColumn: "CustomerId");
+                    table.ForeignKey(
+                        name: "FK_CustomerOrderRequest_Sale_ConvertedSaleId",
+                        column: x => x.ConvertedSaleId,
+                        principalSchema: "ss",
+                        principalTable: "Sale",
+                        principalColumn: "DocumentId");
+                    table.ForeignKey(
+                        name: "FK_CustomerOrderRequest_UserProfile_ReviewedByUserId",
+                        column: x => x.ReviewedByUserId,
+                        principalSchema: "ss",
+                        principalTable: "UserProfile",
+                        principalColumn: "UserId");
+                });
+
+            migrationBuilder.CreateTable(
                 name: "Payment",
                 schema: "ss",
                 columns: table => new
@@ -1097,6 +1189,7 @@ namespace AIMS.DataAccess.Migrations
                     DocumentId = table.Column<long>(type: "bigint", nullable: false),
                     PaymentKind = table.Column<string>(type: "nvarchar(max)", nullable: false),
                     CustomerId = table.Column<long>(type: "bigint", nullable: true),
+                    AppliedToSaleId = table.Column<long>(type: "bigint", nullable: true),
                     SupplierId = table.Column<long>(type: "bigint", nullable: true),
                     PurchaseOrderId = table.Column<long>(type: "bigint", nullable: true),
                     Amount = table.Column<decimal>(type: "decimal(18,2)", nullable: false),
@@ -1126,6 +1219,12 @@ namespace AIMS.DataAccess.Migrations
                         column: x => x.PurchaseOrderId,
                         principalSchema: "ss",
                         principalTable: "PurchaseOrder",
+                        principalColumn: "DocumentId");
+                    table.ForeignKey(
+                        name: "FK_Payment_Sale_AppliedToSaleId",
+                        column: x => x.AppliedToSaleId,
+                        principalSchema: "ss",
+                        principalTable: "Sale",
                         principalColumn: "DocumentId");
                     table.ForeignKey(
                         name: "FK_Payment_Supplier_SupplierId",
@@ -1289,6 +1388,32 @@ namespace AIMS.DataAccess.Migrations
                         principalSchema: "ss",
                         principalTable: "JobRun",
                         principalColumn: "JobRunId");
+                });
+
+            migrationBuilder.CreateTable(
+                name: "NotificationRead",
+                schema: "ss",
+                columns: table => new
+                {
+                    AlertId = table.Column<long>(type: "bigint", nullable: false),
+                    UserId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    ReadUtc = table.Column<DateTime>(type: "datetime2", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_NotificationRead", x => new { x.AlertId, x.UserId });
+                    table.ForeignKey(
+                        name: "FK_NotificationRead_Alert_AlertId",
+                        column: x => x.AlertId,
+                        principalSchema: "ss",
+                        principalTable: "Alert",
+                        principalColumn: "AlertId");
+                    table.ForeignKey(
+                        name: "FK_NotificationRead_UserProfile_UserId",
+                        column: x => x.UserId,
+                        principalSchema: "ss",
+                        principalTable: "UserProfile",
+                        principalColumn: "UserId");
                 });
 
             migrationBuilder.CreateTable(
@@ -1739,6 +1864,38 @@ namespace AIMS.DataAccess.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "CustomerOrderRequestLine",
+                schema: "ss",
+                columns: table => new
+                {
+                    CustomerOrderRequestLineId = table.Column<long>(type: "bigint", nullable: false)
+                        .Annotation("SqlServer:Identity", "1, 1"),
+                    CustomerOrderRequestId = table.Column<long>(type: "bigint", nullable: false),
+                    LineNumber = table.Column<short>(type: "smallint", nullable: false),
+                    ProductId = table.Column<long>(type: "bigint", nullable: false),
+                    ProductNameSnapshot = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    UnitSnapshot = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    Quantity = table.Column<decimal>(type: "decimal(18,2)", nullable: false),
+                    UnitPriceAtSubmission = table.Column<decimal>(type: "decimal(18,2)", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_CustomerOrderRequestLine", x => x.CustomerOrderRequestLineId);
+                    table.ForeignKey(
+                        name: "FK_CustomerOrderRequestLine_CustomerOrderRequest_CustomerOrderRequestId",
+                        column: x => x.CustomerOrderRequestId,
+                        principalSchema: "ss",
+                        principalTable: "CustomerOrderRequest",
+                        principalColumn: "CustomerOrderRequestId");
+                    table.ForeignKey(
+                        name: "FK_CustomerOrderRequestLine_Product_ProductId",
+                        column: x => x.ProductId,
+                        principalSchema: "ss",
+                        principalTable: "Product",
+                        principalColumn: "ProductId");
+                });
+
+            migrationBuilder.CreateTable(
                 name: "PaymentReversal",
                 schema: "ss",
                 columns: table => new
@@ -2032,6 +2189,54 @@ namespace AIMS.DataAccess.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "CustomerReturnRequest",
+                schema: "ss",
+                columns: table => new
+                {
+                    CustomerReturnRequestId = table.Column<long>(type: "bigint", nullable: false)
+                        .Annotation("SqlServer:Identity", "1, 1"),
+                    CustomerId = table.Column<long>(type: "bigint", nullable: false),
+                    OriginalSaleId = table.Column<long>(type: "bigint", nullable: false),
+                    RequestKey = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    Status = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    Reason = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    RejectionReason = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ReturnDocumentId = table.Column<long>(type: "bigint", nullable: true),
+                    ReviewedByUserId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
+                    ReviewedUtc = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    CreatedUtc = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    UpdatedUtc = table.Column<DateTime>(type: "datetime2", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_CustomerReturnRequest", x => x.CustomerReturnRequestId);
+                    table.ForeignKey(
+                        name: "FK_CustomerReturnRequest_Customer_CustomerId",
+                        column: x => x.CustomerId,
+                        principalSchema: "ss",
+                        principalTable: "Customer",
+                        principalColumn: "CustomerId");
+                    table.ForeignKey(
+                        name: "FK_CustomerReturnRequest_Sale_OriginalSaleId",
+                        column: x => x.OriginalSaleId,
+                        principalSchema: "ss",
+                        principalTable: "Sale",
+                        principalColumn: "DocumentId");
+                    table.ForeignKey(
+                        name: "FK_CustomerReturnRequest_SalesReturn_ReturnDocumentId",
+                        column: x => x.ReturnDocumentId,
+                        principalSchema: "ss",
+                        principalTable: "SalesReturn",
+                        principalColumn: "DocumentId");
+                    table.ForeignKey(
+                        name: "FK_CustomerReturnRequest_UserProfile_ReviewedByUserId",
+                        column: x => x.ReviewedByUserId,
+                        principalSchema: "ss",
+                        principalTable: "UserProfile",
+                        principalColumn: "UserId");
+                });
+
+            migrationBuilder.CreateTable(
                 name: "SalesReturnLine",
                 schema: "ss",
                 columns: table => new
@@ -2067,6 +2272,37 @@ namespace AIMS.DataAccess.Migrations
                         principalSchema: "ss",
                         principalTable: "SalesReturn",
                         principalColumns: new[] { "DocumentId", "OriginalSaleId" });
+                });
+
+            migrationBuilder.CreateTable(
+                name: "CustomerReturnRequestLine",
+                schema: "ss",
+                columns: table => new
+                {
+                    CustomerReturnRequestLineId = table.Column<long>(type: "bigint", nullable: false)
+                        .Annotation("SqlServer:Identity", "1, 1"),
+                    CustomerReturnRequestId = table.Column<long>(type: "bigint", nullable: false),
+                    OriginalSaleLineId = table.Column<long>(type: "bigint", nullable: false),
+                    ProductId = table.Column<long>(type: "bigint", nullable: false),
+                    ProductNameSnapshot = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    UnitSnapshot = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    Quantity = table.Column<decimal>(type: "decimal(18,2)", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_CustomerReturnRequestLine", x => x.CustomerReturnRequestLineId);
+                    table.ForeignKey(
+                        name: "FK_CustomerReturnRequestLine_CustomerReturnRequest_CustomerReturnRequestId",
+                        column: x => x.CustomerReturnRequestId,
+                        principalSchema: "ss",
+                        principalTable: "CustomerReturnRequest",
+                        principalColumn: "CustomerReturnRequestId");
+                    table.ForeignKey(
+                        name: "FK_CustomerReturnRequestLine_SaleLine_OriginalSaleLineId",
+                        column: x => x.OriginalSaleLineId,
+                        principalSchema: "ss",
+                        principalTable: "SaleLine",
+                        principalColumn: "LineId");
                 });
 
             migrationBuilder.CreateIndex(
@@ -2277,6 +2513,92 @@ namespace AIMS.DataAccess.Migrations
                 column: "ParentCategoryId");
 
             migrationBuilder.CreateIndex(
+                name: "IX_Customer_IsWalkIn",
+                schema: "ss",
+                table: "Customer",
+                column: "IsWalkIn",
+                unique: true,
+                filter: "[IsWalkIn] = 1");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Customer_UserId",
+                schema: "ss",
+                table: "Customer",
+                column: "UserId",
+                unique: true,
+                filter: "[UserId] IS NOT NULL");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_CustomerOrderRequest_ConvertedSaleId",
+                schema: "ss",
+                table: "CustomerOrderRequest",
+                column: "ConvertedSaleId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_CustomerOrderRequest_CustomerId_RequestKey",
+                schema: "ss",
+                table: "CustomerOrderRequest",
+                columns: new[] { "CustomerId", "RequestKey" },
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_CustomerOrderRequest_ReviewedByUserId",
+                schema: "ss",
+                table: "CustomerOrderRequest",
+                column: "ReviewedByUserId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_CustomerOrderRequestLine_CustomerOrderRequestId_ProductId",
+                schema: "ss",
+                table: "CustomerOrderRequestLine",
+                columns: new[] { "CustomerOrderRequestId", "ProductId" },
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_CustomerOrderRequestLine_ProductId",
+                schema: "ss",
+                table: "CustomerOrderRequestLine",
+                column: "ProductId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_CustomerReturnRequest_CustomerId_RequestKey",
+                schema: "ss",
+                table: "CustomerReturnRequest",
+                columns: new[] { "CustomerId", "RequestKey" },
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_CustomerReturnRequest_OriginalSaleId",
+                schema: "ss",
+                table: "CustomerReturnRequest",
+                column: "OriginalSaleId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_CustomerReturnRequest_ReturnDocumentId",
+                schema: "ss",
+                table: "CustomerReturnRequest",
+                column: "ReturnDocumentId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_CustomerReturnRequest_ReviewedByUserId",
+                schema: "ss",
+                table: "CustomerReturnRequest",
+                column: "ReviewedByUserId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_CustomerReturnRequestLine_CustomerReturnRequestId_OriginalSaleLineId",
+                schema: "ss",
+                table: "CustomerReturnRequestLine",
+                columns: new[] { "CustomerReturnRequestId", "OriginalSaleLineId" },
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_CustomerReturnRequestLine_OriginalSaleLineId",
+                schema: "ss",
+                table: "CustomerReturnRequestLine",
+                column: "OriginalSaleLineId");
+
+            migrationBuilder.CreateIndex(
                 name: "IX_Document_CreatedByUserId",
                 schema: "ss",
                 table: "Document",
@@ -2358,7 +2680,8 @@ namespace AIMS.DataAccess.Migrations
                 name: "IX_GoodsReceiptReversal_OriginalGoodsReceiptId",
                 schema: "ss",
                 table: "GoodsReceiptReversal",
-                column: "OriginalGoodsReceiptId");
+                column: "OriginalGoodsReceiptId",
+                unique: true);
 
             migrationBuilder.CreateIndex(
                 name: "IX_GoodsReceiptReversal_PostingId_DocumentId",
@@ -2416,10 +2739,18 @@ namespace AIMS.DataAccess.Migrations
                 column: "JobRunId");
 
             migrationBuilder.CreateIndex(
+                name: "IX_NotificationRead_UserId_ReadUtc",
+                schema: "ss",
+                table: "NotificationRead",
+                columns: new[] { "UserId", "ReadUtc" });
+
+            migrationBuilder.CreateIndex(
                 name: "IX_OpeningAccountBalance_CustomerId",
                 schema: "ss",
                 table: "OpeningAccountBalance",
-                column: "CustomerId");
+                column: "CustomerId",
+                unique: true,
+                filter: "[CustomerId] IS NOT NULL");
 
             migrationBuilder.CreateIndex(
                 name: "IX_OpeningAccountBalance_ImportBatchId",
@@ -2431,7 +2762,15 @@ namespace AIMS.DataAccess.Migrations
                 name: "IX_OpeningAccountBalance_SupplierId",
                 schema: "ss",
                 table: "OpeningAccountBalance",
-                column: "SupplierId");
+                column: "SupplierId",
+                unique: true,
+                filter: "[SupplierId] IS NOT NULL");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Payment_AppliedToSaleId",
+                schema: "ss",
+                table: "Payment",
+                column: "AppliedToSaleId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_Payment_CustomerId",
@@ -2455,7 +2794,8 @@ namespace AIMS.DataAccess.Migrations
                 name: "IX_PaymentReversal_OriginalPaymentId",
                 schema: "ss",
                 table: "PaymentReversal",
-                column: "OriginalPaymentId");
+                column: "OriginalPaymentId",
+                unique: true);
 
             migrationBuilder.CreateIndex(
                 name: "IX_PaymentReversal_PostingId_DocumentId",
@@ -2553,6 +2893,25 @@ namespace AIMS.DataAccess.Migrations
                 schema: "ss",
                 table: "PurchaseOrderLine",
                 column: "DocumentId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_RefundObligation_CreatedByUserId",
+                schema: "ss",
+                table: "RefundObligation",
+                column: "CreatedByUserId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_RefundObligation_CustomerId",
+                schema: "ss",
+                table: "RefundObligation",
+                column: "CustomerId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_RefundObligation_SourceDocumentId",
+                schema: "ss",
+                table: "RefundObligation",
+                column: "SourceDocumentId",
+                unique: true);
 
             migrationBuilder.CreateIndex(
                 name: "IX_ReorderSuggestion_ForecastRunId_ProductId",
@@ -2795,6 +3154,14 @@ namespace AIMS.DataAccess.Migrations
                 schema: "ss");
 
             migrationBuilder.DropTable(
+                name: "CustomerOrderRequestLine",
+                schema: "ss");
+
+            migrationBuilder.DropTable(
+                name: "CustomerReturnRequestLine",
+                schema: "ss");
+
+            migrationBuilder.DropTable(
                 name: "ForecastMetric",
                 schema: "ss");
 
@@ -2816,6 +3183,10 @@ namespace AIMS.DataAccess.Migrations
 
             migrationBuilder.DropTable(
                 name: "NotificationDelivery",
+                schema: "ss");
+
+            migrationBuilder.DropTable(
+                name: "NotificationRead",
                 schema: "ss");
 
             migrationBuilder.DropTable(
@@ -2844,6 +3215,10 @@ namespace AIMS.DataAccess.Migrations
 
             migrationBuilder.DropTable(
                 name: "ProductStockBalance",
+                schema: "ss");
+
+            migrationBuilder.DropTable(
+                name: "RefundObligation",
                 schema: "ss");
 
             migrationBuilder.DropTable(
@@ -2886,6 +3261,14 @@ namespace AIMS.DataAccess.Migrations
                 name: "AspNetRoles");
 
             migrationBuilder.DropTable(
+                name: "CustomerOrderRequest",
+                schema: "ss");
+
+            migrationBuilder.DropTable(
+                name: "CustomerReturnRequest",
+                schema: "ss");
+
+            migrationBuilder.DropTable(
                 name: "GoodsReceipt",
                 schema: "ss");
 
@@ -2902,10 +3285,6 @@ namespace AIMS.DataAccess.Migrations
                 schema: "ss");
 
             migrationBuilder.DropTable(
-                name: "SalesReturn",
-                schema: "ss");
-
-            migrationBuilder.DropTable(
                 name: "StockChange",
                 schema: "ss");
 
@@ -2918,15 +3297,15 @@ namespace AIMS.DataAccess.Migrations
                 schema: "ss");
 
             migrationBuilder.DropTable(
+                name: "SalesReturn",
+                schema: "ss");
+
+            migrationBuilder.DropTable(
                 name: "ProductBatch",
                 schema: "ss");
 
             migrationBuilder.DropTable(
                 name: "SaleLine",
-                schema: "ss");
-
-            migrationBuilder.DropTable(
-                name: "Posting",
                 schema: "ss");
 
             migrationBuilder.DropTable(
@@ -2938,6 +3317,10 @@ namespace AIMS.DataAccess.Migrations
                 schema: "ss");
 
             migrationBuilder.DropTable(
+                name: "Posting",
+                schema: "ss");
+
+            migrationBuilder.DropTable(
                 name: "DocumentLine",
                 schema: "ss");
 
@@ -2946,11 +3329,11 @@ namespace AIMS.DataAccess.Migrations
                 schema: "ss");
 
             migrationBuilder.DropTable(
-                name: "DocumentVersion",
+                name: "JobRun",
                 schema: "ss");
 
             migrationBuilder.DropTable(
-                name: "JobRun",
+                name: "DocumentVersion",
                 schema: "ss");
 
             migrationBuilder.DropTable(

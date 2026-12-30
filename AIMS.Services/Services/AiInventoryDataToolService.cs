@@ -31,6 +31,8 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
     private readonly IDocumentFacade _documentFacade;
     private readonly IPostingFacade _postingFacade;
     private readonly ISupplierFacade _supplierFacade;
+    private readonly ICustomerFacade _customerFacade;
+    private readonly IPaymentFacade _paymentFacade;
     private readonly IReorderSuggestionFacade _reorderSuggestionFacade;
     private readonly IAlertFacade _alertFacade;
 
@@ -50,6 +52,8 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
         IDocumentFacade documentFacade,
         IPostingFacade postingFacade,
         ISupplierFacade supplierFacade,
+        ICustomerFacade customerFacade,
+        IPaymentFacade paymentFacade,
         IReorderSuggestionFacade reorderSuggestionFacade,
         IAlertFacade alertFacade)
     {
@@ -66,6 +70,8 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
         _documentFacade = documentFacade;
         _postingFacade = postingFacade;
         _supplierFacade = supplierFacade;
+        _customerFacade = customerFacade;
+        _paymentFacade = paymentFacade;
         _reorderSuggestionFacade = reorderSuggestionFacade;
         _alertFacade = alertFacade;
     }
@@ -111,6 +117,16 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
                     arguments, accessibleWarehouseIds, currencyCode, asOfUtc),
                 "get_reorder_suggestions" => await GetReorderSuggestionsAsync(
                     arguments, accessibleWarehouseIds, currencyCode, asOfUtc),
+                "get_suppliers" => await GetSuppliersAsync(
+                    arguments, asOfUtc),
+                "get_customers" => await GetCustomersAsync(
+                    arguments, asOfUtc),
+                "get_categories" => await GetCategoriesAsync(
+                    asOfUtc),
+                "get_warehouses" => await GetWarehousesAsync(
+                    accessibleWarehouseIds, currencyCode, asOfUtc),
+                "get_payments_summary" => await GetPaymentsSummaryAsync(
+                    arguments, currencyCode, asOfUtc),
                 _ => BuildResult(
                     toolName,
                     new { error = $"Unknown tool '{toolName}'." },
@@ -679,6 +695,258 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
             suggestionId: suggestions.FirstOrDefault()?.SuggestionId);
     }
 
+    private async Task<AiToolExecutionResult> GetSuppliersAsync(
+        JsonElement arguments,
+        DateTime asOfUtc)
+    {
+        var activeOnly = GetBoolArg(arguments, "active_only", true);
+        var query = GetStringArg(arguments, "query")?.Trim();
+        var limit = Math.Clamp(GetIntArg(arguments, "limit", DefaultMaxRows), 1, 50);
+
+        var allSuppliers = (await _supplierFacade.GetSuppliersAsync()).ToList();
+        var filtered = allSuppliers.AsEnumerable();
+
+        if (activeOnly)
+            filtered = filtered.Where(s => s.IsActive);
+
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            filtered = filtered.Where(s =>
+                (!string.IsNullOrEmpty(s.Name) && s.Name.Contains(query, StringComparison.OrdinalIgnoreCase)) ||
+                (!string.IsNullOrEmpty(s.ContactName) && s.ContactName.Contains(query, StringComparison.OrdinalIgnoreCase)) ||
+                (!string.IsNullOrEmpty(s.Email) && s.Email.Contains(query, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        var matched = filtered.OrderBy(s => s.Name).ToList();
+        var rows = matched.Take(limit).Select(s => new
+        {
+            s.SupplierId,
+            s.Name,
+            s.ContactName,
+            s.IsActive,
+            s.PaymentTermsDays,
+            s.ConfiguredLeadTimeDays
+        }).ToList();
+
+        var activeCount = allSuppliers.Count(s => s.IsActive);
+        var inactiveCount = allSuppliers.Count - activeCount;
+
+        return BuildResult(
+            "get_suppliers",
+            new
+            {
+                activeOnly,
+                totalSuppliers = allSuppliers.Count,
+                activeCount,
+                inactiveCount,
+                matchedCount = matched.Count,
+                returnedCount = rows.Count,
+                suppliers = rows
+            },
+            new { activeOnly, totalMatched = matched.Count, returnedCount = rows.Count },
+            wasTruncated: matched.Count > rows.Count,
+            asOfUtc,
+            rows.Count == 0 ? "NO_DATA" : "OK");
+    }
+
+    private async Task<AiToolExecutionResult> GetCustomersAsync(
+        JsonElement arguments,
+        DateTime asOfUtc)
+    {
+        var activeOnly = GetBoolArg(arguments, "active_only", true);
+        var query = GetStringArg(arguments, "query")?.Trim();
+        var limit = Math.Clamp(GetIntArg(arguments, "limit", DefaultMaxRows), 1, 50);
+
+        var allCustomers = (await _customerFacade.GetCustomersAsync()).ToList();
+        var filtered = allCustomers.AsEnumerable();
+
+        if (activeOnly)
+            filtered = filtered.Where(c => c.IsActive);
+
+        if (!string.IsNullOrWhiteSpace(query))
+            filtered = filtered.Where(c => !string.IsNullOrEmpty(c.Name) && c.Name.Contains(query, StringComparison.OrdinalIgnoreCase));
+
+        var matched = filtered.OrderBy(c => c.Name).ToList();
+        var rows = matched.Take(limit).Select(c => new
+        {
+            c.CustomerId,
+            c.Name,
+            c.IsActive,
+            c.IsWalkIn,
+            c.CreditLimit
+        }).ToList();
+
+        var activeCount = allCustomers.Count(c => c.IsActive);
+        return BuildResult(
+            "get_customers",
+            new
+            {
+                activeOnly,
+                totalCustomers = allCustomers.Count,
+                activeCount,
+                inactiveCount = allCustomers.Count - activeCount,
+                walkInCount = allCustomers.Count(c => c.IsWalkIn),
+                matchedCount = matched.Count,
+                returnedCount = rows.Count,
+                customers = rows
+            },
+            new { activeOnly, totalMatched = matched.Count, returnedCount = rows.Count },
+            wasTruncated: matched.Count > rows.Count,
+            asOfUtc,
+            rows.Count == 0 ? "NO_DATA" : "OK");
+    }
+
+    private async Task<AiToolExecutionResult> GetCategoriesAsync(DateTime asOfUtc)
+    {
+        var categories = (await _categoryFacade.GetCategoriesAsync()).OrderBy(c => c.Name).ToList();
+        var activeProducts = (await _productFacade.GetProductsAsync()).Where(p => p.IsActive).ToList();
+        var counts = activeProducts
+            .GroupBy(p => p.CategoryId)
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        var rows = categories.Select(c => new
+        {
+            c.CategoryId,
+            c.Name,
+            c.ParentCategoryId,
+            activeProductCount = counts.TryGetValue(c.CategoryId, out var count) ? count : 0
+        }).ToList();
+
+        return BuildResult(
+            "get_categories",
+            new
+            {
+                totalCategories = rows.Count,
+                categories = rows
+            },
+            new { totalCategories = rows.Count },
+            wasTruncated: false,
+            asOfUtc,
+            rows.Count == 0 ? "NO_DATA" : "OK");
+    }
+
+    private async Task<AiToolExecutionResult> GetWarehousesAsync(
+        IReadOnlySet<long> accessibleWarehouseIds,
+        string currencyCode,
+        DateTime asOfUtc)
+    {
+        var warehouses = (await _warehouseFacade.GetWarehousesAsync())
+            .Where(w => accessibleWarehouseIds.Contains(w.WarehouseId))
+            .OrderBy(w => w.Name)
+            .ToList();
+
+        var balances = (await _stockBalanceFacade.GetProductStockBalancesAsync())
+            .Where(b => accessibleWarehouseIds.Contains(b.WarehouseId))
+            .GroupBy(b => b.WarehouseId)
+            .ToDictionary(
+                g => g.Key,
+                g => new
+                {
+                    ProductCount = g.Select(x => x.ProductId).Distinct().Count(),
+                    TotalUnits = g.Sum(x => x.Quantity),
+                    TotalValue = g.Sum(x => x.InventoryValue)
+                });
+
+        var rows = warehouses.Select(w =>
+        {
+            balances.TryGetValue(w.WarehouseId, out var stats);
+            return new
+            {
+                w.WarehouseId,
+                w.Code,
+                w.Name,
+                w.IsActive,
+                skuCount = stats?.ProductCount ?? 0,
+                totalUnits = stats?.TotalUnits ?? 0m,
+                totalValue = stats?.TotalValue ?? 0m
+            };
+        }).ToList();
+
+        return BuildResult(
+            "get_warehouses",
+            new
+            {
+                currency = currencyCode,
+                warehouseCount = rows.Count,
+                warehouses = rows
+            },
+            new { warehouseCount = rows.Count },
+            wasTruncated: false,
+            asOfUtc,
+            rows.Count == 0 ? "NO_DATA" : "OK");
+    }
+
+    private async Task<AiToolExecutionResult> GetPaymentsSummaryAsync(
+        JsonElement arguments,
+        string currencyCode,
+        DateTime asOfUtc)
+    {
+        var days = Math.Clamp(GetIntArg(arguments, "days", 30), 1, 365);
+        var kindFilter = GetStringArg(arguments, "payment_kind")?.Trim();
+        var limit = Math.Clamp(GetIntArg(arguments, "limit", 15), 1, 25);
+        var cutoff = asOfUtc.AddDays(-days);
+
+        var documents = (await _documentFacade.GetDocumentsAsync())
+            .ToDictionary(d => d.DocumentId);
+
+        var payments = (await _paymentFacade.GetPaymentsAsync())
+            .Where(p => documents.TryGetValue(p.DocumentId, out var doc) && doc.CreatedUtc >= cutoff)
+            .ToList();
+
+        if (!string.IsNullOrWhiteSpace(kindFilter) && !kindFilter.Equals("All", StringComparison.OrdinalIgnoreCase))
+            payments = payments.Where(p => string.Equals(p.PaymentKind, kindFilter, StringComparison.OrdinalIgnoreCase)).ToList();
+
+        var byKind = payments
+            .GroupBy(p => p.PaymentKind)
+            .Select(g => new { paymentKind = g.Key, count = g.Count(), totalAmount = g.Sum(x => x.Amount) })
+            .OrderByDescending(x => x.totalAmount)
+            .ToList();
+
+        var byMethod = payments
+            .GroupBy(p => p.Method)
+            .Select(g => new { method = g.Key, count = g.Count(), totalAmount = g.Sum(x => x.Amount) })
+            .OrderByDescending(x => x.totalAmount)
+            .ToList();
+
+        var recent = payments
+            .OrderByDescending(p => documents[p.DocumentId].CreatedUtc)
+            .Take(limit)
+            .Select(p =>
+            {
+                var doc = documents[p.DocumentId];
+                return new
+                {
+                    p.DocumentId,
+                    doc.DocumentNo,
+                    doc.Status,
+                    doc.CreatedUtc,
+                    p.PaymentKind,
+                    p.Method,
+                    p.Amount,
+                    p.CustomerId,
+                    p.SupplierId
+                };
+            })
+            .ToList();
+
+        return BuildResult(
+            "get_payments_summary",
+            new
+            {
+                currency = currencyCode,
+                days,
+                paymentCount = payments.Count,
+                totalAmount = payments.Sum(p => p.Amount),
+                byKind,
+                byMethod,
+                recentPayments = recent
+            },
+            new { days, paymentCount = payments.Count, returnedCount = recent.Count },
+            wasTruncated: payments.Count > recent.Count,
+            asOfUtc,
+            payments.Count == 0 ? "NO_DATA" : "OK");
+    }
+
     private static AiToolExecutionResult BuildResult(
         string toolName,
         object payload,
@@ -807,6 +1075,53 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
               "properties": {
                 "status": { "type": "string", "description": "Optional status filter or All." },
                 "include_alerts": { "type": "boolean", "description": "Whether to include active unresolved alerts. Defaults to true." }
+              }
+            }
+            """)),
+        new(
+            "get_suppliers",
+            "List suppliers and return exact active/inactive supplier counts, names, contact names, payment terms, and configured lead times.",
+            ParseSchema("""
+            {
+              "type": "object",
+              "properties": {
+                "active_only": { "type": "boolean", "description": "When true (default), return only active suppliers." },
+                "query": { "type": "string", "description": "Optional search keyword for supplier name, contact name, or email." },
+                "limit": { "type": "integer", "description": "Maximum number of suppliers to return (1 to 50). Defaults to 25." }
+              }
+            }
+            """)),
+        new(
+            "get_customers",
+            "List customers and return exact active/inactive/walk-in customer counts, names, and credit limits (no PII).",
+            ParseSchema("""
+            {
+              "type": "object",
+              "properties": {
+                "active_only": { "type": "boolean", "description": "When true (default), return only active customers." },
+                "query": { "type": "string", "description": "Optional search keyword for customer name." },
+                "limit": { "type": "integer", "description": "Maximum number of customers to return (1 to 50). Defaults to 25." }
+              }
+            }
+            """)),
+        new(
+            "get_categories",
+            "List product categories and the number of active products in each category.",
+            ParseSchema("""{"type":"object","properties":{}}""")),
+        new(
+            "get_warehouses",
+            "List accessible warehouses with code, name, active status, SKU count, total units, and total inventory value.",
+            ParseSchema("""{"type":"object","properties":{}}""")),
+        new(
+            "get_payments_summary",
+            "Summarize payments over the last N days grouped by payment kind and method, with recent payment records.",
+            ParseSchema("""
+            {
+              "type": "object",
+              "properties": {
+                "days": { "type": "integer", "description": "Lookback window in days (1 to 365). Defaults to 30." },
+                "payment_kind": { "type": "string", "description": "Optional filter by payment kind or All." },
+                "limit": { "type": "integer", "description": "Maximum recent payments to return (1 to 25). Defaults to 15." }
               }
             }
             """))

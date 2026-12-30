@@ -10,13 +10,16 @@ builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 
 // Share Data Protection key ring with AIMS.Web.Ui so encrypted AI API keys work across both apps.
+// Both projects default to ../private/keys relative to ContentRootPath (matching MonsterASP.NET layout).
 var dataProtectionKeysPath = builder.Configuration["DataProtection:KeysPath"];
 if (string.IsNullOrWhiteSpace(dataProtectionKeysPath))
 {
-    dataProtectionKeysPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "SmartStock",
-        "DataProtection-Keys");
+    dataProtectionKeysPath = Path.GetFullPath(
+        Path.Combine(
+            builder.Environment.ContentRootPath,
+            "..",
+            "private",
+            "keys"));
 }
 Directory.CreateDirectory(dataProtectionKeysPath);
 builder.Services.AddDataProtection()

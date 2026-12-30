@@ -86,15 +86,15 @@ public sealed class AiAssistantService : IAiAssistantService
         string? statusMessage = null;
         if (!enabledInSettings)
         {
-            statusMessage = "LLM integration is disabled in Business Settings. An Owner can enable it under Settings â†’ AI and notifications.";
+            statusMessage = "LLM integration is disabled in Business Settings. An Owner can enable it under Settings → AI and notifications.";
         }
         else if (config.ApiKeySource == "decrypt_error")
         {
-            statusMessage = "The saved API key could not be decrypted on this server. Please re-enter it in Settings â†’ AI and notifications.";
+            statusMessage = "The saved API key could not be decrypted on this server. Please re-enter it in Settings → AI and notifications.";
         }
         else if (!hasApiKey)
         {
-            statusMessage = "API key not configured yet. An Owner can enter and save it in Settings â†’ AI and notifications.";
+            statusMessage = "API key not configured yet. An Owner can enter and save it in Settings → AI and notifications.";
         }
         else if (!hasBaseUrl)
         {
@@ -188,7 +188,7 @@ public sealed class AiAssistantService : IAiAssistantService
             chatLog.SafeFailureCode = config.ApiKeySource == "decrypt_error" ? "API_KEY_DECRYPT_FAILED" : "API_KEY_MISSING";
             var msg = config.ApiKeySource == "decrypt_error"
                 ? "The saved API key could not be decrypted. Please ask an Owner to re-enter it in Settings."
-                : "No AI API key is configured. An Owner can add it in Settings â†’ AI and notifications.";
+                : "No AI API key is configured. An Owner can add it in Settings → AI and notifications.";
             return BuildFailure(chatLog, msg, []);
         }
 
@@ -482,7 +482,12 @@ public sealed class AiAssistantService : IAiAssistantService
             var jsonText = await resp.Content.ReadAsStringAsync(cancellationToken);
 
             if (!resp.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("Gemini API returned HTTP {StatusCode} for model {Model}: {Body}",
+                    (int)resp.StatusCode, config.Model,
+                    jsonText.Length > 500 ? jsonText[..500] : jsonText);
                 throw MapHttpError((int)resp.StatusCode, "gemini");
+            }
 
             using var doc = JsonDocument.Parse(jsonText);
             var root = doc.RootElement;
@@ -644,7 +649,12 @@ public sealed class AiAssistantService : IAiAssistantService
             var jsonText = await resp.Content.ReadAsStringAsync(cancellationToken);
 
             if (!resp.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("{Provider} API returned HTTP {StatusCode} for model {Model}: {Body}",
+                    config.Provider, (int)resp.StatusCode, config.Model,
+                    jsonText.Length > 500 ? jsonText[..500] : jsonText);
                 throw MapHttpError((int)resp.StatusCode, config.Provider);
+            }
 
             using var doc = JsonDocument.Parse(jsonText);
             var root = doc.RootElement;

@@ -58,7 +58,7 @@ public sealed class AiApiKeyProtector
 
         var trimmed = apiKey.Trim();
         return trimmed.Length >= 8
-            ? $"â€¢â€¢â€¢â€¢{trimmed[^4..]}"
+            ? $"••••{trimmed[^4..]}"
             : "Saved";
     }
 }
