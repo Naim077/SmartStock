@@ -1,6 +1,10 @@
 using System.Data;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using AIMS.DataAccess;
+using AIMS.DataAccess.Implementation;
 using AIMS.Entities;
 using AIMS.Web.Ui.Services;
 using AIMS.Web.Ui.Validation;
@@ -21,17 +25,20 @@ public sealed class CustomerPortalController : Controller
     private readonly UserManager<IdentityUser<Guid>> _userManager;
     private readonly SignInManager<IdentityUser<Guid>> _signInManager;
     private readonly ISslCommerzService _sslCommerz;
+    private readonly CustomerCheckoutReservationService _checkoutReservations;
 
     public CustomerPortalController(
         ApplicationDbContext db,
         UserManager<IdentityUser<Guid>> userManager,
         SignInManager<IdentityUser<Guid>> signInManager,
-        ISslCommerzService sslCommerz)
+        ISslCommerzService sslCommerz,
+        CustomerCheckoutReservationService checkoutReservations)
     {
         _db = db;
         _userManager = userManager;
         _signInManager = signInManager;
         _sslCommerz = sslCommerz;
+        _checkoutReservations = checkoutReservations;
     }
 
     [HttpGet]
@@ -101,7 +108,8 @@ public sealed class CustomerPortalController : Controller
         if (customer == null)
             return Forbid();
 
-        ViewBag.IsReadOnly = !customer.IsActive;
+        ViewBag.IsReadOnly = !customer.IsActive || customer.IsWalkIn;
+        ViewBag.IsWalkIn = customer.IsWalkIn;
         ViewBag.SearchTerm = search?.Trim();
         ViewBag.SelectedCategoryId = categoryId;
 
@@ -231,10 +239,11 @@ public sealed class CustomerPortalController : Controller
     public async Task<IActionResult> NewOrderRequest(long? productId)
     {
         var customer = await GetLinkedCustomerAsync();
-        if (customer == null || !customer.IsActive)
+        if (customer == null || !customer.IsActive || customer.IsWalkIn)
             return Forbid();
 
         await LoadOrderRequestProductsAsync();
+        await LoadCheckoutOptionsAsync(customer);
 
         var selectedProductId = productId.HasValue &&
             await _db.Products.AsNoTracking().AnyAsync(x =>
@@ -245,12 +254,731 @@ public sealed class CustomerPortalController : Controller
         return View(new CustomerOrderRequestEntryViewModel
         {
             RequestKey = Guid.NewGuid(),
+            FulfilmentType = "Delivery",
+            DeliveryAddress = customer.Address,
+            PickupLocationCode = ((List<CustomerPickupLocationViewModel>)ViewBag.PickupLocations)
+                .FirstOrDefault()?.Code,
             Lines = new List<CustomerOrderRequestLineInputViewModel>
             {
                 new() { ProductId = selectedProductId, Quantity = 1m }
             }
         });
     }
+
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> StartCheckout(CustomerOrderRequestEntryViewModel model)
+    {
+        var customer = await GetLinkedCustomerAsync();
+        if (customer == null || !customer.IsActive || customer.IsWalkIn)
+            return Forbid();
+
+        if (!_sslCommerz.IsConfigured)
+        {
+            TempData["ErrorMessage"] = "Online checkout is unavailable because SSLCommerz is not configured.";
+            return RedirectToAction(nameof(NewOrderRequest));
+        }
+
+        model.Lines ??= new List<CustomerOrderRequestLineInputViewModel>();
+        model.Lines = model.Lines.Where(x => x.ProductId > 0 || x.Quantity > 0)
+            .OrderBy(x => x.ProductId).ToList();
+
+        if (model.RequestKey == Guid.Empty)
+            ModelState.AddModelError(nameof(model.RequestKey), "Refresh the checkout form and submit again.");
+        if (model.Lines.Count == 0 || model.Lines.Count > 100)
+            ModelState.AddModelError(nameof(model.Lines), "A checkout must contain 1 to 100 product lines.");
+        if (model.Lines.GroupBy(x => x.ProductId).Any(g => g.Count() > 1))
+            ModelState.AddModelError(nameof(model.Lines), "Select each product only once and combine its quantity.");
+
+        var isDelivery = string.Equals(model.FulfilmentType, "Delivery", StringComparison.Ordinal);
+        var isPickup = string.Equals(model.FulfilmentType, "Pickup", StringComparison.Ordinal);
+        if (!isDelivery && !isPickup)
+            ModelState.AddModelError(nameof(model.FulfilmentType), "Choose delivery or pickup.");
+        if (isDelivery && (string.IsNullOrWhiteSpace(model.DeliveryAddress) || model.DeliveryAddress.Trim().Length > 500))
+            ModelState.AddModelError(nameof(model.DeliveryAddress), "Enter a delivery address of up to 500 characters.");
+        if (!ValidationRules.IsValidEmail(customer.Email))
+            ModelState.AddModelError(string.Empty, "Update your customer email in Profile before paying online.");
+        if (!ValidationRules.IsValidPhone(customer.Phone))
+            ModelState.AddModelError(string.Empty, "Update your customer phone number in Profile before paying online.");
+        if (string.IsNullOrWhiteSpace(customer.Address))
+            ModelState.AddModelError(string.Empty, "A billing address is required. Update your customer Profile before checkout.");
+
+        var productIds = model.Lines.Select(x => x.ProductId).Distinct().ToArray();
+        var products = await _db.Products.AsNoTracking()
+            .Where(x => productIds.Contains(x.ProductId) && x.IsActive)
+            .ToDictionaryAsync(x => x.ProductId);
+
+        foreach (var line in model.Lines)
+        {
+            if (!products.TryGetValue(line.ProductId, out var product))
+            {
+                ModelState.AddModelError(nameof(model.Lines), "One or more selected products are no longer available.");
+                continue;
+            }
+            if (line.Quantity <= 0 || line.Quantity > 999999999m ||
+                !ValidationRules.HasValidScale(line.Quantity, product.QuantityScale) ||
+                !ValidationRules.HasValidIncrement(line.Quantity, product.QuantityIncrement))
+                ModelState.AddModelError(nameof(model.Lines),
+                    $"Enter a valid quantity for {product.Name} using the allowed unit precision and increment.");
+            if (product.SellingUnitPrice <= 0)
+                ModelState.AddModelError(nameof(model.Lines), $"The selling price for {product.Name} must be greater than zero.");
+        }
+
+        var totalAmount = model.Lines.Sum(line =>
+            products.TryGetValue(line.ProductId, out var product)
+                ? decimal.Round(line.Quantity * product.SellingUnitPrice, 2, MidpointRounding.AwayFromZero)
+                : 0m);
+        if (totalAmount < 10m || totalAmount > 500000m)
+            ModelState.AddModelError(string.Empty, "SSLCommerz checkout supports a total between BDT 10.00 and BDT 500,000.00.");
+
+        if (!ModelState.IsValid)
+        {
+            await LoadOrderRequestProductsAsync();
+            await LoadCheckoutOptionsAsync(customer);
+            return View("NewOrderRequest", model);
+        }
+
+        await _checkoutReservations.ReleaseExpiredAsync();
+
+        var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!Guid.TryParse(actorId, out var checkoutActorId))
+            return Forbid();
+
+        long saleId;
+        long paymentDocumentId;
+        string transactionId;
+        string billingCurrency = "BDT";
+        await using (var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable))
+        {
+            try
+            {
+                var duplicate = await _db.IdempotencyRequests.SingleOrDefaultAsync(x =>
+                    x.ActorUserId == checkoutActorId &&
+                    x.Operation == "customer.checkout" &&
+                    x.RequestKey == model.RequestKey);
+                if (duplicate != null)
+                {
+                    await tx.RollbackAsync();
+                    TempData["ErrorMessage"] = "This checkout form has already been submitted. Check your payment history or start a fresh checkout.";
+                    return RedirectToAction(nameof(Payments));
+                }
+
+                var currency = await _db.BusinessSettingses.AsNoTracking()
+                    .Select(x => x.CurrencyCode).FirstOrDefaultAsync();
+                billingCurrency = string.IsNullOrWhiteSpace(currency) ? "BDT" : currency;
+                if (!string.Equals(billingCurrency, "BDT", StringComparison.OrdinalIgnoreCase))
+                {
+                    await tx.RollbackAsync();
+                    TempData["ErrorMessage"] = "SSLCommerz customer checkout is currently available only for BDT.";
+                    return RedirectToAction(nameof(NewOrderRequest));
+                }
+
+                // Lock the live product records before calculating the final amount.
+                // The submitted display price is only used to detect stale baskets;
+                // the server always charges the current locked database price.
+                foreach (var productId in productIds.OrderBy(x => x))
+                {
+                    var lockedProduct = await _db.Products
+                        .FromSqlInterpolated(
+                            $"SELECT * FROM [ss].[Product] WITH (UPDLOCK, HOLDLOCK) WHERE [ProductId] = {productId}")
+                        .SingleOrDefaultAsync();
+
+                    if (lockedProduct == null || !lockedProduct.IsActive)
+                    {
+                        ModelState.AddModelError(nameof(model.Lines),
+                            "A selected product is no longer available. Refresh your basket.");
+                        continue;
+                    }
+
+                    products[productId] = lockedProduct;
+                    foreach (var line in model.Lines.Where(x => x.ProductId == productId))
+                    {
+                        if (decimal.Round(line.DisplayedUnitPrice, 2, MidpointRounding.AwayFromZero) !=
+                            decimal.Round(lockedProduct.SellingUnitPrice, 2, MidpointRounding.AwayFromZero))
+                            ModelState.AddModelError(nameof(model.Lines),
+                                $"The price of {lockedProduct.Name} changed. Refresh your basket to review the new price.");
+
+                        if (!ValidationRules.HasValidScale(line.Quantity, lockedProduct.QuantityScale) ||
+                            !ValidationRules.HasValidIncrement(line.Quantity, lockedProduct.QuantityIncrement))
+                            ModelState.AddModelError(nameof(model.Lines),
+                                $"The allowed quantity for {lockedProduct.Name} changed. Review the quantity and try again.");
+                    }
+                }
+
+                if (!ModelState.IsValid)
+                {
+                    await tx.RollbackAsync();
+                    await LoadOrderRequestProductsAsync();
+                    await LoadCheckoutOptionsAsync(customer);
+                    return View("NewOrderRequest", model);
+                }
+
+                totalAmount = model.Lines.Sum(line =>
+                    decimal.Round(line.Quantity * products[line.ProductId].SellingUnitPrice,
+                        2, MidpointRounding.AwayFromZero));
+                if (totalAmount < 10m || totalAmount > 500000m)
+                {
+                    await tx.RollbackAsync();
+                    ModelState.AddModelError(string.Empty,
+                        "The current basket total must be between BDT 10.00 and BDT 500,000.00.");
+                    await LoadOrderRequestProductsAsync();
+                    await LoadCheckoutOptionsAsync(customer);
+                    return View("NewOrderRequest", model);
+                }
+
+                var candidatesQuery = _db.Warehouses.AsNoTracking()
+                    .Where(x => x.IsActive);
+                if (!isPickup)
+                {
+                    // Delivery fulfilment uses internal warehouses only. Public
+                    // pickup branches are explicitly selected by the customer.
+                    candidatesQuery = candidatesQuery.Where(x => !x.Code.StartsWith("PICKUP-"));
+                }
+                if (isPickup)
+                {
+                    if (string.IsNullOrWhiteSpace(model.PickupLocationCode) ||
+                        !model.PickupLocationCode.StartsWith("PICKUP-", StringComparison.OrdinalIgnoreCase))
+                    {
+                        await tx.RollbackAsync();
+                        TempData["ErrorMessage"] = "Choose an available public pickup location.";
+                        return RedirectToAction(nameof(NewOrderRequest));
+                    }
+                    candidatesQuery = candidatesQuery.Where(x => x.Code == model.PickupLocationCode);
+                }
+
+                var candidates = await candidatesQuery.OrderBy(x => x.WarehouseId).ToListAsync();
+                if (candidates.Count == 0)
+                {
+                    await tx.RollbackAsync();
+                    TempData["ErrorMessage"] = isPickup
+                        ? "No public pickup locations are currently available."
+                        : "No active warehouse is available for delivery.";
+                    return RedirectToAction(nameof(NewOrderRequest));
+                }
+
+                CheckoutWarehousePlan? selectedPlan = null;
+                foreach (var candidate in candidates)
+                {
+                    selectedPlan = await TryBuildCheckoutPlanAsync(candidate, model.Lines, products);
+                    if (selectedPlan != null)
+                    {
+                        break;
+                    }
+                }
+
+                if (selectedPlan == null)
+                {
+                    await tx.RollbackAsync();
+                    TempData["ErrorMessage"] = isPickup
+                        ? "The selected pickup branch does not have enough available stock for every item. Choose another branch or adjust quantities."
+                        : "No single warehouse currently has enough available stock for every item in your basket.";
+                    return RedirectToAction(nameof(NewOrderRequest));
+                }
+
+                var selectedWarehouse = selectedPlan.Warehouse;
+
+                if (customer.CreditLimit < 0m)
+                {
+                    await tx.RollbackAsync();
+                    TempData["ErrorMessage"] = "Your customer credit settings are invalid. Contact the business before checkout.";
+                    return RedirectToAction(nameof(NewOrderRequest));
+                }
+
+                var customerLedgerRows = await _db.AccountEntries.AsNoTracking()
+                    .Where(x => x.CustomerId == customer.CustomerId)
+                    .Select(x => new { x.Side, x.Amount })
+                    .ToListAsync();
+                var currentDue = customerLedgerRows.Sum(entry =>
+                    entry.Side.Equals("Debit", StringComparison.OrdinalIgnoreCase) ? entry.Amount :
+                    entry.Side.Equals("Credit", StringComparison.OrdinalIgnoreCase) ? -entry.Amount : 0m);
+                if (currentDue > customer.CreditLimit)
+                {
+                    await tx.RollbackAsync();
+                    TempData["ErrorMessage"] = "Your existing balance is above the configured credit limit. Please contact the business before placing another order.";
+                    return RedirectToAction(nameof(NewOrderRequest));
+                }
+
+                // Refuse automatic online checkout when the current warehouse WAC
+                // would make any line below cost. Such pricing needs staff approval
+                // before the customer is sent to a payment gateway.
+                foreach (var line in model.Lines)
+                {
+                    var productBalance = await _db.ProductStockBalances
+                        .FromSqlInterpolated($"SELECT * FROM [ss].[ProductStockBalance] WITH (UPDLOCK, HOLDLOCK) WHERE [WarehouseId] = {selectedWarehouse.WarehouseId} AND [ProductId] = {line.ProductId}")
+                        .SingleOrDefaultAsync();
+                    var currentWac = productBalance != null && productBalance.Quantity > 0m
+                        ? decimal.Round(productBalance.InventoryValue / productBalance.Quantity, 2, MidpointRounding.AwayFromZero)
+                        : decimal.Round(products[line.ProductId].DefaultPurchaseUnitCost, 2, MidpointRounding.AwayFromZero);
+                    if (decimal.Round(products[line.ProductId].SellingUnitPrice, 2, MidpointRounding.AwayFromZero) < currentWac)
+                    {
+                        await tx.RollbackAsync();
+                        TempData["ErrorMessage"] = $"The current price for {products[line.ProductId].Name} requires staff approval before online checkout. Please contact the business.";
+                        return RedirectToAction(nameof(NewOrderRequest));
+                    }
+                }
+
+                var now = DateTime.UtcNow;
+                var expiresUtc = now.AddMinutes(30);
+                var checkoutKey = Guid.NewGuid();
+                transactionId = $"SS{Guid.NewGuid():N}"[..30];
+
+                var requestPayload = JsonSerializer.Serialize(new
+                {
+                    CustomerId = customer.CustomerId,
+                    FulfilmentType = model.FulfilmentType,
+                    DeliveryAddress = isDelivery ? model.DeliveryAddress!.Trim() : null,
+                    PickupLocationCode = isPickup ? selectedWarehouse.Code : null,
+                    Lines = model.Lines.Select(line => new { line.ProductId, line.Quantity, Price = products[line.ProductId].SellingUnitPrice })
+                });
+                var request = new IdempotencyRequest
+                {
+                    ActorUserId = checkoutActorId,
+                    Operation = "customer.checkout",
+                    RequestKey = model.RequestKey,
+                    PayloadHash = SHA256.HashData(Encoding.UTF8.GetBytes(requestPayload)),
+                    RequestStatus = "InProgress",
+                    CreatedUtc = now
+                };
+                _db.IdempotencyRequests.Add(request);
+                await _db.SaveChangesAsync();
+
+                var saleDocument = new Document
+                {
+                    DocumentKind = "Sale",
+                    Status = "Draft",
+                    CurrentVersionNo = 1,
+                    CurrencyCode = billingCurrency,
+                    CreatedByUserId = checkoutActorId,
+                    CreatedUtc = now
+                };
+                _db.Documents.Add(saleDocument);
+                await _db.SaveChangesAsync();
+                saleId = saleDocument.DocumentId;
+
+                var sale = new Sale
+                {
+                    DocumentId = saleId,
+                    CustomerId = customer.CustomerId,
+                    WarehouseId = selectedWarehouse.WarehouseId,
+                    CustomerNameSnapshot = customer.Name,
+                    InvoiceDiscountAmount = 0m,
+                    TotalAmount = totalAmount,
+                    CheckoutPaymentAmount = totalAmount,
+                    CheckoutPaymentMethod = "SSLCommerz",
+                    CheckoutPaymentReference = transactionId
+                };
+                _db.Sales.Add(sale);
+
+                var documentLines = new List<DocumentLine>();
+                short lineNo = 1;
+                foreach (var line in model.Lines)
+                {
+                    documentLines.Add(new DocumentLine
+                    {
+                        DocumentId = saleId,
+                        LineNumber = lineNo++,
+                        ProductId = line.ProductId
+                    });
+                }
+                _db.DocumentLines.AddRange(documentLines);
+                await _db.SaveChangesAsync();
+
+                var checkoutSnapshots = new Dictionary<long, CheckoutReservationSnapshot>();
+                for (var index = 0; index < model.Lines.Count; index++)
+                {
+                    var input = model.Lines[index];
+                    var product = products[input.ProductId];
+                    var price = decimal.Round(product.SellingUnitPrice, 2, MidpointRounding.AwayFromZero);
+                    var gross = decimal.Round(input.Quantity * price, 2, MidpointRounding.AwayFromZero);
+                    var saleLine = new SaleLine
+                    {
+                        LineId = documentLines[index].LineId,
+                        DocumentId = saleId,
+                        ProductId = product.ProductId,
+                        ProductNameSnapshot = product.Name,
+                        UnitSnapshot = product.BaseUnit,
+                        Quantity = input.Quantity,
+                        UnitPrice = price,
+                        GrossAmount = gross,
+                        ExplicitDiscountAmount = 0m,
+                        InvoiceDiscountAllocation = 0m,
+                        NetAmount = gross,
+                        WacAtPosting = 0m,
+                        CogsValue = 0m
+                    };
+                    _db.SaleLines.Add(saleLine);
+
+                    var allocations = selectedPlan.Allocations[input.ProductId];
+                    checkoutSnapshots[saleLine.LineId] = new CheckoutReservationSnapshot
+                    {
+                        CheckoutKey = checkoutKey,
+                        Status = "Reserved",
+                        ExpiresUtc = expiresUtc,
+                        FulfilmentType = model.FulfilmentType,
+                        DeliveryAddress = isDelivery ? model.DeliveryAddress!.Trim() : null,
+                        PickupLocationName = isPickup ? selectedWarehouse.Name : null,
+                        PickupLocationAddress = isPickup ? selectedWarehouse.Address : null,
+                        Allocations = allocations
+                    };
+                }
+                await _db.SaveChangesAsync();
+
+                foreach (var documentLine in documentLines)
+                {
+                    var snapshot = checkoutSnapshots[documentLine.LineId];
+                    documentLine.SourceReference = snapshot.Serialize();
+
+                    var saleLine = await _db.SaleLines.SingleAsync(x => x.LineId == documentLine.LineId);
+                    foreach (var allocation in snapshot.Allocations)
+                    {
+                        var available = await GetCheckoutBucketAsync(
+                            allocation.ProductBatchId, "Available", saleLine.ProductId);
+                        if (available.Quantity < allocation.Quantity)
+                            throw new InvalidOperationException("Available stock changed during checkout reservation.");
+
+                        var reserved = await GetCheckoutBucketAsync(
+                            allocation.ProductBatchId, "Reserved", saleLine.ProductId);
+                        available.Quantity = decimal.Round(
+                            available.Quantity - allocation.Quantity, 2, MidpointRounding.AwayFromZero);
+                        available.MovementVersion++;
+                        reserved.Quantity = decimal.Round(
+                            reserved.Quantity + allocation.Quantity, 2, MidpointRounding.AwayFromZero);
+                        reserved.MovementVersion++;
+                    }
+                }
+
+                // Keep reservation movements in the stock ledger as a separate
+                // posting. This lets daily reconciliation prove Available -> Reserved
+                // transfers without creating a premature Sale posting.
+                var reservationDocumentNo = $"RES-{saleId}-{checkoutKey:N}";
+                var reservationDocument = new Document
+                {
+                    DocumentKind = "CheckoutReservation",
+                    DocumentNo = reservationDocumentNo[..Math.Min(40, reservationDocumentNo.Length)],
+                    Status = "Posted",
+                    CurrentVersionNo = 1,
+                    CurrencyCode = billingCurrency,
+                    CreatedByUserId = checkoutActorId,
+                    CreatedUtc = now
+                };
+                _db.Documents.Add(reservationDocument);
+                await _db.SaveChangesAsync();
+
+                var reservationDocumentLines = new List<DocumentLine>();
+                var reservationMovementSources = new List<(long LineId, long ProductId, long ProductBatchId, decimal Quantity)>();
+                short reservationLineNo = 1;
+                foreach (var saleLine in await _db.SaleLines
+                             .Where(x => x.DocumentId == saleId)
+                             .OrderBy(x => x.LineId)
+                             .ToListAsync())
+                {
+                    foreach (var allocation in checkoutSnapshots[saleLine.LineId].Allocations)
+                    {
+                        var reservationLine = new DocumentLine
+                        {
+                            DocumentId = reservationDocument.DocumentId,
+                            LineNumber = reservationLineNo++,
+                            ProductId = saleLine.ProductId,
+                            SourceReference = $"Sale:{saleId};Checkout:{checkoutKey:N}"
+                        };
+                        reservationDocumentLines.Add(reservationLine);
+                    }
+                }
+                _db.DocumentLines.AddRange(reservationDocumentLines);
+                await _db.SaveChangesAsync();
+
+                var reservationLineIndex = 0;
+                foreach (var saleLine in await _db.SaleLines
+                             .Where(x => x.DocumentId == saleId)
+                             .OrderBy(x => x.LineId)
+                             .ToListAsync())
+                {
+                    foreach (var allocation in checkoutSnapshots[saleLine.LineId].Allocations)
+                    {
+                        var reservationLine = reservationDocumentLines[reservationLineIndex++];
+                        reservationMovementSources.Add((
+                            reservationLine.LineId,
+                            saleLine.ProductId,
+                            allocation.ProductBatchId,
+                            allocation.Quantity));
+                    }
+                }
+
+                var reservationSnapshotJson = JsonSerializer.Serialize(new
+                {
+                    reservationDocument.DocumentId,
+                    reservationDocument.DocumentKind,
+                    reservationDocument.DocumentNo,
+                    reservationDocument.CurrentVersionNo,
+                    SaleDocumentId = saleId,
+                    CheckoutKey = checkoutKey,
+                    ReservationExpiresUtc = expiresUtc,
+                    Lines = reservationMovementSources
+                });
+                _db.DocumentVersions.Add(new DocumentVersion
+                {
+                    DocumentId = reservationDocument.DocumentId,
+                    VersionNo = reservationDocument.CurrentVersionNo,
+                    PayloadHash = SHA256.HashData(Encoding.UTF8.GetBytes(reservationSnapshotJson)),
+                    SnapshotJson = reservationSnapshotJson,
+                    CapturedByUserId = checkoutActorId,
+                    CapturedUtc = now
+                });
+                var reservationPosting = new Posting
+                {
+                    DocumentId = reservationDocument.DocumentId,
+                    VersionNo = reservationDocument.CurrentVersionNo,
+                    RequestId = request.RequestId,
+                    ActorUserId = checkoutActorId,
+                    PostedUtc = now,
+                    BusinessDate = now.Date,
+                    CorrelationId = checkoutKey
+                };
+                _db.Postings.Add(reservationPosting);
+                await _db.SaveChangesAsync();
+
+                foreach (var movementSource in reservationMovementSources)
+                {
+                    var availableBalance = await GetCheckoutBucketAsync(
+                        movementSource.ProductBatchId, "Available", movementSource.ProductId);
+                    var reservedBalance = await GetCheckoutBucketAsync(
+                        movementSource.ProductBatchId, "Reserved", movementSource.ProductId);
+                    availableBalance.LastPostingId = reservationPosting.PostingId;
+                    reservedBalance.LastPostingId = reservationPosting.PostingId;
+
+                    _db.StockMovements.Add(new StockMovement
+                    {
+                        PostingId = reservationPosting.PostingId,
+                        SourceLineId = movementSource.LineId,
+                        ProductId = movementSource.ProductId,
+                        ProductBatchId = movementSource.ProductBatchId,
+                        Bucket = "Available",
+                        MovementKind = "CustomerCheckoutReserve",
+                        QuantityDelta = -movementSource.Quantity,
+                        ValueDelta = 0m,
+                        Reason = $"Reserve stock for customer checkout sale {saleId}"
+                    });
+                    _db.StockMovements.Add(new StockMovement
+                    {
+                        PostingId = reservationPosting.PostingId,
+                        SourceLineId = movementSource.LineId,
+                        ProductId = movementSource.ProductId,
+                        ProductBatchId = movementSource.ProductBatchId,
+                        Bucket = "Reserved",
+                        MovementKind = "CustomerCheckoutReserve",
+                        QuantityDelta = movementSource.Quantity,
+                        ValueDelta = 0m,
+                        Reason = $"Reserve stock for customer checkout sale {saleId}"
+                    });
+                }
+                await _db.SaveChangesAsync();
+
+                var paymentDocument = new Document
+                {
+                    DocumentKind = "Payment",
+                    DocumentNo = transactionId,
+                    Status = "Pending",
+                    CurrentVersionNo = 1,
+                    CurrencyCode = "BDT",
+                    CreatedByUserId = checkoutActorId,
+                    CreatedUtc = now,
+                    CreationRequestId = request.RequestId
+                };
+                _db.Documents.Add(paymentDocument);
+                await _db.SaveChangesAsync();
+                paymentDocumentId = paymentDocument.DocumentId;
+
+                _db.Payments.Add(new Payment
+                {
+                    DocumentId = paymentDocumentId,
+                    PaymentKind = "CustomerReceipt",
+                    CustomerId = customer.CustomerId,
+                    AppliedToSaleId = saleId,
+                    Amount = totalAmount,
+                    Method = "SSLCommerz",
+                    ExternalReference = transactionId
+                });
+                _db.PaymentSettlementEvents.Add(new PaymentSettlementEvent
+                {
+                    PaymentId = paymentDocumentId,
+                    EventNo = 1,
+                    SettlementStatus = "Initiated",
+                    ExternalReference = transactionId,
+                    EvidenceReference = "Customer checkout stock reserved; awaiting SSLCommerz payment.",
+                    RecordedByUserId = checkoutActorId,
+                    RecordedUtc = now
+                });
+
+                request.RequestStatus = "Completed";
+                request.CompletedUtc = now;
+                request.ResultJson = JsonSerializer.Serialize(new
+                {
+                    SaleId = saleId,
+                    PaymentDocumentId = paymentDocumentId,
+                    CheckoutKey = checkoutKey
+                });
+                await _db.SaveChangesAsync();
+                await tx.CommitAsync();
+            }
+            catch (Exception exception)
+            {
+                await tx.RollbackAsync();
+                _db.ChangeTracker.Clear();
+                ModelState.AddModelError(string.Empty, "Checkout could not reserve stock. No sale or payment was created. Please refresh and try again.");
+                await LoadOrderRequestProductsAsync();
+                await LoadCheckoutOptionsAsync(customer);
+                return View("NewOrderRequest", model);
+            }
+        }
+
+        var callbackBase = $"{Request.Scheme}://{Request.Host}";
+        var init = await _sslCommerz.InitiatePaymentAsync(new SslCommerzInitRequest
+        {
+            TransactionId = transactionId,
+            TotalAmount = totalAmount,
+            Currency = "BDT",
+            SuccessUrl = $"{callbackBase}{Url.Action("Success", "Payment")}",
+            FailUrl = $"{callbackBase}{Url.Action("Fail", "Payment")}",
+            CancelUrl = $"{callbackBase}{Url.Action("Cancel", "Payment")}",
+            IpnUrl = $"{callbackBase}{Url.Action("Ipn", "Payment")}",
+            CustomerName = customer.Name,
+            CustomerEmail = customer.Email!,
+            CustomerPhone = customer.Phone!,
+            CustomerAddress = customer.Address!,
+            ProductName = $"SmartStock customer checkout ({model.Lines.Count} item lines)",
+            ValueA = saleId.ToString()
+        });
+
+        if (!init.Succeeded || string.IsNullOrWhiteSpace(init.GatewayPageUrl))
+        {
+            await _checkoutReservations.ReleaseForSaleAsync(
+                saleId, "SSLCommerz could not initialize the checkout session.", "Failed");
+            TempData["ErrorMessage"] = init.FailedReason ?? "Could not start the SSLCommerz checkout page. Reserved stock was released.";
+            return RedirectToAction(nameof(NewOrderRequest));
+        }
+
+        var initialEvent = await _db.PaymentSettlementEvents.SingleAsync(x =>
+            x.PaymentId == paymentDocumentId && x.EventNo == 1);
+        initialEvent.EvidenceReference = init.SessionKey;
+        await _db.SaveChangesAsync();
+        return Redirect(init.GatewayPageUrl);
+    }
+
+
+    private async Task LoadCheckoutOptionsAsync(Customer customer)
+    {
+        ViewBag.CustomerAddress = customer.Address ?? string.Empty;
+        ViewBag.PickupLocations = await _db.Warehouses.AsNoTracking()
+            .Where(x => x.IsActive && x.Code.StartsWith("PICKUP-") &&
+                        x.Address != null && x.Address != "")
+            .OrderBy(x => x.Name)
+            .Select(x => new CustomerPickupLocationViewModel
+            {
+                Code = x.Code,
+                Name = x.Name,
+                Address = x.Address!
+            })
+            .ToListAsync();
+    }
+
+    private async Task<CheckoutWarehousePlan?> TryBuildCheckoutPlanAsync(
+        Warehouse warehouse,
+        IReadOnlyCollection<CustomerOrderRequestLineInputViewModel> requestedLines,
+        IReadOnlyDictionary<long, Product> products)
+    {
+        var productIds = requestedLines.Select(x => x.ProductId).Distinct().OrderBy(x => x).ToArray();
+
+        // Match the standard sale-posting lock order: aggregate warehouse/product
+        // balance first, then the per-batch Available bucket.
+        var aggregateQuantities = new Dictionary<long, decimal>();
+        foreach (var productId in productIds)
+        {
+            var aggregate = await _db.ProductStockBalances
+                .FromSqlInterpolated(
+                    $"SELECT * FROM [ss].[ProductStockBalance] WITH (UPDLOCK, HOLDLOCK) WHERE [WarehouseId] = {warehouse.WarehouseId} AND [ProductId] = {productId}")
+                .SingleOrDefaultAsync();
+            aggregateQuantities[productId] = aggregate?.Quantity ?? 0m;
+        }
+
+        var today = DateTime.UtcNow.Date;
+        var batches = await _db.ProductBatches
+            .Where(x => x.WarehouseId == warehouse.WarehouseId &&
+                        productIds.Contains(x.ProductId) &&
+                        (!x.ExpiryDate.HasValue || x.ExpiryDate.Value.Date >= today))
+            .ToListAsync();
+
+        const string availableBucket = "Available";
+        var allocations = new Dictionary<long, List<CheckoutBatchAllocation>>();
+        foreach (var requested in requestedLines.OrderBy(x => x.ProductId))
+        {
+            if (aggregateQuantities.GetValueOrDefault(requested.ProductId) < requested.Quantity)
+                return null;
+
+            var remaining = requested.Quantity;
+            var orderedBatches = BatchAllocationPlanner.OrderBatches(
+                batches.Where(x => x.ProductId == requested.ProductId),
+                products[requested.ProductId].ExpiryTracked);
+            var productAllocations = new List<CheckoutBatchAllocation>();
+            foreach (var batch in orderedBatches)
+            {
+                // Read/lock the existing Available bucket without creating zero
+                // rows for warehouses that are not selected for this checkout.
+                var available = await _db.StockBalances
+                    .FromSqlInterpolated(
+                        $"SELECT * FROM [ss].[StockBalance] WITH (UPDLOCK, HOLDLOCK) WHERE [ProductBatchId] = {batch.ProductBatchId} AND [Bucket] = {availableBucket}")
+                    .SingleOrDefaultAsync();
+                var availableQuantity = available?.Quantity ?? 0m;
+                if (availableQuantity <= 0m)
+                    continue;
+
+                var take = Math.Min(remaining, availableQuantity);
+                if (take <= 0m)
+                    continue;
+
+                productAllocations.Add(new CheckoutBatchAllocation
+                {
+                    ProductBatchId = batch.ProductBatchId,
+                    Quantity = take
+                });
+                remaining = decimal.Round(remaining - take, 2, MidpointRounding.AwayFromZero);
+                if (remaining <= 0m)
+                    break;
+            }
+
+            if (remaining > 0m)
+                return null;
+
+            allocations[requested.ProductId] = productAllocations;
+        }
+
+        return new CheckoutWarehousePlan(warehouse, allocations);
+    }
+
+    private async Task<StockBalance> GetCheckoutBucketAsync(long batchId, string bucket, long productId)
+    {
+        var balance = await _db.StockBalances
+            .FromSqlInterpolated(
+                $"SELECT * FROM [ss].[StockBalance] WITH (UPDLOCK, HOLDLOCK) WHERE [ProductBatchId] = {batchId} AND [Bucket] = {bucket}")
+            .SingleOrDefaultAsync();
+        if (balance != null)
+            return balance;
+
+        balance = new StockBalance
+        {
+            ProductBatchId = batchId,
+            ProductId = productId,
+            Bucket = bucket,
+            Quantity = 0m,
+            MovementVersion = 0
+        };
+        _db.StockBalances.Add(balance);
+        return balance;
+    }
+
+    private sealed record CheckoutWarehousePlan(
+        Warehouse Warehouse,
+        Dictionary<long, List<CheckoutBatchAllocation>> Allocations);
 
     [HttpPost]
     [ValidateAntiForgeryToken]

@@ -10,17 +10,20 @@ public sealed class SslCommerzReconciliationService
     private readonly ApplicationDbContext _db;
     private readonly ISslCommerzService _gateway;
     private readonly CustomerPaymentPostingService _postingService;
+    private readonly CustomerCheckoutReservationService _checkoutReservations;
     private readonly ILogger<SslCommerzReconciliationService> _logger;
 
     public SslCommerzReconciliationService(
         ApplicationDbContext db,
         ISslCommerzService gateway,
         CustomerPaymentPostingService postingService,
+        CustomerCheckoutReservationService checkoutReservations,
         ILogger<SslCommerzReconciliationService> logger)
     {
         _db = db;
         _gateway = gateway;
         _postingService = postingService;
+        _checkoutReservations = checkoutReservations;
         _logger = logger;
     }
 
@@ -88,29 +91,46 @@ public sealed class SslCommerzReconciliationService
 
                 if (status is "FAILED" or "CANCELLED" or "EXPIRED")
                 {
-                    var current = await _db.Documents.SingleOrDefaultAsync(
-                        x => x.DocumentId == paymentId, cancellationToken);
+                    var current = await _db.Documents.AsNoTracking()
+                        .SingleOrDefaultAsync(x => x.DocumentId == paymentId, cancellationToken);
                     if (current == null || (current.Status != "Pending" && current.Status != "Initiated"))
                         continue;
 
-                    current.Status = status == "CANCELLED" ? "Cancelled" :
+                    var settledStatus = status == "CANCELLED" ? "Cancelled" :
                         status == "EXPIRED" ? "Expired" : "Failed";
-                    var eventNo = (await _db.PaymentSettlementEvents
-                        .Where(x => x.PaymentId == paymentId)
-                        .Select(x => (int?)x.EventNo)
-                        .MaxAsync(cancellationToken)) ?? 0;
-                    _db.PaymentSettlementEvents.Add(new PaymentSettlementEvent
+                    if (payment.AppliedToSaleId.HasValue &&
+                        await _checkoutReservations.IsCheckoutSaleAsync(payment.AppliedToSaleId.Value))
                     {
-                        PaymentId = paymentId,
-                        EventNo = eventNo + 1,
-                        SettlementStatus = current.Status,
-                        ExternalReference = payment.ExternalReference,
-                        EvidenceReference = "Recovered by SSLCommerz Transaction Query API.",
-                        RecordedByUserId = current.CreatedByUserId,
-                        RecordedUtc = DateTime.UtcNow
-                    });
-                    await _db.SaveChangesAsync(cancellationToken);
-                    reconciled++;
+                        var reason = $"SSLCommerz Transaction Query API reported {settledStatus}; reserved stock was released.";
+                        if (await _checkoutReservations.ReleaseForSaleAsync(
+                                payment.AppliedToSaleId.Value, reason, settledStatus))
+                            reconciled++;
+                    }
+                    else
+                    {
+                        var tracked = await _db.Documents.SingleOrDefaultAsync(
+                            x => x.DocumentId == paymentId, cancellationToken);
+                        if (tracked == null || (tracked.Status != "Pending" && tracked.Status != "Initiated"))
+                            continue;
+
+                        tracked.Status = settledStatus;
+                        var eventNo = (await _db.PaymentSettlementEvents
+                            .Where(x => x.PaymentId == paymentId)
+                            .Select(x => (int?)x.EventNo)
+                            .MaxAsync(cancellationToken)) ?? 0;
+                        _db.PaymentSettlementEvents.Add(new PaymentSettlementEvent
+                        {
+                            PaymentId = paymentId,
+                            EventNo = eventNo + 1,
+                            SettlementStatus = tracked.Status,
+                            ExternalReference = payment.ExternalReference,
+                            EvidenceReference = "Recovered by SSLCommerz Transaction Query API.",
+                            RecordedByUserId = tracked.CreatedByUserId,
+                            RecordedUtc = DateTime.UtcNow
+                        });
+                        await _db.SaveChangesAsync(cancellationToken);
+                        reconciled++;
+                    }
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
