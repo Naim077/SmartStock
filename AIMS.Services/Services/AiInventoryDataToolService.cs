@@ -133,6 +133,7 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
                 "add_supplier" => await AddSupplierAsync(arguments, isOwner, asOfUtc),
                 "add_warehouse" => await AddWarehouseAsync(arguments, isOwner, asOfUtc),
                 "add_product" => await AddProductAsync(arguments, isOwner, asOfUtc),
+                "update_product_image" => await UpdateProductImageAsync(arguments, isOwner, asOfUtc),
                 "update_reorder_suggestion" => await UpdateReorderSuggestionAsync(arguments, isOwner, actorUserId, asOfUtc),
                 _ => BuildResult(
                     toolName,
@@ -303,6 +304,7 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
                     ReorderPoint = Math.Round(p.ManualReorderPoint, 2),
                     InventoryValue = Math.Round(totalValue, 2),
                     SellingPrice = Math.Round(p.SellingUnitPrice, 2),
+                    ImageUrl = p.ImageAssetReference,
                     DefaultPurchaseCost = Math.Round(p.DefaultPurchaseUnitCost, 2),
                     Status = totalQty <= 0 ? "OutOfStock" : totalQty <= p.ManualReorderPoint ? "LowStock" : "InStock",
                     ByWarehouse = pBalances
@@ -1105,6 +1107,18 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
         var purchaseCost = Math.Max(0m, GetDecimalArg(arguments, "purchase_cost") ?? 0m);
         var reorderPoint = Math.Max(0m, GetDecimalArg(arguments, "reorder_point") ?? 0m);
         var barcode = GetStringArg(arguments, "barcode")?.Trim();
+        var imageUrl = GetStringArg(arguments, "image_url")?.Trim();
+        if (!string.IsNullOrWhiteSpace(imageUrl) && !IsValidImageReference(imageUrl))
+            return BuildResult(
+                "add_product",
+                new { error = "image_url must be a valid http(s) image URL or an application-relative path beginning with '/'. Protocol-relative URLs are not allowed." },
+                new { error = "invalid_image_url" },
+                false,
+                asOfUtc,
+                "INVALID_INPUT");
+
+        if (imageUrl?.Length > 500)
+            return BuildResult("add_product", new { error = "image_url must be 500 characters or fewer." }, new { error = "image_url_too_long" }, false, asOfUtc, "INVALID_INPUT");
 
         var product = new Product
         {
@@ -1125,6 +1139,7 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
             PackQuantity = 1m,
             MinimumOrderQuantity = 1m,
             ExpiryTracked = GetBoolArg(arguments, "expiry_tracked", false),
+            ImageAssetReference = string.IsNullOrWhiteSpace(imageUrl) ? null : imageUrl,
             IsActive = true,
             ActivatedUtc = asOfUtc
         };
@@ -1143,12 +1158,114 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
                 product.SellingUnitPrice,
                 product.DefaultPurchaseUnitCost,
                 product.ManualReorderPoint,
-                product.ExpiryTracked
+                product.ExpiryTracked,
+                product.ImageAssetReference
             },
             new { created = true, productId = product.ProductId },
             false,
             asOfUtc,
             "OK");
+    }
+
+    private async Task<AiToolExecutionResult> UpdateProductImageAsync(
+        JsonElement arguments,
+        bool isOwner,
+        DateTime asOfUtc)
+    {
+        if (!isOwner)
+            return ForbiddenWrite("update_product_image", asOfUtc);
+
+        var productId = GetIntArg(arguments, "product_id", 0);
+        var imageUrl = GetStringArg(arguments, "image_url");
+        if (productId <= 0 || imageUrl == null)
+            return BuildResult(
+                "update_product_image",
+                new { error = "product_id and image_url are required. Use an empty image_url to remove the current image." },
+                new { error = "missing_fields" },
+                false,
+                asOfUtc,
+                "INVALID_INPUT");
+
+        imageUrl = imageUrl.Trim();
+        if (imageUrl.Length > 500)
+            return BuildResult(
+                "update_product_image",
+                new { error = "image_url must be 500 characters or fewer." },
+                new { error = "image_url_too_long" },
+                false,
+                asOfUtc,
+                "INVALID_INPUT");
+
+        if (!string.IsNullOrWhiteSpace(imageUrl) && !IsValidImageReference(imageUrl))
+            return BuildResult(
+                "update_product_image",
+                new { error = "image_url must be a valid http(s) image URL or an application-relative path beginning with '/'. Protocol-relative URLs are not allowed." },
+                new { error = "invalid_image_url" },
+                false,
+                asOfUtc,
+                "INVALID_INPUT");
+
+        var product = await _productFacade.GetProductByIdAsync(productId);
+        if (product == null)
+            return BuildResult(
+                "update_product_image",
+                new { error = $"Product #{productId} was not found." },
+                new { error = "product_not_found" },
+                false,
+                asOfUtc,
+                "NO_DATA");
+
+        var previousImageUrl = product.ImageAssetReference;
+        product.ImageAssetReference = string.IsNullOrWhiteSpace(imageUrl) ? null : imageUrl;
+        var updated = await _productFacade.UpdateProductAsync(product);
+        if (!updated)
+            return BuildResult(
+                "update_product_image",
+                new { error = $"Product #{productId} could not be updated." },
+                new { error = "update_failed" },
+                false,
+                asOfUtc,
+                "ERROR");
+
+        return BuildResult(
+            "update_product_image",
+            new
+            {
+                updated = true,
+                product.ProductId,
+                product.Sku,
+                product.Name,
+                previousImageUrl,
+                imageUrl = product.ImageAssetReference,
+                imageRemoved = product.ImageAssetReference == null
+            },
+            new
+            {
+                updated = true,
+                productId = product.ProductId,
+                imageRemoved = product.ImageAssetReference == null
+            },
+            false,
+            asOfUtc,
+            "OK");
+    }
+
+    private static bool IsValidImageReference(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Length > 500)
+            return false;
+
+        if (value.StartsWith("//", StringComparison.Ordinal) ||
+            value.Contains('\\'))
+            return false;
+
+        if (value.StartsWith("/", StringComparison.Ordinal))
+            return true;
+
+        return Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
+               (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) &&
+               !string.IsNullOrWhiteSpace(uri.Host) &&
+               string.IsNullOrEmpty(uri.UserInfo);
     }
 
     private async Task<AiToolExecutionResult> UpdateReorderSuggestionAsync(
@@ -1449,7 +1566,21 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
                 "supplier_id": { "type": "integer" },
                 "supplier_name": { "type": "string" },
                 "barcode": { "type": "string" },
-                "expiry_tracked": { "type": "boolean" }
+                "expiry_tracked": { "type": "boolean" },
+                "image_url": { "type": "string", "maxLength": 500, "description": "Optional product image URL. Use an https:// URL or an app-relative path such as /images/products/item.jpg. Omit it to use the default placeholder." }
+              }
+            }
+            """)),
+        new(
+            "update_product_image",
+            "Owner-only write tool: set, replace, or remove the image URL for an existing product. Use an existing product_id from search_products_stock. Pass an empty image_url string to remove the image.",
+            ParseSchema("""
+            {
+              "type": "object",
+              "required": ["product_id", "image_url"],
+              "properties": {
+                "product_id": { "type": "integer", "description": "Existing SmartStock product ID." },
+                "image_url": { "type": "string", "maxLength": 500, "description": "An https:// image URL or application-relative path such as /images/products/item.jpg. Pass an empty string to remove the current image." }
               }
             }
             """)),
