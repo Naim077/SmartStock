@@ -278,6 +278,13 @@ public sealed class DemandForecastService
                     ? Math.Max(product.ManualReorderPoint, calculatedRop)
                     : calculatedRop;
                 var targetQty = Math.Round(avgDailyDemand * (leadTimeDays + reviewPeriodDays) + safetyStock, 2);
+
+                // When the ML forecast falls back, demand history may be missing or incomplete.
+                // Do not let a zero/low fallback demand erase the configured manual replenishment target.
+                // The manual reorder point becomes the minimum target until reliable model demand is available.
+                if (isFallback && product.ManualReorderPoint > 0m)
+                    targetQty = Math.Max(targetQty, effectiveRop);
+
                 var rawSuggested = Math.Max(0m, targetQty - saleableQty);
                 var roundedSuggested = ApplyOrderQuantities(rawSuggested, product);
                 var unitCost = product.DefaultPurchaseUnitCost > 0m ? (decimal?)product.DefaultPurchaseUnitCost : null;
@@ -329,8 +336,10 @@ public sealed class DemandForecastService
                     Explanation = isFallback
                         ? $"Fallback {method}: avg demand {avgDailyDemand:N2}/day, ROP {effectiveRop:N2}, suggested {roundedSuggested:N2}."
                         : $"XGBoost ({modelVersion}): avg demand {avgDailyDemand:N2}/day over {horizonDays}d, ROP {effectiveRop:N2}, suggested {roundedSuggested:N2}.",
-                    MissingInputsJson = JsonSerializer.Serialize(
-                        mlAvailable ? Array.Empty<string>() : new[] { "MlServiceUnavailable" })
+                    MissingInputsJson = JsonSerializer.Serialize(BuildMissingInputs(
+                        completeDayCount,
+                        mlAvailable,
+                        isFallback))
                 };
                 _db.ReorderSuggestions.Add(suggestion);
                 suggestionCount++;
@@ -372,6 +381,21 @@ public sealed class DemandForecastService
             await _db.SaveChangesAsync(cancellationToken);
             throw;
         }
+    }
+
+    private static string[] BuildMissingInputs(int completeDayCount, bool mlAvailable, bool isFallback)
+    {
+        var missingInputs = new List<string>();
+
+        if (completeDayCount < MinDaysForXgboost)
+            missingInputs.Add("InsufficientSalesHistory");
+
+        if (!mlAvailable)
+            missingInputs.Add("MlServiceUnavailable");
+        else if (isFallback && completeDayCount >= MinDaysForXgboost)
+            missingInputs.Add("MlForecastUnavailable");
+
+        return missingInputs.ToArray();
     }
 
     private int ResolveFamilyCode(long categoryId, Dictionary<long, string> categories)
