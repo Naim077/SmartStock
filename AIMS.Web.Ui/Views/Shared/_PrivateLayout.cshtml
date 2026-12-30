@@ -627,6 +627,20 @@
     <div id="toast-region" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
     <script src="~/js/site.js" asp-append-version="true"></script>
+    <script>
+        // Keep the selected section in view when navigating between long pages.
+        document.addEventListener('DOMContentLoaded', function () {
+            const activeLink = document.querySelector('.sidebar-nav a.is-active');
+            if (activeLink && activeLink.closest('.sidebar-nav')) {
+                activeLink.setAttribute('aria-current', 'page');
+            }
+
+            // Preserve scroll position only for browser back/forward; new pages start at the top.
+            if ('scrollRestoration' in history) {
+                history.scrollRestoration = 'auto';
+            }
+        });
+    </script>
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>
