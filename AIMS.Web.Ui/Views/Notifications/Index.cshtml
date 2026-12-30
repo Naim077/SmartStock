@@ -6,15 +6,18 @@
     var unreadCount = (int)(ViewBag.UnreadCount ?? 0);
     var readAlertIds = ViewBag.ReadAlertIds as HashSet<long> ?? new HashSet<long>();
 }
-<main class="page-shell" id="main-content">
-    <header class="page-header">
+<main class="main-content notifications-page" id="main-content">
+    <section class="page-heading notifications-heading">
         <div>
-            <p class="eyebrow">WORKSPACE UPDATES</p>
+            <span class="eyebrow">WORKSPACE UPDATES</span>
             <h1>Notifications</h1>
-            <p class="page-description">Your personal read status for active inventory alerts. Reading an alert does not acknowledge it for other employees.</p>
+            <p class="page-description">Stay on top of stock alerts and operational changes across your accessible warehouses.</p>
         </div>
-        <div class="page-header-actions">
-            <span class="status-pill">@unreadCount unread</span>
+        <div class="page-actions">
+            <span class="notification-summary-pill">
+                <svg class="icon" aria-hidden="true"><use href="#i-bell"></use></svg>
+                @unreadCount unread
+            </span>
             @if (unreadCount > 0)
             {
                 <form asp-action="MarkAllRead" method="post">
@@ -23,62 +26,86 @@
                 </form>
             }
         </div>
-    </header>
+    </section>
 
-    <section class="metric-grid" aria-label="Notification summary">
-        <article class="metric-card">
-            <span class="metric-label">Open alerts</span>
-            <strong class="metric-value">@openCount</strong>
+    <section class="notification-metrics" aria-label="Notification summary">
+        <article class="notification-metric">
+            <span class="notification-metric-icon notification-metric-icon-open"><svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg></span>
+            <div><span class="notification-metric-label">Open alerts</span><strong class="notification-metric-value">@openCount</strong></div>
         </article>
-        <article class="metric-card">
-            <span class="metric-label">Unread for you</span>
-            <strong class="metric-value">@unreadCount</strong>
+        <article class="notification-metric">
+            <span class="notification-metric-icon notification-metric-icon-unread"><svg class="icon" aria-hidden="true"><use href="#i-mail"></use></svg></span>
+            <div><span class="notification-metric-label">Unread for you</span><strong class="notification-metric-value">@unreadCount</strong></div>
+        </article>
+        <article class="notification-metric">
+            <span class="notification-metric-icon notification-metric-icon-total"><svg class="icon" aria-hidden="true"><use href="#i-check-circle"></use></svg></span>
+            <div><span class="notification-metric-label">Read by you</span><strong class="notification-metric-value">@(Math.Max(0, Model.Count - unreadCount))</strong></div>
         </article>
     </section>
 
-    <section class="content-card">
-        <div class="section-heading">
-            <div><h2>Active inventory alerts</h2><p>Read status is private to your employee account.</p></div>
+    <section class="notification-panel card">
+        <div class="notification-panel-heading">
+            <div>
+                <h2>Active inventory alerts</h2>
+                <p>Reading an alert changes only your personal read status. It does not acknowledge or resolve the alert for other employees.</p>
+            </div>
+            <span class="notification-count-label">@Model.Count alert@(Model.Count == 1 ? "" : "s")</span>
         </div>
+
         @if (Model.Count == 0)
         {
-            <div class="empty-state">
+            <div class="notification-empty-state">
+                <span class="notification-empty-icon"><svg class="icon" aria-hidden="true"><use href="#i-check-circle"></use></svg></span>
                 <h3>You're all caught up</h3>
                 <p>There are no active inventory alerts in your accessible warehouses.</p>
+                <a asp-controller="Stock" asp-action="Index" class="button button-secondary">View stock overview</a>
             </div>
         }
         else
         {
-            <div class="table-wrap">
-                <table class="data-table">
-                    <thead><tr><th>Alert</th><th>Severity</th><th>Raised</th><th>Last checked</th><th>Your status</th><th class="text-right">Action</th></tr></thead>
-                    <tbody>
-                    @foreach (var alert in Model)
+            <div class="notification-list">
+                @foreach (var alert in Model)
+                {
+                    var isRead = readAlertIds.Contains(alert.AlertId);
+                    var severityClass = alert.Severity?.ToLowerInvariant() switch
                     {
-                        var isRead = readAlertIds.Contains(alert.AlertId);
-                        <tr>
-                            <td>
-                                <strong>@alert.AlertKind</strong>
-                                <div class="table-secondary">@alert.SafeMessage</div>
-                            </td>
-                            <td><span class="status-pill">@alert.Severity</span></td>
-                            <td>@alert.RaisedUtc.ToLocalTime().ToString("dd MMM yyyy, HH:mm")</td>
-                            <td>@alert.LastObservedUtc.ToLocalTime().ToString("dd MMM yyyy, HH:mm")</td>
-                            <td>@(isRead ? "Read" : "Unread")</td>
-                            <td class="text-right">
-                                @if (!isRead)
-                                {
-                                    <form asp-action="MarkRead" method="post">
-                                        @Html.AntiForgeryToken()
-                                        <input type="hidden" name="id" value="@alert.AlertId" />
-                                        <button class="button button-secondary button-sm" type="submit">Mark as read</button>
-                                    </form>
-                                }
-                            </td>
-                        </tr>
-                    }
-                    </tbody>
-                </table>
+                        "critical" => "critical",
+                        "warning" => "warning",
+                        "high" => "high",
+                        _ => "info"
+                    };
+                    <article class="notification-item @(isRead ? "is-read" : "is-unread")">
+                        <span class="notification-severity-icon severity-@severityClass">
+                            <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+                        </span>
+                        <div class="notification-item-content">
+                            <div class="notification-item-heading">
+                                <div>
+                                    <span class="notification-kind">@alert.AlertKind</span>
+                                    <span class="notification-severity severity-@severityClass">@alert.Severity</span>
+                                    @if (!isRead)
+                                    {
+                                        <span class="notification-new-dot" aria-label="Unread"></span>
+                                    }
+                                </div>
+                                <span class="notification-read-state">@(isRead ? "Read" : "Unread")</span>
+                            </div>
+                            <p class="notification-message">@alert.SafeMessage</p>
+                            <div class="notification-timestamps">
+                                <span><svg class="icon" aria-hidden="true"><use href="#i-calendar"></use></svg>Raised @alert.RaisedUtc.ToLocalTime().ToString("dd MMM yyyy, HH:mm")</span>
+                                <span><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>Last checked @alert.LastObservedUtc.ToLocalTime().ToString("dd MMM yyyy, HH:mm")</span>
+                            </div>
+                        </div>
+                        @if (!isRead)
+                        {
+                            <form asp-action="MarkRead" method="post" class="notification-item-action">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="id" value="@alert.AlertId" />
+                                <button class="button button-secondary button-sm" type="submit">Mark as read</button>
+                            </form>
+                        }
+                    </article>
+                }
             </div>
         }
     </section>

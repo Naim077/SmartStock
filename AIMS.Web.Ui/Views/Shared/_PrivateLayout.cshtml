@@ -66,6 +66,9 @@
     <a class="skip-link" href="#main-content">Skip to main content</a>
     <svg class="svg-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <defs>
+            <symbol id="i-home" viewBox="0 0 24 24">
+                <path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-6v-7h-4v7H4a1 1 0 0 1-1-1Z" />
+            </symbol>
             <symbol id="i-grid" viewBox="0 0 24 24">
                 <rect x='3.5' y='3.5' width='6.5' height='6.5' rx='1.4' />
                 <rect x='14' y='3.5' width='6.5' height='6.5' rx='1.4' />
@@ -551,6 +554,60 @@
                     </details>
                 </div>
             </header>
+            <nav class="context-navigation" aria-label="Page navigation">
+                <div class="context-nav-links">
+                    @if (!User.IsInRole("Customer"))
+                    {
+                        <a asp-controller="Dashboard" asp-action="Index" class="context-nav-link @(currentController == "Dashboard" ? "is-current" : "")" aria-current="@(currentController == "Dashboard" ? "page" : null)">
+                            <svg class="icon" aria-hidden="true"><use href="#i-home"></use></svg><span>Dashboard</span>
+                        </a>
+                        <a asp-controller="Product" asp-action="Index" class="context-nav-link @(currentController == "Product" ? "is-current" : "")" aria-current="@(currentController == "Product" ? "page" : null)">
+                            <svg class="icon" aria-hidden="true"><use href="#i-box"></use></svg><span>Products</span>
+                        </a>
+                        @if (User.IsInRole("Owner") || User.IsInRole("Manager") || User.IsInRole("Storekeeper"))
+                        {
+                            <a asp-controller="Stock" asp-action="Index" class="context-nav-link @(currentController == "Stock" ? "is-current" : "")" aria-current="@(currentController == "Stock" ? "page" : null)">
+                                <svg class="icon" aria-hidden="true"><use href="#i-stock"></use></svg><span>Stock</span>
+                            </a>
+                        }
+                        @if (User.IsInRole("Owner") || User.IsInRole("Manager"))
+                        {
+                            <a asp-controller="Purchase" asp-action="Index" class="context-nav-link @(currentController == "Purchase" ? "is-current" : "")" aria-current="@(currentController == "Purchase" ? "page" : null)">
+                                <svg class="icon" aria-hidden="true"><use href="#i-truck"></use></svg><span>Purchases</span>
+                            </a>
+                        }
+                        @if (User.IsInRole("Owner") || User.IsInRole("Manager") || User.IsInRole("Sales Staff"))
+                        {
+                            <a asp-controller="Sales" asp-action="Index" class="context-nav-link @(currentController == "Sales" ? "is-current" : "")" aria-current="@(currentController == "Sales" ? "page" : null)">
+                                <svg class="icon" aria-hidden="true"><use href="#i-cart"></use></svg><span>Sales</span>
+                            </a>
+                        }
+                        @if (User.IsInRole("Owner") || User.IsInRole("Manager"))
+                        {
+                            <a asp-controller="Supplier" asp-action="Index" class="context-nav-link @(currentController == "Supplier" ? "is-current" : "")" aria-current="@(currentController == "Supplier" ? "page" : null)"><svg class="icon" aria-hidden="true"><use href="#i-truck"></use></svg><span>Suppliers</span></a>
+                            <a asp-controller="Customer" asp-action="Index" class="context-nav-link @(currentController == "Customer" ? "is-current" : "")" aria-current="@(currentController == "Customer" ? "page" : null)"><svg class="icon" aria-hidden="true"><use href="#i-users"></use></svg><span>Customers</span></a>
+                            <a asp-controller="SmartReorder" asp-action="Index" class="context-nav-link @(currentController == "SmartReorder" ? "is-current" : "")" aria-current="@(currentController == "SmartReorder" ? "page" : null)"><svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg><span>Smart reorder</span></a>
+                        }
+                        @if (User.IsInRole("Owner"))
+                        {
+                            <a asp-controller="Settings" asp-action="Index" class="context-nav-link @(currentController == "Settings" ? "is-current" : "")" aria-current="@(currentController == "Settings" ? "page" : null)"><svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg><span>Settings</span></a>
+                        }
+                        @if (User.IsInRole("Owner") || User.IsInRole("Manager"))
+                        {
+                            <a asp-controller="Reports" asp-action="Index" class="context-nav-link @(currentController == "Reports" ? "is-current" : "")" aria-current="@(currentController == "Reports" ? "page" : null)">
+                                <svg class="icon" aria-hidden="true"><use href="#i-chart"></use></svg><span>Reports</span>
+                            </a>
+                        }
+                    }
+                    else
+                    {
+                        <a asp-controller="CustomerPortal" asp-action="Products" class="context-nav-link"><svg class="icon" aria-hidden="true"><use href="#i-box"></use></svg><span>Browse products</span></a>
+                        <a asp-controller="CustomerPortal" asp-action="OrderRequests" class="context-nav-link"><svg class="icon" aria-hidden="true"><use href="#i-cart"></use></svg><span>My orders</span></a>
+                        <a asp-controller="CustomerPortal" asp-action="Invoices" class="context-nav-link"><svg class="icon" aria-hidden="true"><use href="#i-receipt"></use></svg><span>Invoices</span></a>
+                    }
+                </div>
+                <div class="context-nav-meta"><span>@currentRole workspace</span></div>
+            </nav>
             @RenderBody()
             <footer class="workspace-footer">
                 <span><strong>@businessName</strong> &middot; Inventory management workspace</span>
@@ -583,6 +640,20 @@
     <div id="toast-region" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
     <script src="~/js/site.js" asp-append-version="true"></script>
+    <script>
+        // Keep the selected section in view when navigating between long pages.
+        document.addEventListener('DOMContentLoaded', function () {
+            const activeLink = document.querySelector('.sidebar-nav a.is-active');
+            if (activeLink && activeLink.closest('.sidebar-nav')) {
+                activeLink.setAttribute('aria-current', 'page');
+            }
+
+            // Preserve scroll position only for browser back/forward; new pages start at the top.
+            if ('scrollRestoration' in history) {
+                history.scrollRestoration = 'auto';
+            }
+        });
+    </script>
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

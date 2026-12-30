@@ -13,7 +13,14 @@
 <main class="main-content" id="main-content">
     <section class="page-heading">
         <div><span class="eyebrow">SALES MANAGEMENT</span><h1>Sales</h1><p class="page-description">Review sales, maintain unposted drafts and inspect invoice totals.</p></div>
-        <div class="page-actions"><a asp-controller="Sales" asp-action="Create" class="button button-primary">Create sale</a></div>
+        <div class="page-actions">
+            <a asp-controller="Payment" asp-action="Index" class="button button-secondary">Payments</a>
+            @if (User.IsInRole("Owner") || User.IsInRole("Manager"))
+            {
+                <a asp-controller="Reports" asp-action="Sales" class="button button-secondary">Sales report</a>
+            }
+            <a asp-controller="Sales" asp-action="Create" class="button button-primary">Create sale</a>
+        </div>
     </section>
     @if (TempData["SuccessMessage"] != null) { <div class="notice notice-success">@TempData["SuccessMessage"]</div> }
     @if (TempData["ErrorMessage"] != null) { <div class="notice notice-warning">@TempData["ErrorMessage"]</div> }

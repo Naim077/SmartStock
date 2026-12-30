@@ -9,69 +9,127 @@
     var pendingApprovals = (int)(ViewBag.PendingApprovals ?? 0);
     var draftAdjustments = (int)(ViewBag.DraftAdjustments ?? 0);
 }
-<main class="main-content" id="main-content">
-    <section class="page-heading">
+<main class="main-content workflow-page" id="main-content">
+    <section class="page-heading workflow-heading">
         <div>
             <span class="eyebrow">WAREHOUSE OPERATIONS</span>
             <h1>Inventory workflows</h1>
-            <p class="page-description">Create and post inventory documents with warehouse-specific ledger updates.</p>
+            <p class="page-description">Move inventory through receiving, sales fulfilment, warehouse transfers and stock control with clear next steps.</p>
+        </div>
+        <div class="page-actions">
+            <a asp-controller="Stock" asp-action="Index" class="button button-secondary">Stock overview</a>
+            @if (User.IsInRole("Owner") || User.IsInRole("Manager"))
+            {
+                <a asp-controller="Purchase" asp-action="Index" class="button button-primary">Purchase orders</a>
+            }
         </div>
     </section>
-    @if (TempData["SuccessMessage"] != null) { <div class="notice notice-success">@TempData["SuccessMessage"]</div> }
-    @if (TempData["ErrorMessage"] != null) { <div class="notice notice-warning">@TempData["ErrorMessage"]</div> }
-    <section class="stats-grid">
+
+    @if (TempData["SuccessMessage"] != null) { <div class="notice notice-success" role="status">@TempData["SuccessMessage"]</div> }
+    @if (TempData["ErrorMessage"] != null) { <div class="notice notice-warning" role="alert">@TempData["ErrorMessage"]</div> }
+
+    <section class="workflow-intro">
+        <div class="workflow-intro-icon"><svg class="icon" aria-hidden="true"><use href="#i-layers"></use></svg></div>
+        <div>
+            <strong>One connected inventory process</strong>
+            <p>Draft documents do not change available stock. Inventory is updated when an authorized user posts the transaction.</p>
+        </div>
+    </section>
+
+    <section class="workflow-grid" aria-label="Available inventory workflows">
         @if (User.IsInRole("Owner") || User.IsInRole("Manager") || User.IsInRole("Storekeeper"))
         {
-            <article class="stat-card">
-                <div class="stat-label">Purchase receiving (GRN)</div>
-                <div class="stat-value">@openPos <span style="font-size:0.9rem;font-weight:500;color:#64748b;">open PO@(openPos == 1 ? "" : "s")</span></div>
-                <p class="page-description" style="margin:0.35rem 0 0.75rem;">@draftGrns draft receipt@(draftGrns == 1 ? "" : "s") waiting to post.</p>
-                <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
-                    <a asp-action="PurchaseOrders" class="button button-primary">Receive POs</a>
-                    <a asp-action="Receipts" class="button button-secondary">Goods receipts</a>
+            <article class="workflow-card">
+                <div class="workflow-card-top">
+                    <span class="workflow-card-icon workflow-icon-receiving"><svg class="icon" aria-hidden="true"><use href="#i-truck"></use></svg></span>
+                    <span class="workflow-card-category">INBOUND STOCK</span>
+                </div>
+                <h2>Purchase receiving</h2>
+                <p>Receive approved purchase orders into the selected warehouse and post goods receipts.</p>
+                <div class="workflow-card-stats">
+                    <div><strong>@openPos</strong><span>Open purchase orders</span></div>
+                    <div><strong>@draftGrns</strong><span>Draft receipts</span></div>
+                </div>
+                <div class="workflow-card-actions">
+                    <a asp-action="PurchaseOrders" class="button button-primary">Receive purchase orders</a>
+                    <a asp-action="Receipts" class="workflow-text-link">View goods receipts <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg></a>
                 </div>
             </article>
         }
+
         @if (User.IsInRole("Owner") || User.IsInRole("Manager") || User.IsInRole("Sales Staff"))
         {
-            <article class="stat-card">
-                <div class="stat-label">Sales fulfilment (FEFO)</div>
-                <div class="stat-value">@draftSales <span style="font-size:0.9rem;font-weight:500;color:#64748b;">draft sale@(draftSales == 1 ? "" : "s")</span></div>
-                <p class="page-description" style="margin:0.35rem 0 0.75rem;">@draftReturns draft return@(draftReturns == 1 ? "" : "s") waiting to post.</p>
-                <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+            <article class="workflow-card">
+                <div class="workflow-card-top">
+                    <span class="workflow-card-icon workflow-icon-sales"><svg class="icon" aria-hidden="true"><use href="#i-cart"></use></svg></span>
+                    <span class="workflow-card-category">OUTBOUND STOCK</span>
+                </div>
+                <h2>Sales fulfilment</h2>
+                <p>Review draft sales, allocate eligible batches using FEFO and process sales returns.</p>
+                <div class="workflow-card-stats">
+                    <div><strong>@draftSales</strong><span>Draft sales</span></div>
+                    <div><strong>@draftReturns</strong><span>Draft returns</span></div>
+                </div>
+                <div class="workflow-card-actions">
                     <a asp-action="Sales" class="button button-primary">Fulfil sales</a>
-                    <a asp-action="Returns" class="button button-secondary">Sales returns</a>
+                    <a asp-action="Returns" class="workflow-text-link">Manage returns <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg></a>
                 </div>
             </article>
         }
+
         @if (User.IsInRole("Owner") || User.IsInRole("Manager") || User.IsInRole("Storekeeper"))
         {
-            <article class="stat-card">
-                <div class="stat-label">Warehouse movement</div>
-                <div class="stat-value">@pendingTransfers <span style="font-size:0.9rem;font-weight:500;color:#64748b;">pending</span></div>
-                <p class="page-description" style="margin:0.35rem 0 0.75rem;">Move stock between warehouses.</p>
-                <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+            <article class="workflow-card">
+                <div class="workflow-card-top">
+                    <span class="workflow-card-icon workflow-icon-transfer"><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg></span>
+                    <span class="workflow-card-category">WAREHOUSE MOVEMENT</span>
+                </div>
+                <h2>Stock transfers</h2>
+                <p>Move stock between warehouses with a traceable draft and posting workflow.</p>
+                <div class="workflow-card-stats workflow-card-stats-single">
+                    <div><strong>@pendingTransfers</strong><span>Pending transfers · draft to posted</span></div>
+                </div>
+                <div class="workflow-card-actions">
                     <a asp-action="CreateTransfer" class="button button-primary">Create transfer</a>
-                    <a asp-action="Transfers" class="button button-secondary">Transfers</a>
+                    <a asp-action="Transfers" class="workflow-text-link">View transfers <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg></a>
                 </div>
             </article>
         }
+
         @if (User.IsInRole("Owner") || User.IsInRole("Manager"))
         {
-            <article class="stat-card">
-                <div class="stat-label">Stock control approvals</div>
-                <div class="stat-value">@pendingApprovals <span style="font-size:0.9rem;font-weight:500;color:#64748b;">awaiting</span></div>
-                <p class="page-description" style="margin:0.35rem 0 0.75rem;">Approve and post stock adjustments.</p>
-                <a asp-action="Approvals" class="button button-primary">Approve adjustments</a>
+            <article class="workflow-card">
+                <div class="workflow-card-top">
+                    <span class="workflow-card-icon workflow-icon-approval"><svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg></span>
+                    <span class="workflow-card-category">MANAGER ACTION</span>
+                </div>
+                <h2>Stock control approvals</h2>
+                <p>Review submitted stock adjustments and approve or reject them before posting.</p>
+                <div class="workflow-card-stats workflow-card-stats-single">
+                    <div><strong>@pendingApprovals</strong><span>Awaiting approval</span></div>
+                </div>
+                <div class="workflow-card-actions">
+                    <a asp-action="Approvals" class="button button-primary">Review approvals</a>
+                </div>
             </article>
         }
+
         @if (User.IsInRole("Owner") || User.IsInRole("Manager") || User.IsInRole("Storekeeper"))
         {
-            <article class="stat-card">
-                <div class="stat-label">Adjustment drafts</div>
-                <div class="stat-value">@draftAdjustments <span style="font-size:0.9rem;font-weight:500;color:#64748b;">draft@(draftAdjustments == 1 ? "" : "s")</span></div>
-                <p class="page-description" style="margin:0.35rem 0 0.75rem;">Review and edit unposted adjustments.</p>
-                <a asp-controller="Stock" asp-action="Adjustments" class="button button-secondary">Review drafts</a>
+            <article class="workflow-card">
+                <div class="workflow-card-top">
+                    <span class="workflow-card-icon workflow-icon-adjustment"><svg class="icon" aria-hidden="true"><use href="#i-sliders"></use></svg></span>
+                    <span class="workflow-card-category">STOCK MAINTENANCE</span>
+                </div>
+                <h2>Adjustment drafts</h2>
+                <p>Review and edit unposted adjustments before submitting them through approval.</p>
+                <div class="workflow-card-stats workflow-card-stats-single">
+                    <div><strong>@draftAdjustments</strong><span>Unposted drafts</span></div>
+                </div>
+                <div class="workflow-card-actions">
+                    <a asp-controller="Stock" asp-action="Adjustments" class="button button-secondary">Review adjustment drafts</a>
+                    <a asp-controller="Stock" asp-action="Index" class="workflow-text-link">Stock overview <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg></a>
+                </div>
             </article>
         }
     </section>

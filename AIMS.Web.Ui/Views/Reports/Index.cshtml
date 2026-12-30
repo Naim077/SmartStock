@@ -1,30 +1,103 @@
 @{
     ViewData["Title"] = "Reports";
     Layout = "_PrivateLayout";
+    var generatedAt = ((DateTime)ViewBag.GeneratedUtc).ToLocalTime();
 }
-<main class="main-content" id="main-content">
-    <section class="page-heading"><div><span class="eyebrow">BUSINESS INTELLIGENCE</span><h1>Reports</h1><p class="page-description">A live summary calculated from saved inventory and transaction records.</p></div></section>
-    <section class="stats-grid">
-        <article class="stat-card"><div class="stat-label">Active products</div><div class="stat-value">@ViewBag.ProductCount</div></article>
-        <article class="stat-card"><div class="stat-label">Units in stock</div><div class="stat-value">@(((decimal)ViewBag.StockUnits).ToString("N2"))</div></article>
-        <article class="stat-card"><div class="stat-label">Inventory value</div><div class="stat-value">BDT @(((decimal)ViewBag.InventoryValue).ToString("N2"))</div></article>
-        <article class="stat-card"><div class="stat-label">Low stock products</div><div class="stat-value">@ViewBag.LowStockCount</div></article>
-        <article class="stat-card"><div class="stat-label">Sales invoices</div><div class="stat-value">@ViewBag.SalesCount</div></article>
-        <article class="stat-card"><div class="stat-label">Sales revenue</div><div class="stat-value">BDT @(((decimal)ViewBag.SalesRevenue).ToString("N2"))</div></article>
-        <article class="stat-card"><div class="stat-label">Purchase orders</div><div class="stat-value">@ViewBag.PurchaseOrders</div></article>
+<main class="main-content report-page" id="main-content">
+    <section class="page-heading report-heading">
+        <div>
+            <span class="eyebrow">BUSINESS INTELLIGENCE</span>
+            <h1>Reports &amp; insights</h1>
+            <p class="page-description">Understand inventory health, sales performance and supplier activity using figures calculated from saved transactions.</p>
+            <p class="report-generated"><svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg> Updated @generatedAt.ToString("dd MMM yyyy, hh:mm tt")</p>
+        </div>
+        <div class="page-actions">
+            <a asp-controller="Dashboard" asp-action="Index" class="button button-secondary">Back to overview</a>
+        </div>
     </section>
-    <p class="page-description">Report generated @(((DateTime)ViewBag.GeneratedUtc).ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")). Figures reflect records currently available in the database.</p>
-    <section class="card" style="padding:24px">
-        <div class="card-header"><h2 class="card-title">Operational reports</h2></div>
-        <div class="grid grid-3">
-            <a asp-action="StockSummaryReport" class="button button-secondary">Stock summary</a>
-            <a asp-action="StockLedger" class="button button-secondary">Stock ledger</a>
-            <a asp-action="Sales" class="button button-secondary">Sales &amp; gross margin</a>
-            <a asp-action="PurchaseReceipts" class="button button-secondary">Purchases / receipts</a>
-            <a asp-action="ExpiringStock" class="button button-secondary">Expiry</a>
-            <a asp-action="DeadStock" class="button button-secondary">Dead stock</a>
-            <a asp-action="CustomerDues" class="button button-secondary">Customer dues</a>
-            <a asp-action="SupplierPayables" class="button button-secondary">Supplier payables</a>
+
+    <section class="report-metrics" aria-label="Business performance summary">
+        <article class="report-metric">
+            <span class="report-metric-icon report-icon-products"><svg class="icon" aria-hidden="true"><use href="#i-box"></use></svg></span>
+            <div><span class="report-metric-label">Active products</span><strong>@(((int)ViewBag.ProductCount).ToString("N0"))</strong></div>
+        </article>
+        <article class="report-metric">
+            <span class="report-metric-icon report-icon-stock"><svg class="icon" aria-hidden="true"><use href="#i-stock"></use></svg></span>
+            <div><span class="report-metric-label">Units in stock</span><strong>@(((decimal)ViewBag.StockUnits).ToString("N2"))</strong></div>
+        </article>
+        <article class="report-metric">
+            <span class="report-metric-icon report-icon-value"><svg class="icon" aria-hidden="true"><use href="#i-credit-card"></use></svg></span>
+            <div><span class="report-metric-label">Inventory value</span><strong>BDT @(((decimal)ViewBag.InventoryValue).ToString("N2"))</strong></div>
+        </article>
+        <article class="report-metric report-metric-warning">
+            <span class="report-metric-icon report-icon-low"><svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg></span>
+            <div><span class="report-metric-label">Low stock products</span><strong>@(((int)ViewBag.LowStockCount).ToString("N0"))</strong></div>
+        </article>
+        <article class="report-metric">
+            <span class="report-metric-icon report-icon-sales"><svg class="icon" aria-hidden="true"><use href="#i-cart"></use></svg></span>
+            <div><span class="report-metric-label">Sales invoices</span><strong>@(((int)ViewBag.SalesCount).ToString("N0"))</strong></div>
+        </article>
+        <article class="report-metric">
+            <span class="report-metric-icon report-icon-revenue"><svg class="icon" aria-hidden="true"><use href="#i-chart"></use></svg></span>
+            <div><span class="report-metric-label">Sales revenue</span><strong>BDT @(((decimal)ViewBag.SalesRevenue).ToString("N2"))</strong></div>
+        </article>
+        <article class="report-metric">
+            <span class="report-metric-icon report-icon-purchases"><svg class="icon" aria-hidden="true"><use href="#i-truck"></use></svg></span>
+            <div><span class="report-metric-label">Purchase orders</span><strong>@(((int)ViewBag.PurchaseOrders).ToString("N0"))</strong></div>
+        </article>
+    </section>
+
+    <section class="report-library">
+        <div class="report-library-heading">
+            <div>
+                <span class="eyebrow">REPORT LIBRARY</span>
+                <h2>Explore your business data</h2>
+                <p>Choose a report to inspect detailed records, apply filters and export the results.</p>
+            </div>
+            <a asp-controller="Stock" asp-action="Index" class="report-stock-link">Open stock overview <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg></a>
+        </div>
+
+        <div class="report-card-grid">
+            <a asp-action="StockSummaryReport" class="report-link-card">
+                <span class="report-link-icon"><svg class="icon" aria-hidden="true"><use href="#i-box"></use></svg></span>
+                <span class="report-link-copy"><strong>Stock summary</strong><small>On-hand quantity, reorder points and stock value by product.</small></span>
+                <svg class="icon report-link-arrow" aria-hidden="true"><use href="#i-arrow-up-right"></use></svg>
+            </a>
+            <a asp-action="StockLedger" class="report-link-card">
+                <span class="report-link-icon"><svg class="icon" aria-hidden="true"><use href="#i-history"></use></svg></span>
+                <span class="report-link-copy"><strong>Stock ledger</strong><small>Trace receipts, sales, transfers and adjustments over time.</small></span>
+                <svg class="icon report-link-arrow" aria-hidden="true"><use href="#i-arrow-up-right"></use></svg>
+            </a>
+            <a asp-action="Sales" class="report-link-card">
+                <span class="report-link-icon"><svg class="icon" aria-hidden="true"><use href="#i-chart"></use></svg></span>
+                <span class="report-link-copy"><strong>Sales &amp; gross margin</strong><small>Review revenue, invoice activity and gross margin trends.</small></span>
+                <svg class="icon report-link-arrow" aria-hidden="true"><use href="#i-arrow-up-right"></use></svg>
+            </a>
+            <a asp-action="PurchaseReceipts" class="report-link-card">
+                <span class="report-link-icon"><svg class="icon" aria-hidden="true"><use href="#i-truck"></use></svg></span>
+                <span class="report-link-copy"><strong>Purchases &amp; receipts</strong><small>Compare purchase orders with received quantities and costs.</small></span>
+                <svg class="icon report-link-arrow" aria-hidden="true"><use href="#i-arrow-up-right"></use></svg>
+            </a>
+            <a asp-action="ExpiringStock" class="report-link-card">
+                <span class="report-link-icon"><svg class="icon" aria-hidden="true"><use href="#i-calendar"></use></svg></span>
+                <span class="report-link-copy"><strong>Expiring stock</strong><small>Identify batches approaching their expiry dates.</small></span>
+                <svg class="icon report-link-arrow" aria-hidden="true"><use href="#i-arrow-up-right"></use></svg>
+            </a>
+            <a asp-action="DeadStock" class="report-link-card">
+                <span class="report-link-icon"><svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg></span>
+                <span class="report-link-copy"><strong>Dead stock</strong><small>Find products with limited or no recent stock movement.</small></span>
+                <svg class="icon report-link-arrow" aria-hidden="true"><use href="#i-arrow-up-right"></use></svg>
+            </a>
+            <a asp-action="CustomerDues" class="report-link-card">
+                <span class="report-link-icon"><svg class="icon" aria-hidden="true"><use href="#i-users"></use></svg></span>
+                <span class="report-link-copy"><strong>Customer dues</strong><small>Track outstanding customer balances and receivables.</small></span>
+                <svg class="icon report-link-arrow" aria-hidden="true"><use href="#i-arrow-up-right"></use></svg>
+            </a>
+            <a asp-action="SupplierPayables" class="report-link-card">
+                <span class="report-link-icon"><svg class="icon" aria-hidden="true"><use href="#i-credit-card"></use></svg></span>
+                <span class="report-link-copy"><strong>Supplier payables</strong><small>Review unpaid supplier balances and settlements.</small></span>
+                <svg class="icon report-link-arrow" aria-hidden="true"><use href="#i-arrow-up-right"></use></svg>
+            </a>
         </div>
     </section>
 </main>

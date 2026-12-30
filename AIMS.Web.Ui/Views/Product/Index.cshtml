@@ -54,6 +54,11 @@
                     <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
                     Add product
                 </a>
+                <a asp-controller="Stock" asp-action="Index" class="button button-secondary">View stock</a>
+                @if (User.IsInRole("Owner") || User.IsInRole("Manager"))
+                {
+                    <a asp-controller="SmartReorder" asp-action="Index" class="button button-secondary">Reorder suggestions</a>
+                }
                 <a asp-controller="Category" asp-action="Index" class="button button-secondary">Manage categories</a>
                 <a asp-controller="ProductImport" asp-action="Index" class="button button-secondary">Import catalog</a>
             </div>
