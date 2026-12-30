@@ -23,6 +23,8 @@
             <p>Manage purchase orders, track deliveries and monitor supplier spending.</p>
         </div>
         <div class="purchase-heading-actions">
+            <a class="purchase-btn purchase-btn-light" asp-controller="Supplier" asp-action="Index">Suppliers</a>
+            <a class="purchase-btn purchase-btn-light" asp-controller="Stock" asp-action="Index">Stock overview</a>
             <a class="purchase-btn purchase-btn-light" asp-controller="InventoryWorkflow" asp-action="PurchaseOrders">
                 <svg class="icon" aria-hidden="true"><use href="#i-sliders"></use></svg> Approve &amp; receive
             </a>
