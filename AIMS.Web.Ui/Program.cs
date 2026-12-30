@@ -136,6 +136,12 @@ builder.Services.AddHostedService<InventoryAlertCheckWorker>();
 builder.Services.AddScoped<StockReconciliationService>();
 builder.Services.AddHostedService<StockReconciliationWorker>();
 
+// Demand forecasting via AIMS.ML FastAPI sidecar (XGBoost UBJSON) with Moving Average fallback.
+builder.Services.Configure<DemandForecastOptions>(
+    builder.Configuration.GetSection(DemandForecastOptions.SectionName));
+builder.Services.AddHttpClient<IAimsMlClient, AimsMlClient>();
+builder.Services.AddScoped<DemandForecastService>();
+
 // ASP.NET Core Identity
 builder.Services
     .AddIdentity<IdentityUser<Guid>, IdentityRole<Guid>>(options =>

@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using AIMS.Facade.Interface;
+using AIMS.Web.Ui.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -10,13 +11,16 @@ public class SmartReorderController : Controller
 {
     private readonly IReorderSuggestionFacade _suggestionFacade;
     private readonly IProductFacade _productFacade;
+    private readonly DemandForecastService _forecastService;
 
     public SmartReorderController(
         IReorderSuggestionFacade suggestionFacade,
-        IProductFacade productFacade)
+        IProductFacade productFacade,
+        DemandForecastService forecastService)
     {
         _suggestionFacade = suggestionFacade;
         _productFacade = productFacade;
+        _forecastService = forecastService;
     }
 
     [HttpGet]
@@ -40,6 +44,32 @@ public class SmartReorderController : Controller
             .Sum(x => x.SuggestedQuantity!.Value);
 
         return View(suggestions.OrderByDescending(x => x.GeneratedUtc).ToList());
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Generate(CancellationToken cancellationToken)
+    {
+        Guid? userId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var parsed)
+            ? parsed
+            : null;
+
+        try
+        {
+            var summary = await _forecastService.RunForecastAsync(userId, cancellationToken);
+            var message = $"Forecast completed for {summary.ProductsProcessed} products " +
+                          $"({summary.XgboostForecasts} XGBoost, {summary.FallbackForecasts} Moving Average fallback).";
+            if (!string.IsNullOrWhiteSpace(summary.Notice))
+                message += " " + summary.Notice;
+
+            TempData[summary.MlServiceAvailable ? "SuccessMessage" : "ErrorMessage"] = message;
+        }
+        catch (Exception)
+        {
+            TempData["ErrorMessage"] = "Demand forecast run failed. Check server logs and ensure AIMS.ML is running.";
+        }
+
+        return RedirectToAction(nameof(Index));
     }
 
     [HttpPost]

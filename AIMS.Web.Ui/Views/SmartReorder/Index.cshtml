@@ -7,7 +7,13 @@
     var statuses = Model.Select(x => x.Status).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().OrderBy(x => x).ToList();
 }
 <main class="main-content" id="main-content">
-    <section class="page-heading"><div><span class="eyebrow">INVENTORY INTELLIGENCE</span><h1>Smart Reorder</h1><p class="page-description">Review generated replenishment suggestions and record human review notes.</p></div></section>
+    <section class="page-heading">
+        <div><span class="eyebrow">INVENTORY INTELLIGENCE</span><h1>Smart Reorder</h1><p class="page-description">Review generated replenishment suggestions and record human review notes.</p></div>
+        <form asp-controller="SmartReorder" asp-action="Generate" method="post" class="page-actions">
+            @Html.AntiForgeryToken()
+            <button type="submit" class="button button-primary">Run Forecast</button>
+        </form>
+    </section>
     @if (TempData["SuccessMessage"] != null) { <div class="notice notice-success">@TempData["SuccessMessage"]</div> }
     @if (TempData["ErrorMessage"] != null) { <div class="notice notice-warning">@TempData["ErrorMessage"]</div> }
     <section class="stats-grid">
