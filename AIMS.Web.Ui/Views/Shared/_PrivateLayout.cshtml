@@ -584,6 +584,16 @@
                         }
                         @if (User.IsInRole("Owner") || User.IsInRole("Manager"))
                         {
+                            <a asp-controller="Supplier" asp-action="Index" class="context-nav-link @(currentController == "Supplier" ? "is-current" : "")" aria-current="@(currentController == "Supplier" ? "page" : null)"><svg class="icon" aria-hidden="true"><use href="#i-truck"></use></svg><span>Suppliers</span></a>
+                            <a asp-controller="Customer" asp-action="Index" class="context-nav-link @(currentController == "Customer" ? "is-current" : "")" aria-current="@(currentController == "Customer" ? "page" : null)"><svg class="icon" aria-hidden="true"><use href="#i-users"></use></svg><span>Customers</span></a>
+                            <a asp-controller="SmartReorder" asp-action="Index" class="context-nav-link @(currentController == "SmartReorder" ? "is-current" : "")" aria-current="@(currentController == "SmartReorder" ? "page" : null)"><svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg><span>Smart reorder</span></a>
+                        }
+                        @if (User.IsInRole("Owner"))
+                        {
+                            <a asp-controller="Settings" asp-action="Index" class="context-nav-link @(currentController == "Settings" ? "is-current" : "")" aria-current="@(currentController == "Settings" ? "page" : null)"><svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg><span>Settings</span></a>
+                        }
+                        @if (User.IsInRole("Owner") || User.IsInRole("Manager"))
+                        {
                             <a asp-controller="Reports" asp-action="Index" class="context-nav-link @(currentController == "Reports" ? "is-current" : "")" aria-current="@(currentController == "Reports" ? "page" : null)">
                                 <svg class="icon" aria-hidden="true"><use href="#i-chart"></use></svg><span>Reports</span>
                             </a>
