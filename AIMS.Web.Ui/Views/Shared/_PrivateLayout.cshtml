@@ -551,6 +551,50 @@
                     </details>
                 </div>
             </header>
+            <nav class="context-navigation" aria-label="Page navigation">
+                <div class="context-nav-links">
+                    @if (!User.IsInRole("Customer"))
+                    {
+                        <a asp-controller="Dashboard" asp-action="Index" class="context-nav-link @(currentController == "Dashboard" ? "is-current" : "")" aria-current="@(currentController == "Dashboard" ? "page" : null)">
+                            <svg class="icon" aria-hidden="true"><use href="#i-home"></use></svg><span>Dashboard</span>
+                        </a>
+                        <a asp-controller="Product" asp-action="Index" class="context-nav-link @(currentController == "Product" ? "is-current" : "")" aria-current="@(currentController == "Product" ? "page" : null)">
+                            <svg class="icon" aria-hidden="true"><use href="#i-box"></use></svg><span>Products</span>
+                        </a>
+                        @if (User.IsInRole("Owner") || User.IsInRole("Manager") || User.IsInRole("Storekeeper"))
+                        {
+                            <a asp-controller="Stock" asp-action="Index" class="context-nav-link @(currentController == "Stock" ? "is-current" : "")" aria-current="@(currentController == "Stock" ? "page" : null)">
+                                <svg class="icon" aria-hidden="true"><use href="#i-stock"></use></svg><span>Stock</span>
+                            </a>
+                        }
+                        @if (User.IsInRole("Owner") || User.IsInRole("Manager"))
+                        {
+                            <a asp-controller="Purchase" asp-action="Index" class="context-nav-link @(currentController == "Purchase" ? "is-current" : "")" aria-current="@(currentController == "Purchase" ? "page" : null)">
+                                <svg class="icon" aria-hidden="true"><use href="#i-truck"></use></svg><span>Purchases</span>
+                            </a>
+                        }
+                        @if (User.IsInRole("Owner") || User.IsInRole("Manager") || User.IsInRole("Sales Staff"))
+                        {
+                            <a asp-controller="Sales" asp-action="Index" class="context-nav-link @(currentController == "Sales" ? "is-current" : "")" aria-current="@(currentController == "Sales" ? "page" : null)">
+                                <svg class="icon" aria-hidden="true"><use href="#i-cart"></use></svg><span>Sales</span>
+                            </a>
+                        }
+                        @if (User.IsInRole("Owner") || User.IsInRole("Manager"))
+                        {
+                            <a asp-controller="Reports" asp-action="Index" class="context-nav-link @(currentController == "Reports" ? "is-current" : "")" aria-current="@(currentController == "Reports" ? "page" : null)">
+                                <svg class="icon" aria-hidden="true"><use href="#i-chart"></use></svg><span>Reports</span>
+                            </a>
+                        }
+                    }
+                    else
+                    {
+                        <a asp-controller="CustomerPortal" asp-action="Products" class="context-nav-link"><svg class="icon" aria-hidden="true"><use href="#i-box"></use></svg><span>Browse products</span></a>
+                        <a asp-controller="CustomerPortal" asp-action="OrderRequests" class="context-nav-link"><svg class="icon" aria-hidden="true"><use href="#i-cart"></use></svg><span>My orders</span></a>
+                        <a asp-controller="CustomerPortal" asp-action="Invoices" class="context-nav-link"><svg class="icon" aria-hidden="true"><use href="#i-receipt"></use></svg><span>Invoices</span></a>
+                    }
+                </div>
+                <div class="context-nav-meta"><span>@currentRole workspace</span></div>
+            </nav>
             @RenderBody()
             <footer class="workspace-footer">
                 <span><strong>@businessName</strong> &middot; Inventory management workspace</span>
