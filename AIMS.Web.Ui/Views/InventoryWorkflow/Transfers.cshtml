@@ -1,5 +1,112 @@
 @using System.Text.Json
 @using AIMS.Entities
 @model List<StockChange>
-@{ViewData["Title"]="Stock transfers";Layout="_PrivateLayout";var docs=(Dictionary<long,Document>)ViewBag.Documents;var wh=(Dictionary<long,string>)ViewBag.Warehouses;}
-<main class="main-content" id="main-content"><section class="page-heading"><div><h1>Stock transfers</h1><p class="page-description">Draft transfers leave balances unchanged until posting.</p></div><a asp-action="CreateTransfer" class="button button-primary">New transfer</a></section>@if(TempData["SuccessMessage"]!=null){<div class="notice notice-success">@TempData["SuccessMessage"]</div>}@if(TempData["ErrorMessage"]!=null){<div class="notice notice-warning">@TempData["ErrorMessage"]</div>}<section class="card"><div class="table-wrap"><table class="data-table"><thead><tr><th>Transfer</th><th>From</th><th>To</th><th>Status</th><th>Action</th></tr></thead><tbody>@foreach(var t in Model){var d=docs[t.DocumentId];var qvPayload=JsonSerializer.Serialize(new[]{new{label="Stock transfer",value=$"TRF-{t.DocumentId}"},new{label="From warehouse",value=wh.GetValueOrDefault(t.WarehouseId??0,"—")},new{label="To warehouse",value=wh.GetValueOrDefault(t.DestinationWarehouseId??0,"—")},new{label="Reason",value=t.Reason},new{label="Status",value=d.Status},new{label="Currency",value=d.CurrencyCode},new{label="Created",value=d.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")}});<tr><td>TRF-@t.DocumentId</td><td>@wh.GetValueOrDefault(t.WarehouseId??0,"—")</td><td>@wh.GetValueOrDefault(t.DestinationWarehouseId??0,"—")</td><td>@d.Status</td><td><button type="button" class="icon-button" title="View stock transfer" aria-label="View TRF-@t.DocumentId" data-quick-view data-qv-title="TRF-@t.DocumentId" data-qv-items="@qvPayload"><svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg></button> @if(d.Status=="Draft"){<form asp-action="PostTransfer" asp-route-id="@t.DocumentId" method="post">@Html.AntiForgeryToken()<button class="button button-primary">Post transfer</button></form>}else{<span>Posted</span>}</td></tr>}</tbody></table></div></section></main>
+@{
+    ViewData["Title"] = "Stock transfers";
+    Layout = "_PrivateLayout";
+    var docs = (Dictionary<long, Document>)ViewBag.Documents;
+    var warehouses = (Dictionary<long, string>)ViewBag.Warehouses;
+    var draftCount = Model.Count(transfer => docs.TryGetValue(transfer.DocumentId, out var document) && string.Equals(document.Status, "Draft", StringComparison.OrdinalIgnoreCase));
+    var postedCount = Math.Max(0, Model.Count - draftCount);
+}
+<main class="main-content transfer-page" id="main-content">
+    <section class="page-heading">
+        <div>
+            <span class="eyebrow">WAREHOUSE OPERATIONS / MOVEMENT</span>
+            <h1>Stock transfers</h1>
+            <p class="page-description">Move inventory between warehouses with a traceable draft and posting workflow. Draft transfers do not change stock balances.</p>
+        </div>
+        <div class="page-actions">
+            <a asp-action="Index" class="button button-secondary">Workflow hub</a>
+            <a asp-controller="Stock" asp-action="Index" class="button button-secondary">Stock overview</a>
+            <a asp-action="CreateTransfer" class="button button-primary"><svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg> New transfer</a>
+        </div>
+    </section>
+
+    @if (TempData["SuccessMessage"] != null) { <div class="notice notice-success" role="status">@TempData["SuccessMessage"]</div> }
+    @if (TempData["ErrorMessage"] != null) { <div class="notice notice-warning" role="alert">@TempData["ErrorMessage"]</div> }
+
+    <section class="transfer-summary" aria-label="Transfer summary">
+        <article class="transfer-summary-card">
+            <span class="transfer-summary-icon"><svg class="icon" aria-hidden="true"><use href="#i-layers"></use></svg></span>
+            <div><span>Total transfers</span><strong>@Model.Count.ToString("N0")</strong></div>
+        </article>
+        <article class="transfer-summary-card">
+            <span class="transfer-summary-icon transfer-summary-draft"><svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg></span>
+            <div><span>Draft transfers</span><strong>@draftCount.ToString("N0")</strong></div>
+        </article>
+        <article class="transfer-summary-card">
+            <span class="transfer-summary-icon transfer-summary-posted"><svg class="icon" aria-hidden="true"><use href="#i-check-circle"></use></svg></span>
+            <div><span>Posted transfers</span><strong>@postedCount.ToString("N0")</strong></div>
+        </article>
+    </section>
+
+    <section class="card transfer-list-card">
+        <div class="card-header transfer-list-heading">
+            <div>
+                <h2 class="card-title">Transfer register</h2>
+                <p class="card-subtitle">Inspect transfer routes and post drafts when they are ready.</p>
+            </div>
+            <span class="status status-neutral">@Model.Count record@(Model.Count == 1 ? "" : "s")</span>
+        </div>
+        @if (!Model.Any())
+        {
+            <div class="empty-state transfer-empty-state">
+                <span class="transfer-empty-icon"><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg></span>
+                <h3>No stock transfers yet</h3>
+                <p>Create a transfer to move stock from one warehouse to another.</p>
+                <a asp-action="CreateTransfer" class="button button-primary">Create your first transfer</a>
+            </div>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="data-table transfer-table">
+                    <thead><tr><th>Transfer</th><th>From warehouse</th><th>To warehouse</th><th>Status</th><th class="text-right">Actions</th></tr></thead>
+                    <tbody>
+                    @foreach (var transfer in Model)
+                    {
+                        var document = docs[transfer.DocumentId];
+                        var fromWarehouse = warehouses.GetValueOrDefault(transfer.WarehouseId ?? 0, "—");
+                        var toWarehouse = warehouses.GetValueOrDefault(transfer.DestinationWarehouseId ?? 0, "—");
+                        var isDraft = string.Equals(document.Status, "Draft", StringComparison.OrdinalIgnoreCase);
+                        var quickView = JsonSerializer.Serialize(new[]
+                        {
+                            new { label = "Stock transfer", value = $"TRF-{transfer.DocumentId}" },
+                            new { label = "From warehouse", value = fromWarehouse },
+                            new { label = "To warehouse", value = toWarehouse },
+                            new { label = "Reason", value = transfer.Reason },
+                            new { label = "Status", value = document.Status },
+                            new { label = "Created", value = document.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt") }
+                        });
+                        <tr>
+                            <td><strong class="transfer-reference">TRF-@transfer.DocumentId</strong><span class="transfer-created">@document.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy")</span></td>
+                            <td><span class="transfer-location"><svg class="icon" aria-hidden="true"><use href="#i-map-pin"></use></svg>@fromWarehouse</span></td>
+                            <td><span class="transfer-location"><svg class="icon" aria-hidden="true"><use href="#i-map-pin"></use></svg>@toWarehouse</span></td>
+                            <td><span class="transfer-status @(isDraft ? "transfer-status-draft" : "transfer-status-posted")">@document.Status</span></td>
+                            <td class="text-right">
+                                <div class="transfer-row-actions">
+                                    <button type="button" class="icon-button" title="View transfer" aria-label="View transfer TRF-@transfer.DocumentId" data-quick-view data-qv-title="TRF-@transfer.DocumentId" data-qv-items="@quickView">
+                                        <svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg>
+                                    </button>
+                                    @if (isDraft)
+                                    {
+                                        <form asp-action="PostTransfer" asp-route-id="@transfer.DocumentId" method="post">
+                                            @Html.AntiForgeryToken()
+                                            <button class="button button-primary button-sm" type="submit">Post transfer</button>
+                                        </form>
+                                    }
+                                    else
+                                    {
+                                        <span class="transfer-posted-label"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg> Posted</span>
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+</main>
