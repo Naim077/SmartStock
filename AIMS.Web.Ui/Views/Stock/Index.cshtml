@@ -16,15 +16,27 @@
             <a asp-controller="Stock" asp-action="Adjustments" class="button button-secondary">Adjustment drafts</a>
             <a asp-controller="Stock" asp-action="CreateAdjustment" class="button button-primary">New adjustment</a>
         </div></section>
-    <form method="get" class="card smart-filter-bar" style="padding:12px 16px;margin-bottom:16px;display:flex;gap:12px;align-items:end">
-        <label>Warehouse
-            <select name="warehouseId" class="form-control" onchange="this.form.submit()">
+    <form method="get" class="stock-warehouse-filter" aria-label="Choose warehouse">
+        <label class="stock-warehouse-heading" for="stock-warehouse-id">
+            <span class="stock-warehouse-icon" aria-hidden="true">
+                <svg class="icon"><use href="#i-stock"></use></svg>
+            </span>
+            <span class="stock-warehouse-copy">
+                <strong>Warehouse</strong>
+                <small>Choose a stock location</small>
+            </span>
+        </label>
+        <div class="stock-warehouse-control">
+            <select id="stock-warehouse-id" name="warehouseId" class="stock-warehouse-select" size="1" onchange="this.form.submit()" aria-label="Warehouse">
                 @foreach (var warehouse in (IEnumerable<Warehouse>)ViewBag.Warehouses)
                 {
                     <option value="@warehouse.WarehouseId" selected="@(warehouse.WarehouseId == (long)ViewBag.SelectedWarehouseId)">@warehouse.Name (@warehouse.Code)</option>
                 }
             </select>
-        </label>
+            <span class="stock-warehouse-chevron" aria-hidden="true">
+                <svg viewBox="0 0 24 24" focusable="false"><path d="m7 10 5 5 5-5"></path></svg>
+            </span>
+        </div>
         <input type="hidden" name="search" value="@ViewBag.Search" />
         <input type="hidden" name="stockStatus" value="@ViewBag.StockStatus" />
     </form>
@@ -37,11 +49,15 @@
         <article class="stat-card"><div class="stat-label">Out of stock</div><div class="stat-value">@ViewBag.OutOfStock</div></article>
     </section>
     <section class="card">
-        <div class="card-header"><h2 class="card-title">Product stock</h2>
+        <div class="card-header stock-product-filter-header"><h2 class="card-title">Product stock</h2>
             <form method="get" asp-controller="Stock" asp-action="Index" class="page-actions smart-filter-bar">
                 <input type="hidden" name="warehouseId" value="@ViewBag.SelectedWarehouseId" />
                 <input name="search" value="@ViewBag.Search" placeholder="Search product or SKU" />
-                <select name="stockStatus"><option value="All">All stock</option><option value="Available">Available</option><option value="Out">Out of stock</option></select>
+                <select name="stockStatus">
+                    <option value="All" selected="@(string.Equals((string?)ViewBag.StockStatus, "All", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace((string?)ViewBag.StockStatus))">All stock</option>
+                    <option value="Available" selected="@(string.Equals((string?)ViewBag.StockStatus, "Available", StringComparison.OrdinalIgnoreCase))">Available</option>
+                    <option value="Out" selected="@(string.Equals((string?)ViewBag.StockStatus, "Out", StringComparison.OrdinalIgnoreCase))">Out of stock</option>
+                </select>
                 <button class="button button-secondary" type="submit">Filter</button>
             </form>
         </div>

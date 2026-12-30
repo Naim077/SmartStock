@@ -1738,3 +1738,134 @@ form.smart-filter-bar .storefront-clear-link:hover { background: var(--surface);
   form.smart-filter-bar *,
   .global-search { transition: none !important; }
 }
+
+
+/* Stock overview — compact warehouse selector */
+.stock-warehouse-filter {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  width: min(100%, 620px);
+  min-height: 78px;
+  margin: 0 0 16px;
+  padding: 13px 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: linear-gradient(120deg, var(--surface), var(--surface-soft));
+  box-shadow: 0 4px 16px rgba(20, 37, 26, .045);
+}
+.stock-warehouse-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 190px;
+  min-width: 0;
+  margin: 0;
+  cursor: default;
+}
+.stock-warehouse-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  border: 1px solid color-mix(in srgb, var(--primary) 16%, var(--border));
+  border-radius: 11px;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.stock-warehouse-icon .icon { width: 18px; height: 18px; }
+.stock-warehouse-copy { display: grid; gap: 4px; min-width: 0; }
+.stock-warehouse-copy strong { color: var(--text); font-size: 12px; font-weight: 750; }
+.stock-warehouse-copy small { color: var(--muted); font-size: 10px; font-weight: 450; }
+.stock-warehouse-control {
+  position: relative;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.stock-warehouse-select {
+  display: block;
+  width: 100%;
+  height: 44px !important;
+  min-height: 44px !important;
+  max-height: 44px !important;
+  margin: 0;
+  padding: 0 40px 0 13px !important;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  outline: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.2;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(16,24,20,.025);
+  transition: border-color var(--motion-fast), box-shadow var(--motion-fast);
+}
+.stock-warehouse-select:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 16%, transparent);
+}
+.stock-warehouse-chevron {
+  position: absolute;
+  top: 50%;
+  right: 13px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+.stock-warehouse-chevron svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+@media (max-width: 640px) {
+  .stock-warehouse-filter {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    width: 100%;
+    padding: 13px;
+  }
+  .stock-warehouse-heading { flex: 0 0 auto; }
+  .stock-warehouse-control { flex: 0 0 auto; width: 100%; }
+}
+
+
+/* Keep the stock table filter compact alongside its section title. */
+.stock-product-filter-header {
+  align-items: center;
+  gap: 18px;
+}
+.stock-product-filter-header > form.smart-filter-bar {
+  flex: 1 1 620px;
+  max-width: 850px;
+  margin-left: auto;
+}
+.stock-product-filter-header > form.smart-filter-bar > input[name="search"] {
+  flex: 1 1 300px;
+  max-width: 470px;
+}
+.stock-product-filter-header > form.smart-filter-bar > select {
+  flex: 0 0 165px;
+  min-width: 150px;
+}
+@media (max-width: 900px) {
+  .stock-product-filter-header > form.smart-filter-bar {
+    flex-basis: 100%;
+    max-width: none;
+    margin-left: 0;
+  }
+}
