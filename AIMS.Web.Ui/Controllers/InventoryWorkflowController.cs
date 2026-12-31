@@ -1364,12 +1364,24 @@ public sealed class InventoryWorkflowController : Controller
         var totalRows = await query.CountAsync();
         var totalPages = Math.Max(1, (int)Math.Ceiling(totalRows / (double)pageSize));
         page = Math.Clamp(page, 1, totalPages);
+        var statusCounts = await (
+            from transfer in query
+            join document in _db.Documents.AsNoTracking() on transfer.DocumentId equals document.DocumentId
+            group document by document.Status into statusGroup
+            select new { Status = statusGroup.Key, Count = statusGroup.Count() })
+            .ToListAsync();
+        var draftCount = statusCounts
+            .Where(x => string.Equals(x.Status, "Draft", StringComparison.OrdinalIgnoreCase))
+            .Sum(x => x.Count);
+
         var rows = await query.OrderByDescending(x => x.DocumentId)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync();
 
         ViewBag.TotalTransfers = totalRows;
+        ViewBag.DraftTransferCount = draftCount;
+        ViewBag.PostedTransferCount = Math.Max(0, totalRows - draftCount);
         ViewBag.Pagination = new PaginationViewModel
         {
             Page = page,
