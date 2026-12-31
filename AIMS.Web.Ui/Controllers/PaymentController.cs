@@ -194,10 +194,10 @@ public class PaymentController : Controller
             return RedirectToAction(nameof(RecordSupplierPayment), new { supplierId = purchaseOrder.SupplierId });
         }
 
-        // Sales Staff can collect an online receipt only for a posted invoice they created.
-        // Owner and Manager can start a hosted receipt for any customer with a posted due.
-        if (!saleId.HasValue && !User.IsInRole("Owner") && !User.IsInRole("Manager"))
-            return Forbid();
+        // Every hosted staff payment must settle a specific posted invoice.
+        // General counter/opening receipts use their dedicated manual posting workflows.
+        if (!saleId.HasValue)
+            return RedirectToAction("Index", "Sales");
 
         var model = new InitiatePaymentViewModel
         {
@@ -268,14 +268,8 @@ public class PaymentController : Controller
             (model.PaymentKind != "CustomerReceipt" || !model.SaleId.HasValue))
             return Forbid();
 
-        if (model.PaymentKind == "CustomerReceipt" && !model.SaleId.HasValue)
-        {
-            if (!(User.IsInRole("Owner") || User.IsInRole("Manager")))
-                return Forbid();
-
-            if (!model.CustomerId.HasValue)
-                ModelState.AddModelError(nameof(model.CustomerId), "Select a customer for this receipt.");
-        }
+        if (!model.SaleId.HasValue)
+            return Forbid();
 
         if (model.PaymentKind == "CustomerReceipt" && model.SaleId.HasValue)
         {
@@ -317,11 +311,6 @@ public class PaymentController : Controller
             model.PayerPhone = customer.Phone ?? string.Empty;
             model.PayerAddress = customer.Address;
             model.ProductName = $"SmartStock invoice {saleDocument.DocumentNo ?? sale.DocumentId.ToString()}";
-        }
-        else if (model.PaymentKind == "CustomerReceipt" &&
-                 !(User.IsInRole("Owner") || User.IsInRole("Manager")))
-        {
-            return Forbid();
         }
 
         if (!ValidationRules.IsValidEmail(model.PayerEmail))
