@@ -23,7 +23,7 @@
         <article class="stat-card"><div class="stat-label">Cost of goods sold</div><div class="stat-value">BDT @Model.TotalCogs.ToString("N2")</div></article>
         <article class="stat-card"><div class="stat-label">Gross margin</div><div class="stat-value">BDT @Model.TotalGrossMargin.ToString("N2")</div></article>
     </section>
-    <section class="card"><div class="card-header"><h2 class="card-title">Posted invoices</h2><span class="text-muted">@Model.Rows.Count row(s), maximum 5,000</span></div>
+    <section class="card"><div class="card-header"><h2 class="card-title">Posted invoices</h2><span class="text-muted">@((int?)ViewBag.TotalRows ?? Model.Rows.Count) row(s), maximum 5,000</span></div>
         <div class="table-wrap"><table class="data-table">
             <thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th>Warehouse</th><th class="text-right">Net sales</th><th class="text-right">COGS</th><th class="text-right">Gross margin</th><th class="text-right">Margin %</th></tr></thead>
             <tbody>
