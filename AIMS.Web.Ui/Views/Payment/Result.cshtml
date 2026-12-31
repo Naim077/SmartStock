@@ -18,8 +18,17 @@
         {
             <p><strong>Amount:</strong> @Model.Currency @Model.Amount.Value.ToString("N2")</p>
         }
+        @if (Model.IsGuestCheckout && !string.IsNullOrWhiteSpace(Model.InvoiceNumber))
+        {
+            <p><strong>Order reference:</strong> <span class="tnum">@Model.InvoiceNumber</span></p>
+            <p class="page-description">Keep this reference with your payment transaction ID for your records.</p>
+        }
         <div class="page-actions" style="justify-content:center;margin-top:26px">
-            @if (Model.SaleId.HasValue && Model.IsCustomerPortalPayment)
+            @if (Model.IsGuestCheckout)
+            {
+                <a asp-controller="Home" asp-action="Index" class="button button-primary">Continue shopping</a>
+            }
+            else if (Model.SaleId.HasValue && Model.IsCustomerPortalPayment)
             {
                 <a asp-controller="CustomerPortal" asp-action="Invoice" asp-route-id="@Model.SaleId.Value" class="button button-primary">Return to my invoice</a>
             }
