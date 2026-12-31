@@ -441,9 +441,13 @@ public class PaymentController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> RecordCustomerReceipt()
+    public async Task<IActionResult> RecordCustomerReceipt(long? saleId)
     {
-        var model = new ManualPaymentEntryViewModel { PaymentDate = DateTime.Today };
+        var model = new ManualPaymentEntryViewModel
+        {
+            SaleId = saleId,
+            PaymentDate = DateTime.Today
+        };
         await LoadCustomerReceiptSourcesAsync(model.SaleId);
         return View(model);
     }
@@ -1410,14 +1414,16 @@ public class PaymentController : Controller
         foreach (var row in rows)
         {
             var due = await _manualPaymentPostingService.GetCustomerInvoiceDueAsync(row.Sale.DocumentId);
-            if (due <= 0m)
-                continue;
+            var isAvailable = due > 0m;
+            var invoiceNo = row.Document.DocumentNo ?? $"INV-{row.Sale.DocumentId}";
+            var balanceLabel = isAvailable ? $"Outstanding BDT {due:N2}" : "Paid in full";
 
             options.Add(new PaymentSourceOptionViewModel
             {
                 Id = row.Sale.DocumentId,
                 Outstanding = due,
-                Label = $"{row.Document.DocumentNo ?? $"INV-{row.Sale.DocumentId}"} · {row.Sale.CustomerNameSnapshot} · Due BDT {due:N2}"
+                IsAvailable = isAvailable,
+                Label = $"{invoiceNo} · {row.Sale.CustomerNameSnapshot} · {balanceLabel}"
             });
         }
 
@@ -1435,14 +1441,15 @@ public class PaymentController : Controller
         foreach (var customer in customers)
         {
             var due = await _manualPaymentPostingService.GetCustomerOpeningDueAsync(customer.CustomerId);
-            if (due <= 0m)
-                continue;
+            var isAvailable = due > 0m;
+            var balanceLabel = isAvailable ? $"Opening balance due BDT {due:N2}" : "No unsettled opening balance";
 
             options.Add(new PaymentSourceOptionViewModel
             {
                 Id = customer.CustomerId,
                 Outstanding = due,
-                Label = $"{customer.Name} · Opening balance due BDT {due:N2}"
+                IsAvailable = isAvailable,
+                Label = $"{customer.Name} · {balanceLabel}"
             });
         }
 
@@ -1459,14 +1466,19 @@ public class PaymentController : Controller
         {
             var payable = await _manualPaymentPostingService.GetSupplierPayableAsync(
                 supplier.SupplierId, warehouseScope);
-            if (payable <= 0m)
+            var isAvailable = payable > 0m;
+            // Owners can inspect suppliers with no payable. Managers only see
+            // suppliers that have a payable within their assigned warehouses.
+            if (!isAvailable && !User.IsInRole("Owner"))
                 continue;
 
+            var balanceLabel = isAvailable ? $"Outstanding payable BDT {payable:N2}" : "No outstanding payable";
             options.Add(new PaymentSourceOptionViewModel
             {
                 Id = supplier.SupplierId,
                 Outstanding = payable,
-                Label = $"{supplier.Name} · Payable BDT {payable:N2}"
+                IsAvailable = isAvailable,
+                Label = $"{supplier.Name} · {balanceLabel}"
             });
         }
 

@@ -123,6 +123,7 @@ public sealed class PaymentSourceOptionViewModel
     public long Id { get; set; }
     public string Label { get; set; } = string.Empty;
     public decimal Outstanding { get; set; }
+    public bool IsAvailable { get; set; } = true;
 }
 
 public sealed class ManualPaymentEntryViewModel
