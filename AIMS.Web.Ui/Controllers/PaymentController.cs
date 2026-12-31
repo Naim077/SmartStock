@@ -1185,8 +1185,9 @@ public class PaymentController : Controller
                                      x.SourceReference.Contains(term) ||
                                      x.Reason.Contains(term));
         }
-        if (!string.IsNullOrWhiteSpace(status) && !status.Equals("All", StringComparison.OrdinalIgnoreCase))
-            query = query.Where(x => x.Status == status);
+        var selectedRefundStatus = string.IsNullOrWhiteSpace(status) ? "Open" : status.Trim();
+        if (!selectedRefundStatus.Equals("All", StringComparison.OrdinalIgnoreCase))
+            query = query.Where(x => x.Status == selectedRefundStatus);
 
         var totalRefunds = await query.CountAsync();
         const int refundPageSize = 15;
@@ -1194,7 +1195,7 @@ public class PaymentController : Controller
         page = Math.Clamp(page, 1, refundTotalPages);
 
         ViewBag.Search = search ?? string.Empty;
-        ViewBag.SelectedStatus = status ?? "Open";
+        ViewBag.SelectedStatus = selectedRefundStatus;
         ViewBag.Pagination = new PaginationViewModel
         {
             Page = page,
@@ -1205,7 +1206,7 @@ public class PaymentController : Controller
             RouteValues = new Dictionary<string, string>
             {
                 ["search"] = search ?? string.Empty,
-                ["status"] = status ?? "Open"
+                ["status"] = selectedRefundStatus
             }
         };
         return View(await query.OrderByDescending(x => x.CreatedUtc)
