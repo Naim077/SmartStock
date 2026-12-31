@@ -246,6 +246,7 @@ public class SalesController : Controller
         {
             WarehouseId = defaultWarehouseId,
             CustomerId = walkInCustomerId,
+            CheckoutPaymentMethod = walkInCustomerId > 0 ? "Cash" : null,
             Lines = new List<SaleEntryLineViewModel> { new() }
         });
     }
@@ -850,6 +851,30 @@ public class SalesController : Controller
 
         var paymentAmount = WalkInCheckoutRules.ResolveCheckoutPaymentAmount(
             customer, saleTotal, model.CheckoutPaymentAmount);
+
+        if (customer.IsWalkIn)
+        {
+            // The browser normally fills these values for Walk-in sales. Apply
+            // the same defaults on the server so a client-side initialization
+            // failure cannot silently turn a full-cash sale into an invalid POST.
+            model.CheckoutPaymentAmount = paymentAmount;
+            model.CheckoutPaymentMethod = "Cash";
+            model.CheckoutPaymentReference = null;
+            if (!model.CheckoutCashTenderedAmount.HasValue ||
+                model.CheckoutCashTenderedAmount.Value < paymentAmount)
+            {
+                model.CheckoutCashTenderedAmount = paymentAmount;
+            }
+
+            // Razor prefers attempted ModelState values over the normalized
+            // model values when re-rendering a validation failure.
+            ModelState.Remove(nameof(model.CheckoutPaymentAmount));
+            ModelState.Remove(nameof(model.CheckoutPaymentMethod));
+            ModelState.Remove(nameof(model.CheckoutPaymentReference));
+            ModelState.Remove(nameof(model.CheckoutCashTenderedAmount));
+            return;
+        }
+
         if (paymentAmount <= 0m)
         {
             model.CheckoutPaymentAmount = 0m;
