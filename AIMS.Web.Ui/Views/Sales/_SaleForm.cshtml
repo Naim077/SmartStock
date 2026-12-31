@@ -331,7 +331,7 @@
             paymentAmount.required = false;
             [...paymentMethod.options].forEach(option => { option.disabled = false; });
             checkoutHelp.textContent = 'You may record a partial payment now. The unpaid balance is checked against the customer credit limit before stock is issued.';
-            checkoutNote.textContent = 'Leave the amount at 0.00 to invoice on credit, subject to the customer's available credit limit.';
+            checkoutNote.textContent = "Leave the amount at 0.00 to invoice on credit, subject to the customer's available credit limit.";
         }
 
         previousWalkInMode = walkIn;
@@ -346,9 +346,7 @@
         cashTendered.required = isCash;
         reference.required = needsReference;
 
-        if (isCash && (!cashTendered.value || Number(cashTendered.value) < (Number(paymentAmount.value) || 0))) {
-            cashTendered.value = paymentAmount.value;
-        }
+        // Cash received must be entered by the cashier; never auto-fill it.
         if (!paymentRequired) {
             paymentMethod.value = '';
             cashTendered.value = '';
