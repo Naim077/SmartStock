@@ -17,10 +17,30 @@ public class WarehouseController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index(bool includeInactive = false)
+    public async Task<IActionResult> Index(bool includeInactive = false, int page = 1)
     {
+        var warehouses = (await _warehouseFacade.GetWarehousesAsync(includeInactive))
+            .OrderBy(x => x.Name)
+            .ToList();
+        const int pageSize = 15;
+        var totalWarehouses = warehouses.Count;
+        var totalPages = Math.Max(1, (int)Math.Ceiling(totalWarehouses / (double)pageSize));
+        page = Math.Clamp(page, 1, totalPages);
+
         ViewBag.IncludeInactive = includeInactive;
-        return View(await _warehouseFacade.GetWarehousesAsync(includeInactive));
+        ViewBag.Pagination = new PaginationViewModel
+        {
+            Page = page,
+            PageSize = pageSize,
+            TotalItems = totalWarehouses,
+            Controller = "Warehouse",
+            Action = nameof(Index),
+            RouteValues = new Dictionary<string, string>
+            {
+                ["includeInactive"] = includeInactive.ToString().ToLowerInvariant()
+            }
+        };
+        return View(warehouses.Skip((page - 1) * pageSize).Take(pageSize).ToList());
     }
 
     [HttpGet]
