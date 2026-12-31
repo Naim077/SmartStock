@@ -1,0 +1,144 @@
+@using AIMS.Entities
+@model List<AIMS.Web.Ui.Models.PickupOrderRowViewModel>
+@{
+    ViewData["Title"] = "Pickup orders";
+    Layout = "_PrivateLayout";
+    var selectedStatus = ViewBag.SelectedStatus as string ?? "Active";
+}
+<main class="main-content" id="main-content">
+    <section class="page-heading">
+        <div>
+            <span class="eyebrow">BRANCH OPERATIONS</span>
+            <h1>Pickup orders</h1>
+            <p class="page-description">Prepare paid customer orders for collection and record the final handover at the assigned pickup branch.</p>
+        </div>
+        <div class="page-actions">
+            <a asp-controller="InventoryWorkflow" asp-action="Index" class="button button-secondary">Workflows</a>
+        </div>
+    </section>
+
+    @if (TempData["SuccessMessage"] != null)
+    {
+        <div class="notice notice-success" role="status">@TempData["SuccessMessage"]</div>
+    }
+    @if (TempData["ErrorMessage"] != null)
+    {
+        <div class="notice notice-warning" role="alert">@TempData["ErrorMessage"]</div>
+    }
+
+    <section class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">Branch pickup queue</h2>
+                <p class="page-description">Storekeepers see only pickup orders for warehouses assigned to their account. Owners can review all branches.</p>
+            </div>
+            <form method="get" asp-action="Index" class="smart-filter-bar">
+                <select name="status" aria-label="Filter pickup orders by status">
+                    <option value="Active" selected="@(selectedStatus == "Active")">Open pickups</option>
+                    <option value="AwaitingPreparation" selected="@(selectedStatus == "AwaitingPreparation")">Awaiting preparation</option>
+                    <option value="ReadyForPickup" selected="@(selectedStatus == "ReadyForPickup")">Ready for pickup</option>
+                    <option value="Collected" selected="@(selectedStatus == "Collected")">Collected</option>
+                    <option value="All" selected="@(selectedStatus == "All")">All statuses</option>
+                </select>
+                <button type="submit" class="button button-secondary">Filter</button>
+            </form>
+        </div>
+
+        @if (!Model.Any())
+        {
+            <div class="empty-state">
+                <strong>No pickup orders in this view</strong>
+                <p>After a customer's pickup payment is verified and the sale is posted, that order will appear in the assigned branch queue.</p>
+            </div>
+        }
+        else
+        {
+            <div class="table-wrap" role="region" aria-label="Pickup orders" tabindex="0">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Invoice / Customer</th>
+                            <th>Products</th>
+                            <th>Pickup branch</th>
+                            <th>Order received</th>
+                            <th>Status</th>
+                            <th>Handover action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    @foreach (var order in Model)
+                    {
+                        <tr>
+                            <td>
+                                <strong class="cell-title">@order.InvoiceNumber</strong>
+                                <span class="cell-subtitle">@order.CustomerName</span>
+                                @if (!string.IsNullOrWhiteSpace(order.CustomerPhone))
+                                {
+                                    <span class="cell-subtitle">@order.CustomerPhone</span>
+                                }
+                                <span class="cell-subtitle">@order.CurrencyCode @order.TotalAmount.ToString("N2")</span>
+                            </td>
+                            <td>@order.Items</td>
+                            <td>
+                                <strong class="cell-title">@order.BranchName</strong>
+                                <span class="cell-subtitle">@order.BranchAddress</span>
+                            </td>
+                            <td>@order.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")</td>
+                            <td>
+                                @if (order.Status == PickupFulfilmentStatuses.AwaitingPreparation)
+                                {
+                                    <span class="status status-warning">Awaiting preparation</span>
+                                }
+                                else if (order.Status == PickupFulfilmentStatuses.ReadyForPickup)
+                                {
+                                    <span class="status status-info">Ready for pickup</span>
+                                    @if (order.ReadyUtc.HasValue)
+                                    {
+                                        <span class="cell-subtitle">Ready @order.ReadyUtc.Value.ToLocalTime().ToString("dd MMM, hh:mm tt")</span>
+                                    }
+                                }
+                                else if (order.Status == PickupFulfilmentStatuses.Collected)
+                                {
+                                    <span class="status status-success">Collected</span>
+                                    @if (order.CollectedUtc.HasValue)
+                                    {
+                                        <span class="cell-subtitle">Collected @order.CollectedUtc.Value.ToLocalTime().ToString("dd MMM, hh:mm tt")</span>
+                                    }
+                                }
+                                else
+                                {
+                                    <span class="status">@order.Status</span>
+                                }
+                            </td>
+                            <td>
+                                @if (order.Status == PickupFulfilmentStatuses.AwaitingPreparation)
+                                {
+                                    <form asp-action="MarkReady" asp-route-id="@order.PickupFulfilmentId" method="post">
+                                        @Html.AntiForgeryToken()
+                                        <button type="submit" class="button button-primary">Mark ready for pickup</button>
+                                    </form>
+                                }
+                                else if (order.Status == PickupFulfilmentStatuses.ReadyForPickup)
+                                {
+                                    <form asp-action="MarkCollected" asp-route-id="@order.PickupFulfilmentId" method="post">
+                                        @Html.AntiForgeryToken()
+                                        <button type="submit" class="button button-primary"
+                                                data-confirm="Confirm that the customer has collected this order from the branch."
+                                                data-confirm-title="Complete pickup handover"
+                                                data-confirm-action="Mark collected">Mark collected</button>
+                                    </form>
+                                }
+                                else
+                                {
+                                    <span class="page-description">Handover complete</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+        @await Html.PartialAsync("_Pagination", (AIMS.Web.Ui.Models.PaginationViewModel)ViewBag.Pagination)
+    </section>
+</main>
