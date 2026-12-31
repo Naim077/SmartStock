@@ -13,7 +13,7 @@ namespace AIMS.DataAccess.Migrations
 {
     [DbContext(typeof(ApplicationDbContext))]
     [Migration("20261231180000_AddPickupFulfilmentWorkflow")]
-    partial class AddPickupFulfilmentWorkflow
+    public partial class AddPickupFulfilmentWorkflow
     {
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
         {
