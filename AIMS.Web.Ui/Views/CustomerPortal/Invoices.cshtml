@@ -20,7 +20,7 @@
         {
             <div class="table-wrap" role="region" aria-label="My invoices" tabindex="0">
                 <table class="data-table">
-                    <thead><tr><th scope="col">Invoice</th><th scope="col">Date</th><th scope="col">Status</th><th scope="col" class="text-right">Total</th><th scope="col">Action</th></tr></thead>
+                    <thead><tr><th scope="col">Invoice</th><th scope="col">Date</th><th scope="col">Status</th><th scope="col">Pickup</th><th scope="col" class="text-right">Total</th><th scope="col">Action</th></tr></thead>
                     <tbody>
                     @foreach (var invoice in Model)
                     {
@@ -28,6 +28,24 @@
                             <td><strong class="cell-title">@invoice.InvoiceNumber</strong></td>
                             <td>@invoice.InvoiceUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
                             <td><span class="status status-success">@invoice.Status</span></td>
+                            <td>
+                                @if (invoice.PickupStatus == "AwaitingPreparation")
+                                {
+                                    <span class="status status-warning">Preparing</span>
+                                }
+                                else if (invoice.PickupStatus == "ReadyForPickup")
+                                {
+                                    <span class="status status-info">Ready for pickup</span>
+                                }
+                                else if (invoice.PickupStatus == "Collected")
+                                {
+                                    <span class="status status-success">Collected</span>
+                                }
+                                else
+                                {
+                                    <span class="page-description">—</span>
+                                }
+                            </td>
                             <td class="text-right tnum">@invoice.CurrencyCode @invoice.TotalAmount.ToString("N2")</td>
                             <td><a asp-action="Invoice" asp-route-id="@invoice.SaleId" class="button button-secondary button-sm">View invoice</a></td>
                         </tr>

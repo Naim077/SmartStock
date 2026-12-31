@@ -55,6 +55,7 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, Identi
     public DbSet<RefundObligation> RefundObligations { get; set; } = null!;
     public DbSet<PaymentReversal> PaymentReversals { get; set; } = null!;
     public DbSet<PaymentSettlementEvent> PaymentSettlementEvents { get; set; } = null!;
+    public DbSet<PickupFulfilment> PickupFulfilments { get; set; } = null!;
     public DbSet<Permission> Permissions { get; set; } = null!;
     public DbSet<PermissionGroup> PermissionGroups { get; set; } = null!;
     public DbSet<PermissionGroupMap> PermissionGroupMaps { get; set; } = null!;

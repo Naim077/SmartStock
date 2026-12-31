@@ -1321,6 +1321,22 @@ public sealed class CustomerPortalController : Controller
             })
             .ToListAsync();
 
+        var saleIds = rows.Select(x => x.SaleId).ToArray();
+        if (saleIds.Length > 0)
+        {
+            var pickupRows = await _db.PickupFulfilments.AsNoTracking()
+                .Where(x => saleIds.Contains(x.SaleId))
+                .ToDictionaryAsync(x => x.SaleId);
+            foreach (var row in rows)
+            {
+                if (pickupRows.TryGetValue(row.SaleId, out var pickup))
+                {
+                    row.PickupStatus = pickup.Status;
+                    row.PickupLocationName = pickup.PickupLocationNameSnapshot;
+                }
+            }
+        }
+
         return View(rows);
     }
 
@@ -1360,6 +1376,8 @@ public sealed class CustomerPortalController : Controller
             .ToListAsync();
 
         var dueAmount = await GetInvoiceDueAsync(record.Sale, record.Document);
+        var pickup = await _db.PickupFulfilments.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.SaleId == id);
         return View(new CustomerPortalInvoiceViewModel
         {
             SaleId = id,
@@ -1372,6 +1390,11 @@ public sealed class CustomerPortalController : Controller
             DueAmount = dueAmount,
             IsReadOnly = !customer.IsActive,
             OnlinePaymentConfigured = _sslCommerz.IsConfigured,
+            PickupStatus = pickup?.Status,
+            PickupLocationName = pickup?.PickupLocationNameSnapshot,
+            PickupLocationAddress = pickup?.PickupLocationAddressSnapshot,
+            PickupReadyUtc = pickup?.ReadyUtc,
+            PickupCollectedUtc = pickup?.CollectedUtc,
             Lines = lines
         });
     }

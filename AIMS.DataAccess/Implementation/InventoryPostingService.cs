@@ -913,6 +913,51 @@ public sealed class InventoryPostingService : IInventoryPostingService
                 return paymentError;
         }
 
+        if (isCustomerCheckout)
+        {
+            var fulfilmentTypes = checkoutSnapshots.Values
+                .Select(x => x.FulfilmentType)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            if (fulfilmentTypes.Length != 1 ||
+                (fulfilmentTypes[0] != "Delivery" && fulfilmentTypes[0] != "Pickup"))
+                return "The customer checkout contains inconsistent fulfilment details.";
+
+            if (string.Equals(fulfilmentTypes[0], "Pickup", StringComparison.OrdinalIgnoreCase))
+            {
+                var pickupSnapshot = checkoutSnapshots.Values.First();
+                if (string.IsNullOrWhiteSpace(pickupSnapshot.PickupLocationName) ||
+                    string.IsNullOrWhiteSpace(pickupSnapshot.PickupLocationAddress))
+                    return "The selected pickup branch details are incomplete.";
+
+                var pickupWarehouse = await _db.Warehouses.AsNoTracking()
+                    .SingleOrDefaultAsync(x => x.WarehouseId == sale.WarehouseId);
+                if (pickupWarehouse == null ||
+                    !pickupWarehouse.Code.StartsWith("PICKUP-", StringComparison.OrdinalIgnoreCase))
+                    return "The selected pickup warehouse is no longer configured as a pickup branch.";
+
+                var existingPickup = await _db.PickupFulfilments
+                    .SingleOrDefaultAsync(x => x.SaleId == sale.DocumentId);
+                if (existingPickup == null)
+                {
+                    _db.PickupFulfilments.Add(new PickupFulfilment
+                    {
+                        SaleId = sale.DocumentId,
+                        WarehouseId = sale.WarehouseId,
+                        PickupLocationNameSnapshot = pickupSnapshot.PickupLocationName.Trim(),
+                        PickupLocationAddressSnapshot = pickupSnapshot.PickupLocationAddress.Trim(),
+                        Status = PickupFulfilmentStatuses.AwaitingPreparation,
+                        CreatedUtc = posting.PostedUtc
+                    });
+                }
+                else if (existingPickup.WarehouseId != sale.WarehouseId)
+                {
+                    return "The existing pickup handover record belongs to a different branch.";
+                }
+            }
+        }
+
+        // The pickup task is committed with the verified sale and inventory issue.
         await _db.SaveChangesAsync();
         return null;
     }

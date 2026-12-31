@@ -21,6 +21,34 @@
         <article class="stat-card"><div class="stat-label">Invoice total</div><div class="stat-value">@Model.CurrencyCode @Model.TotalAmount.ToString("N2")</div></article>
         <article class="stat-card"><div class="stat-label">Outstanding due</div><div class="stat-value">@Model.CurrencyCode @Model.DueAmount.ToString("N2")</div></article>
     </section>
+    @if (!string.IsNullOrWhiteSpace(Model.PickupStatus))
+    {
+        <section class="card" style="padding:20px;margin-bottom:20px">
+            <span class="eyebrow">BRANCH PICKUP</span>
+            <h2 class="card-title">Your pickup order</h2>
+            <p class="page-description">Pickup location: <strong>@Model.PickupLocationName</strong> — @Model.PickupLocationAddress</p>
+            @if (Model.PickupStatus == "AwaitingPreparation")
+            {
+                <div class="notice notice-info" role="status">Your payment is confirmed. The branch has received your order and is preparing it.</div>
+            }
+            else if (Model.PickupStatus == "ReadyForPickup")
+            {
+                <div class="notice notice-success" role="status">Your order is ready. Please collect it from the pickup branch.</div>
+                @if (Model.PickupReadyUtc.HasValue)
+                {
+                    <p class="form-hint">Ready since @Model.PickupReadyUtc.Value.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt").</p>
+                }
+            }
+            else if (Model.PickupStatus == "Collected")
+            {
+                <div class="notice notice-success" role="status">Pickup completed. Your order has been handed over.</div>
+                @if (Model.PickupCollectedUtc.HasValue)
+                {
+                    <p class="form-hint">Collected on @Model.PickupCollectedUtc.Value.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt").</p>
+                }
+            }
+        </section>
+    }
     @if (!Model.IsReadOnly && Model.DueAmount >= 10m && Model.OnlinePaymentConfigured)
     {
         <section class="card customer-online-payment">
