@@ -39,13 +39,17 @@
             </label>
 
             <label id="customerSelectWrap">Customer
-                <select id="customerIdSelect" class="form-control" disabled="@(Model.SaleId.HasValue)">
+                <select id="customerIdSelect" class="form-control" disabled="@(Model.SaleId.HasValue)" required="@(Model.SaleId == null)">
                     <option value="">Select customer</option>
                     @foreach (var c in customers)
                     {
                         <option value="@c.CustomerId" selected="@(Model.CustomerId == c.CustomerId)" data-name="@c.Name" data-email="@c.Email" data-phone="@c.Phone" data-address="@c.Address">@c.Name</option>
                     }
                 </select>
+                @if (!Model.SaleId.HasValue)
+                {
+                    <span class="form-hint">Choose the customer whose payment is being collected.</span>
+                }
                 <span asp-validation-for="CustomerId" class="text-danger"></span>
             </label>
 
@@ -73,7 +77,7 @@
             </label>
 
             <label>Payment description
-                <input asp-for="ProductName" maxlength="200" class="form-control" required />
+                <input asp-for="ProductName" maxlength="200" class="form-control" readonly="@(Model.SaleId.HasValue)" required />
                 <span asp-validation-for="ProductName" class="text-danger"></span>
             </label>
 
