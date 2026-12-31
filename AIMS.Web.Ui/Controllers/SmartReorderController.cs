@@ -33,10 +33,15 @@ public class SmartReorderController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index(string? status)
+    public async Task<IActionResult> Index(string? status, string? search)
     {
         var allSuggestions = await _suggestionFacade.GetReorderSuggestionsAsync();
         var products = await _productFacade.GetProductsAsync();
+        var productLookup = products.ToDictionary(x => x.ProductId);
+        var searchTerm = search?.Trim();
+        if (searchTerm?.Length > 100)
+            searchTerm = searchTerm[..100];
+
         var suppliers = await _db.Suppliers.AsNoTracking()
             .Where(s => s.IsActive)
             .OrderBy(s => s.Name)
@@ -52,11 +57,13 @@ public class SmartReorderController : Controller
             .ToListAsync())
             .ToHashSet();
 
+        var selectedStatus = string.IsNullOrWhiteSpace(status) ? "All" : status.Trim();
+
         List<ReorderSuggestion> suggestions;
-        if (!string.IsNullOrWhiteSpace(status) && !status.Equals("All", StringComparison.OrdinalIgnoreCase))
+        if (!selectedStatus.Equals("All", StringComparison.OrdinalIgnoreCase))
         {
             suggestions = allSuggestions
-                .Where(x => string.Equals(x.Status, status, StringComparison.OrdinalIgnoreCase))
+                .Where(x => string.Equals(x.Status, selectedStatus, StringComparison.OrdinalIgnoreCase))
                 .OrderByDescending(x => x.GeneratedUtc)
                 .ThenByDescending(x => x.SuggestionId)
                 .ToList();
@@ -77,15 +84,34 @@ public class SmartReorderController : Controller
                 .ToList();
         }
 
-        ViewBag.Products = products.ToDictionary(x => x.ProductId);
+        if (!string.IsNullOrWhiteSpace(searchTerm))
+        {
+            suggestions = suggestions
+                .Where(x =>
+                    productLookup.TryGetValue(x.ProductId, out var product) &&
+                    (product.Name.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ||
+                     (product.Sku ?? string.Empty).Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ||
+                     (product.Barcode ?? string.Empty).Contains(searchTerm, StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+        }
+
+        ViewBag.Products = productLookup;
         ViewBag.Suppliers = suppliers;
         ViewBag.Warehouses = warehouses;
         ViewBag.ConvertedIds = convertedSuggestionIds;
-        ViewBag.SelectedStatus = status ?? "All";
+        ViewBag.SelectedStatus = selectedStatus;
+        ViewBag.Search = searchTerm ?? string.Empty;
         ViewBag.TotalSuggestions = suggestions.Count;
         ViewBag.ProposedUnits = suggestions
             .Where(x => x.SuggestedQuantity.HasValue)
             .Sum(x => x.SuggestedQuantity!.Value);
+        ViewBag.PendingReviewCount = suggestions.Count(x =>
+            !string.Equals(x.Status, "Approved", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(x.Status, "Rejected", StringComparison.OrdinalIgnoreCase) &&
+            !convertedSuggestionIds.Contains(x.SuggestionId) &&
+            (x.SuggestedQuantity ?? 0m) > 0m);
+        ViewBag.EstimatedCost = suggestions.Sum(x =>
+            x.EstimatedCost ?? ((x.SuggestedQuantity ?? 0m) * (x.ProposedUnitCost ?? 0m)));
 
         return View(suggestions);
     }
