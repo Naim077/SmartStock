@@ -29,7 +29,7 @@
         </form>
     </section>
     <section class="card">
-        <div class="card-header"><h2 class="card-title">Movement records</h2><span class="text-muted">@Model.Rows.Count row(s)</span></div>
+        <div class="card-header"><h2 class="card-title">Movement records</h2><span class="text-muted">@((int?)ViewBag.TotalRows ?? Model.Rows.Count) row(s)</span></div>
         <div class="table-wrap"><table class="data-table">
             <thead><tr><th>Date</th><th>Product</th><th>Warehouse</th><th>Batch / bucket</th><th>Movement</th><th class="text-right">Quantity delta</th><th class="text-right">Value delta (BDT)</th></tr></thead>
             <tbody>
