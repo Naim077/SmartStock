@@ -32,7 +32,7 @@
 
     <section class="card" aria-label="Filter stock counts">
         <div class="card-body-padded">
-            <form method="get" asp-action="Index" class="module-filter-form smart-filter-bar">
+            <form method="get" asp-action="Index" class="stock-count-filter-form">
                 <div class="field">
                     <label for="count-status">Status</label>
                     <select id="count-status" name="status" class="form-control">
@@ -65,9 +65,9 @@
         <header class="card-header">
             <div>
                 <h2 class="card-title" id="count-sessions-heading">Count sessions</h2>
-                <p class="card-subtitle">Showing up to 500 recent sessions in your permitted warehouses</p>
+                <p class="card-subtitle">Recent sessions in your permitted warehouses</p>
             </div>
-            <span class="status status-neutral">@Model.Count session(s)</span>
+            <span class="status status-neutral">@((int?)ViewBag.TotalSessions ?? Model.Count) session(s)</span>
         </header>
         <div class="table-wrap" role="region" aria-label="Physical stock count sessions" tabindex="0">
             <table class="data-table">
@@ -130,5 +130,6 @@
                 </tbody>
             </table>
         </div>
+        @await Html.PartialAsync("_Pagination", (AIMS.Web.Ui.Models.PaginationViewModel)ViewBag.Pagination)
     </section>
 </main>

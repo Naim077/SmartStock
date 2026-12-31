@@ -53,7 +53,7 @@ public class StockController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index(string? search, string? stockStatus, long? warehouseId)
+    public async Task<IActionResult> Index(string? search, string? stockStatus, long? warehouseId, int page = 1)
     {
         var warehouses = await GetAccessibleWarehousesAsync();
         if (warehouses.Count == 0)
@@ -105,11 +105,31 @@ public class StockController : Controller
         ViewBag.OutOfStock = products
             .Count(p => !balances.ContainsKey(p.ProductId) || balances[p.ProductId].Quantity <= 0);
 
-        return View(products.OrderBy(p => p.Name).ToList());
+        const int pageSize = 20;
+        var orderedProducts = products.OrderBy(p => p.Name).ToList();
+        var totalProducts = orderedProducts.Count;
+        var totalPages = Math.Max(1, (int)Math.Ceiling(totalProducts / (double)pageSize));
+        page = Math.Clamp(page, 1, totalPages);
+        ViewBag.Pagination = new PaginationViewModel
+        {
+            Page = page,
+            PageSize = pageSize,
+            TotalItems = totalProducts,
+            Controller = "Stock",
+            Action = nameof(Index),
+            RouteValues = new Dictionary<string, string>
+            {
+                ["search"] = search ?? string.Empty,
+                ["stockStatus"] = stockStatus ?? "All",
+                ["warehouseId"] = selectedWarehouseId.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            }
+        };
+
+        return View(orderedProducts.Skip((page - 1) * pageSize).Take(pageSize).ToList());
     }
 
     [HttpGet]
-    public async Task<IActionResult> Adjustments(string? search)
+    public async Task<IActionResult> Adjustments(string? search, int page = 1)
     {
         var changes = await _changeFacade.GetStockChangesAsync();
         var documents = (await _documentFacade.GetDocumentsAsync())
@@ -193,7 +213,22 @@ public class StockController : Controller
             });
         ViewBag.Search = search ?? string.Empty;
 
-        return View(changes.OrderByDescending(x => documents[x.DocumentId].CreatedUtc).ToList());
+        const int adjustmentPageSize = 15;
+        var orderedChanges = changes.OrderByDescending(x => documents[x.DocumentId].CreatedUtc).ToList();
+        var totalAdjustments = orderedChanges.Count;
+        var totalAdjustmentPages = Math.Max(1, (int)Math.Ceiling(totalAdjustments / (double)adjustmentPageSize));
+        page = Math.Clamp(page, 1, totalAdjustmentPages);
+        ViewBag.Pagination = new PaginationViewModel
+        {
+            Page = page,
+            PageSize = adjustmentPageSize,
+            TotalItems = totalAdjustments,
+            Controller = "Stock",
+            Action = nameof(Adjustments),
+            RouteValues = new Dictionary<string, string> { ["search"] = search ?? string.Empty }
+        };
+
+        return View(orderedChanges.Skip((page - 1) * adjustmentPageSize).Take(adjustmentPageSize).ToList());
     }
 
     [HttpGet]

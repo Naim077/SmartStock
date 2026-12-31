@@ -3,6 +3,8 @@
 @{
     ViewData["Title"] = "Categories";
     Layout = "_PrivateLayout";
+    var pageCategories = ViewBag.PageCategories as List<AIMS.Entities.Category> ?? new();
+    var search = ViewBag.Search as string ?? string.Empty;
 }
 <main class="main-content" id="main-content">
     <section class="page-heading">
@@ -36,11 +38,11 @@
                 <p class="card-subtitle">Parent and child groupings stored in the database.</p>
             </div>
             <div class="page-actions">
-                <div class="search-field">
-                    <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
-                    <input type="search" placeholder="Filter categories..." data-table-filter="#category-table" data-filter-count="#category-count" autocomplete="off" />
-                </div>
-                <span class="status status-neutral" id="category-count">@Model.Categories.Count categories</span>
+                <form method="get" asp-action="Index" class="page-actions smart-filter-bar">
+                    <input type="search" name="search" value="@search" placeholder="Search category name" aria-label="Search category name" />
+                    <button type="submit" class="button button-secondary">Search</button>
+                </form>
+                <span class="status status-neutral" id="category-count">@((int?)ViewBag.TotalCategories ?? pageCategories.Count) categories</span>
             </div>
         </div>
         <div class="table-wrap">
@@ -54,7 +56,7 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @if (Model.Categories.Count == 0)
+                    @if (pageCategories.Count == 0)
                     {
                         <tr>
                             <td colspan="4">
@@ -68,7 +70,7 @@
                     }
                     else
                     {
-                        @foreach (var category in Model.Categories)
+                        @foreach (var category in pageCategories)
                         {
                             var parent = Model.Categories.FirstOrDefault(x => x.CategoryId == category.ParentCategoryId);
                             var productCount = Model.ProductCounts.TryGetValue(category.CategoryId, out var count) ? count : 0;
@@ -121,5 +123,6 @@
                 </tbody>
             </table>
         </div>
+        @await Html.PartialAsync("_Pagination", (AIMS.Web.Ui.Models.PaginationViewModel)ViewBag.Pagination)
     </section>
 </main>

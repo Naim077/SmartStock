@@ -30,7 +30,7 @@
                 <h2 class="card-title" id="opening-batches-heading">Import batches</h2>
                 <p class="card-subtitle">Staged CSV uploads awaiting review or already posted to the ledger</p>
             </div>
-            <span class="status status-neutral">@Model.Count batch(es)</span>
+            <span class="status status-neutral">@((int?)ViewBag.TotalBatches ?? Model.Count) batch(es)</span>
         </header>
         <div class="table-wrap" role="region" aria-label="Opening balance import batches" tabindex="0">
             <table class="data-table">
@@ -84,6 +84,7 @@
                 </tbody>
             </table>
         </div>
+        @await Html.PartialAsync("_Pagination", (AIMS.Web.Ui.Models.PaginationViewModel)ViewBag.BatchesPagination)
     </section>
 
     <section class="card" aria-labelledby="posted-opening-heading">
@@ -92,7 +93,7 @@
                 <h2 class="card-title" id="posted-opening-heading">Posted opening balance entries</h2>
                 <p class="card-subtitle">Immutable ledger entries created from confirmed batches</p>
             </div>
-            <span class="status status-neutral">@posted.Count entry(ies)</span>
+            <span class="status status-neutral">@((int?)ViewBag.TotalPostedBalances ?? posted.Count) entry(ies)</span>
         </header>
         <div class="table-wrap" role="region" aria-label="Posted opening balance entries" tabindex="0">
             <table class="data-table">
@@ -130,5 +131,6 @@
                 </tbody>
             </table>
         </div>
+        @await Html.PartialAsync("_Pagination", (AIMS.Web.Ui.Models.PaginationViewModel)ViewBag.BalancesPagination)
     </section>
 </main>

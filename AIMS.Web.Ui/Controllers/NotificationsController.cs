@@ -39,7 +39,7 @@ public sealed class NotificationsController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index(CancellationToken cancellationToken)
+    public async Task<IActionResult> Index(int page = 1, CancellationToken cancellationToken = default)
     {
         if (!TryGetCurrentUserId(out var userId))
             return Forbid();
@@ -53,10 +53,22 @@ public sealed class NotificationsController : Controller
                 .Select(x => x.AlertId)
                 .ToListAsync(cancellationToken)).ToHashSet();
 
+        const int pageSize = 15;
+        var totalPages = Math.Max(1, (int)Math.Ceiling(alerts.Count / (double)pageSize));
+        page = Math.Clamp(page, 1, totalPages);
         ViewBag.ReadAlertIds = readAlertIds;
         ViewBag.OpenCount = alerts.Count;
         ViewBag.UnreadCount = alerts.Count - readAlertIds.Count;
-        return View(alerts);
+        ViewBag.Pagination = new AIMS.Web.Ui.Models.PaginationViewModel
+        {
+            Page = page,
+            PageSize = pageSize,
+            TotalItems = alerts.Count,
+            Controller = "Notifications",
+            Action = nameof(Index)
+        };
+        var pageAlerts = alerts.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+        return View(pageAlerts);
     }
 
     [HttpPost]

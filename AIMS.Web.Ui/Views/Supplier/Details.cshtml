@@ -31,7 +31,7 @@
     <section class="card">
         <div class="card-header">
             <h2 class="card-title">Goods receipts and reversals</h2>
-            <span class="text-muted">@Model.Receipts.Count receipt(s)</span>
+            <span class="text-muted">@((int?)ViewBag.TotalReceiptRows ?? Model.Receipts.Count) receipt(s)</span>
         </div>
         <div class="table-wrap">
             <table class="data-table">
@@ -55,12 +55,13 @@
                 </tbody>
             </table>
         </div>
+        @await Html.PartialAsync("_Pagination", (AIMS.Web.Ui.Models.PaginationViewModel)ViewBag.ReceiptsPagination)
     </section>
 
     <section class="card">
         <div class="card-header">
             <h2 class="card-title">Supplier settlements</h2>
-            <span class="text-muted">@Model.Payments.Count payment(s)</span>
+            <span class="text-muted">@((int?)ViewBag.TotalPaymentRows ?? Model.Payments.Count) payment(s)</span>
         </div>
         <div class="table-wrap">
             <table class="data-table">
@@ -85,5 +86,6 @@
                 </tbody>
             </table>
         </div>
+        @await Html.PartialAsync("_Pagination", (AIMS.Web.Ui.Models.PaginationViewModel)ViewBag.PaymentsPagination)
     </section>
 </main>

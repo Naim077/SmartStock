@@ -8,7 +8,7 @@
     {
         var routeValues = new Dictionary<string, string>(Model.RouteValues)
         {
-            ["page"] = page.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            [Model.PageParameterName] = page.ToString(System.Globalization.CultureInfo.InvariantCulture)
         };
         return Url.Action(Model.Action, Model.Controller, routeValues) ?? "#";
     }

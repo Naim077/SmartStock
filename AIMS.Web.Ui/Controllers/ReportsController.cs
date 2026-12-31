@@ -98,15 +98,23 @@ public class ReportsController : Controller
         return View();
     }
     [HttpGet]
-    public async Task<IActionResult> CustomerDues(DateTime? asOfDate)
+    public async Task<IActionResult> CustomerDues(DateTime? asOfDate, int page = 1)
     {
-        return View(await BuildCustomerDuesAsync((asOfDate ?? DateTime.UtcNow.Date).Date));
+        var reportDate = (asOfDate ?? DateTime.UtcNow.Date).Date;
+        var model = await BuildCustomerDuesAsync(reportDate);
+        model.Rows = PaginateReportRows(model.Rows, page, nameof(CustomerDues),
+            new Dictionary<string, string> { ["asOfDate"] = reportDate.ToString("yyyy-MM-dd") });
+        return View(model);
     }
 
     [HttpGet]
-    public async Task<IActionResult> SupplierPayables(DateTime? asOfDate)
+    public async Task<IActionResult> SupplierPayables(DateTime? asOfDate, int page = 1)
     {
-        return View(await BuildSupplierPayablesAsync((asOfDate ?? DateTime.UtcNow.Date).Date));
+        var reportDate = (asOfDate ?? DateTime.UtcNow.Date).Date;
+        var model = await BuildSupplierPayablesAsync(reportDate);
+        model.Rows = PaginateReportRows(model.Rows, page, nameof(SupplierPayables),
+            new Dictionary<string, string> { ["asOfDate"] = reportDate.ToString("yyyy-MM-dd") });
+        return View(model);
     }
 
 
@@ -115,10 +123,12 @@ public class ReportsController : Controller
 
 
     [HttpGet]
-    public async Task<IActionResult> StockSummaryReport(long? warehouseId)
+    public async Task<IActionResult> StockSummaryReport(long? warehouseId, int page = 1)
     {
         var model = await BuildOperationalReportAsync("stock-summary", null, null, null, warehouseId);
         if (model == null) return BadRequest("Invalid warehouse.");
+        model.Rows = PaginateReportRows(model.Rows, page, nameof(StockSummaryReport),
+            new Dictionary<string, string> { ["warehouseId"] = warehouseId?.ToString(CultureInfo.InvariantCulture) ?? string.Empty });
         return View("Operational", model);
     }
 
@@ -219,7 +229,7 @@ public class ReportsController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> StockLedger(DateTime? fromDate, DateTime? toDate, long? productId, long? warehouseId)
+    public async Task<IActionResult> StockLedger(DateTime? fromDate, DateTime? toDate, long? productId, long? warehouseId, int page = 1)
     {
         var startDate = (fromDate ?? DateTime.UtcNow.Date.AddDays(-30)).Date;
         var endDate = (toDate ?? DateTime.UtcNow.Date).Date;
@@ -261,6 +271,10 @@ public class ReportsController : Controller
         if (warehouseId.HasValue)
             query = query.Where(x => x.WarehouseId == warehouseId.Value);
 
+        const int pageSize = 25;
+        var totalRows = await query.CountAsync();
+        var totalPages = Math.Max(1, (int)Math.Ceiling(totalRows / (double)pageSize));
+        page = Math.Clamp(page, 1, totalPages);
         var model = new StockLedgerReportViewModel
         {
             FromDate = startDate,
@@ -268,7 +282,26 @@ public class ReportsController : Controller
             ProductId = productId,
             WarehouseId = warehouseId,
             Rows = await query.OrderByDescending(x => x.BusinessDate)
-                .ThenByDescending(x => x.StockMovementId).Take(5000).ToListAsync()
+                .ThenByDescending(x => x.StockMovementId)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync()
+        };
+        ViewBag.TotalRows = totalRows;
+        ViewBag.Pagination = new PaginationViewModel
+        {
+            Page = page,
+            PageSize = pageSize,
+            TotalItems = totalRows,
+            Controller = "Reports",
+            Action = nameof(StockLedger),
+            RouteValues = new Dictionary<string, string>
+            {
+                ["fromDate"] = startDate.ToString("yyyy-MM-dd"),
+                ["toDate"] = endDate.ToString("yyyy-MM-dd"),
+                ["productId"] = productId?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
+                ["warehouseId"] = warehouseId?.ToString(CultureInfo.InvariantCulture) ?? string.Empty
+            }
         };
 
         ViewBag.Products = await _productFacade.GetProductsAsync();
@@ -353,35 +386,53 @@ public class ReportsController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Sales(DateTime? fromDate, DateTime? toDate, long? warehouseId)
+    public async Task<IActionResult> Sales(DateTime? fromDate, DateTime? toDate, long? warehouseId, int page = 1)
     {
         var model = await BuildSalesReportAsync(fromDate, toDate, warehouseId);
         if (model == null)
             return BadRequest("From date must be on or before to date, and the selected warehouse must be assigned.");
         ViewBag.Warehouses = await GetAccessibleWarehousesAsync();
+        model.Rows = PaginateReportRows(model.Rows, page, nameof(Sales),
+            new Dictionary<string, string>
+            {
+                ["fromDate"] = model.FromDate.ToString("yyyy-MM-dd"),
+                ["toDate"] = model.ToDate.ToString("yyyy-MM-dd"),
+                ["warehouseId"] = warehouseId?.ToString(CultureInfo.InvariantCulture) ?? string.Empty
+            });
         return View(model);
     }
 
     [HttpGet]
-    public async Task<IActionResult> PurchaseReceipts(DateTime? fromDate, DateTime? toDate, long? warehouseId)
+    public async Task<IActionResult> PurchaseReceipts(DateTime? fromDate, DateTime? toDate, long? warehouseId, int page = 1)
     {
         var model = await BuildPurchaseReceiptReportAsync(fromDate, toDate, warehouseId);
         if (model == null)
             return BadRequest("From date must be on or before to date, and the selected warehouse must be assigned.");
         ViewBag.Warehouses = await GetAccessibleWarehousesAsync();
+        model.Rows = PaginateReportRows(model.Rows, page, nameof(PurchaseReceipts),
+            new Dictionary<string, string>
+            {
+                ["fromDate"] = model.FromDate.ToString("yyyy-MM-dd"),
+                ["toDate"] = model.ToDate.ToString("yyyy-MM-dd"),
+                ["warehouseId"] = warehouseId?.ToString(CultureInfo.InvariantCulture) ?? string.Empty
+            });
         return View(model);
     }
 
     [HttpGet]
-    public async Task<IActionResult> ExpiringStock()
+    public async Task<IActionResult> ExpiringStock(int page = 1)
     {
-        return View(await BuildExpiringStockReportAsync());
+        var model = await BuildExpiringStockReportAsync();
+        model.Rows = PaginateReportRows(model.Rows, page, nameof(ExpiringStock));
+        return View(model);
     }
 
     [HttpGet]
-    public async Task<IActionResult> DeadStock()
+    public async Task<IActionResult> DeadStock(int page = 1)
     {
-        return View(await BuildDeadStockReportAsync());
+        var model = await BuildDeadStockReportAsync();
+        model.Rows = PaginateReportRows(model.Rows, page, nameof(DeadStock));
+        return View(model);
     }
 
     [HttpGet]
@@ -1068,6 +1119,31 @@ public class ReportsController : Controller
         if (row.Count > 1 || row.Any(x => x.Length > 0))
             rows.Add(row.ToArray());
         return rows;
+    }
+
+    private List<T> PaginateReportRows<T>(
+        List<T> rows,
+        int page,
+        string action,
+        Dictionary<string, string>? routeValues = null)
+    {
+        const int pageSize = 25;
+        var totalRows = rows.Count;
+        var totalPages = Math.Max(1, (int)Math.Ceiling(totalRows / (double)pageSize));
+        page = Math.Clamp(page, 1, totalPages);
+
+        ViewBag.TotalRows = totalRows;
+        ViewBag.Pagination = new PaginationViewModel
+        {
+            Page = page,
+            PageSize = pageSize,
+            TotalItems = totalRows,
+            Controller = "Reports",
+            Action = action,
+            RouteValues = routeValues ?? new Dictionary<string, string>()
+        };
+
+        return rows.Skip((page - 1) * pageSize).Take(pageSize).ToList();
     }
 
     private static string Csv(string? value)

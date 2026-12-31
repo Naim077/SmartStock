@@ -21,7 +21,7 @@ public sealed class StockCountsController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index(string? status, long? warehouseId)
+    public async Task<IActionResult> Index(string? status, long? warehouseId, int page = 1)
     {
         var allowed = await AccessibleWarehouseIdsAsync();
         if (allowed.Count == 0)
@@ -41,8 +41,15 @@ public sealed class StockCountsController : Controller
         if (warehouseId.HasValue)
             query = query.Where(x => x.Change.WarehouseId == warehouseId.Value);
 
+        const int pageSize = 15;
+        var totalSessions = await query.CountAsync();
+        var totalPages = Math.Max(1, (int)Math.Ceiling(totalSessions / (double)pageSize));
+        page = Math.Clamp(page, 1, totalPages);
+
         var records = await query.OrderByDescending(x => x.Document.CreatedUtc)
-            .Take(500).ToListAsync();
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync();
         var documentIds = records.Select(x => x.Change.DocumentId).ToArray();
         var lineCounts = await _db.StockChangeLines.AsNoTracking()
             .Where(x => documentIds.Contains(x.DocumentId))
@@ -77,6 +84,20 @@ public sealed class StockCountsController : Controller
         ViewBag.Warehouses = warehouses.Where(x => allowed.Contains(x.WarehouseId)).OrderBy(x => x.Name).ToList();
         ViewBag.SelectedStatus = status ?? string.Empty;
         ViewBag.SelectedWarehouseId = warehouseId;
+        ViewBag.TotalSessions = totalSessions;
+        ViewBag.Pagination = new PaginationViewModel
+        {
+            Page = page,
+            PageSize = pageSize,
+            TotalItems = totalSessions,
+            Controller = "StockCounts",
+            Action = nameof(Index),
+            RouteValues = new Dictionary<string, string>
+            {
+                ["status"] = status ?? string.Empty,
+                ["warehouseId"] = warehouseId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty
+            }
+        };
         return View(rows);
     }
 

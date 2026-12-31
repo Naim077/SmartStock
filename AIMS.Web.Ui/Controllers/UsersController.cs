@@ -29,21 +29,27 @@ public class UsersController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index()
+    public async Task<IActionResult> Index(int page = 1)
     {
         var profiles = await _profileFacade.GetUserProfilesAsync();
         var identities = _userManager.Users.ToDictionary(x => x.Id);
+        var employeeProfiles = profiles
+            .Where(profile => identities.ContainsKey(profile.UserId))
+            .OrderBy(profile => profile.DisplayName)
+            .ToList();
+
+        const int pageSize = 15;
+        var totalProfiles = employeeProfiles.Count;
+        var totalPages = Math.Max(1, (int)Math.Ceiling(totalProfiles / (double)pageSize));
+        page = Math.Clamp(page, 1, totalPages);
+        var pageProfiles = employeeProfiles.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+
         var roles = new Dictionary<Guid, string>();
         var emails = new Dictionary<Guid, string>();
-        var employeeProfiles = new List<UserProfile>();
-
-        foreach (var profile in profiles)
+        foreach (var profile in pageProfiles)
         {
-            if (!identities.TryGetValue(profile.UserId, out var identity))
-                continue;
-
+            var identity = identities[profile.UserId];
             var assignedRoles = await _userManager.GetRolesAsync(identity);
-            employeeProfiles.Add(profile);
             emails[profile.UserId] = identity.Email ?? string.Empty;
             roles[profile.UserId] = string.Join(", ", assignedRoles);
         }
@@ -55,7 +61,7 @@ public class UsersController : Controller
         var warehouseNames = warehouses.ToDictionary(x => x.WarehouseId, x => x.Name);
         var warehouseAssignments = new Dictionary<Guid, string>();
 
-        foreach (var profile in employeeProfiles)
+        foreach (var profile in pageProfiles)
         {
             var assignmentIds = await _warehouseFacade.GetAssignedWarehouseIdsAsync(profile.UserId);
             warehouseAssignments[profile.UserId] = string.Join(
@@ -64,7 +70,15 @@ public class UsersController : Controller
         }
 
         ViewBag.WarehouseAssignments = warehouseAssignments;
-        return View(employeeProfiles.OrderBy(x => x.DisplayName).ToList());
+        ViewBag.Pagination = new PaginationViewModel
+        {
+            Page = page,
+            PageSize = pageSize,
+            TotalItems = totalProfiles,
+            Controller = "Users",
+            Action = nameof(Index)
+        };
+        return View(pageProfiles);
     }
 
     [HttpGet]

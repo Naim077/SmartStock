@@ -33,7 +33,7 @@ public class SmartReorderController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index(string? status, string? search)
+    public async Task<IActionResult> Index(string? status, string? search, int page = 1)
     {
         var allSuggestions = await _suggestionFacade.GetReorderSuggestionsAsync();
         var products = await _productFacade.GetProductsAsync();
@@ -119,7 +119,25 @@ public class SmartReorderController : Controller
         ViewBag.EstimatedCost = suggestions.Sum(x =>
             x.EstimatedCost ?? ((x.SuggestedQuantity ?? 0m) * (x.ProposedUnitCost ?? 0m)));
 
-        return View(suggestions);
+        const int pageSize = 15;
+        var totalSuggestions = suggestions.Count;
+        var totalPages = Math.Max(1, (int)Math.Ceiling(totalSuggestions / (double)pageSize));
+        page = Math.Clamp(page, 1, totalPages);
+        ViewBag.Pagination = new AIMS.Web.Ui.Models.PaginationViewModel
+        {
+            Page = page,
+            PageSize = pageSize,
+            TotalItems = totalSuggestions,
+            Controller = "SmartReorder",
+            Action = nameof(Index),
+            RouteValues = new Dictionary<string, string>
+            {
+                ["status"] = selectedStatus,
+                ["search"] = searchTerm ?? string.Empty
+            }
+        };
+
+        return View(suggestions.Skip((page - 1) * pageSize).Take(pageSize).ToList());
     }
 
     [HttpPost]

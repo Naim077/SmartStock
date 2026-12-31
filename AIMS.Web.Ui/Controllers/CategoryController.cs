@@ -19,14 +19,45 @@ public class CategoryController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index()
+    public async Task<IActionResult> Index(string? search, int page = 1)
     {
-        var categories = await _categories.GetCategoriesAsync();
+        var categories = (await _categories.GetCategoriesAsync())
+            .OrderBy(x => x.Name)
+            .ToList();
+        var filteredCategories = categories;
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim();
+            filteredCategories = filteredCategories
+                .Where(x => x.Name.Contains(term, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+
         var products = await _products.GetProductsAsync();
+        const int pageSize = 15;
+        var totalCategories = filteredCategories.Count;
+        var totalPages = Math.Max(1, (int)Math.Ceiling(totalCategories / (double)pageSize));
+        page = Math.Clamp(page, 1, totalPages);
+
+        ViewBag.PageCategories = filteredCategories
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToList();
+        ViewBag.Search = search ?? string.Empty;
+        ViewBag.TotalCategories = totalCategories;
+        ViewBag.Pagination = new PaginationViewModel
+        {
+            Page = page,
+            PageSize = pageSize,
+            TotalItems = totalCategories,
+            Controller = "Category",
+            Action = nameof(Index),
+            RouteValues = new Dictionary<string, string> { ["search"] = search ?? string.Empty }
+        };
 
         return View(new CategoryIndexViewModel
         {
-            Categories = categories.OrderBy(x => x.Name).ToList(),
+            Categories = categories,
             ProductCounts = products
                 .GroupBy(x => x.CategoryId)
                 .ToDictionary(x => x.Key, x => x.Count())
