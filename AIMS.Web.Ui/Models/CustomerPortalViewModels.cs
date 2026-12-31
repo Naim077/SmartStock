@@ -129,6 +129,8 @@ public sealed class CustomerPortalProductViewModel
     public string CategoryName { get; set; } = string.Empty;
     public string Unit { get; set; } = string.Empty;
     public decimal SellingPrice { get; set; }
+    public byte QuantityScale { get; set; }
+    public decimal? QuantityIncrement { get; set; }
     public string? ImageAssetReference { get; set; }
     public bool IsInStock { get; set; }
 }
