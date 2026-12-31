@@ -959,7 +959,7 @@ public sealed class CustomerPortalController : Controller
                 await _db.SaveChangesAsync();
                 await tx.CommitAsync();
             }
-            catch (Exception exception)
+            catch
             {
                 await tx.RollbackAsync();
                 _db.ChangeTracker.Clear();
