@@ -118,7 +118,7 @@
             </div>
             <div class="card-footer customer-order-submit">
                 <div><strong>Ready to pay?</strong><p>Stock is reserved for 30 minutes while you complete secure payment.</p></div>
-                <button type="submit" class="button button-primary">Continue to SSLCommerz <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg></button>
+                <button type="submit" class="button button-primary">Review and pay securely <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg></button>
             </div>
         </form>
 
@@ -223,7 +223,13 @@
         if (addressField) addressField.hidden = !isDelivery;
         if (pickupField) pickupField.hidden = isDelivery;
         if (addressInput) addressInput.required = isDelivery;
-        if (pickupSelect) pickupSelect.required = !isDelivery;
+        if (pickupSelect) {
+            pickupSelect.required = !isDelivery;
+            // Disabled controls are omitted from form submission, so delivery never
+            // sends a pickup branch code to the server.
+            pickupSelect.disabled = isDelivery;
+            if (isDelivery) pickupSelect.value = '';
+        }
     };
     deliveryRadio?.addEventListener('change', toggleFulfilment);
     pickupRadio?.addEventListener('change', toggleFulfilment);

@@ -113,6 +113,8 @@ public sealed class PaymentResultViewModel
     public long? PaymentDocumentId { get; set; }
     public long? SaleId { get; set; }
     public bool IsCustomerPortalPayment { get; set; }
+    public bool IsGuestCheckout { get; set; }
+    public string? InvoiceNumber { get; set; }
 }
 
 

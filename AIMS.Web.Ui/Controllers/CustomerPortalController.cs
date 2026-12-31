@@ -274,10 +274,113 @@ public sealed class CustomerPortalController : Controller
         if (customer == null || !customer.IsActive || customer.IsWalkIn)
             return Forbid();
 
+        var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!Guid.TryParse(actorId, out var checkoutActorId))
+            return Forbid();
+
+        return await StartCheckoutCoreAsync(model, customer, checkoutActorId, isGuest: false, guestModel: null);
+    }
+
+    [AllowAnonymous]
+    [HttpGet]
+    public async Task<IActionResult> GuestCheckout(long? productId)
+    {
+        await LoadOrderRequestProductsAsync();
+        await LoadCheckoutOptionsAsync(new Customer());
+
+        var selectedProductId = productId.HasValue &&
+            await _db.Products.AsNoTracking().AnyAsync(x => x.ProductId == productId.Value && x.IsActive)
+                ? productId.Value
+                : 0L;
+
+        return View(new GuestCheckoutEntryViewModel
+        {
+            RequestKey = Guid.NewGuid(),
+            FulfilmentType = "Delivery",
+            Lines = new List<CustomerOrderRequestLineInputViewModel>
+            {
+                new() { ProductId = selectedProductId, Quantity = 1m }
+            }
+        });
+    }
+
+    [AllowAnonymous]
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("GuestCheckout")]
+    public async Task<IActionResult> StartGuestCheckout(GuestCheckoutEntryViewModel model)
+    {
+        if (!string.IsNullOrWhiteSpace(model.Website))
+            return BadRequest();
+
+        model.CustomerName = model.CustomerName?.Trim() ?? string.Empty;
+        model.Email = model.Email?.Trim() ?? string.Empty;
+        model.Phone = model.Phone?.Trim() ?? string.Empty;
+        model.BillingAddress = model.BillingAddress?.Trim() ?? string.Empty;
+
+        if (!ValidationRules.IsValidEmail(model.Email))
+            ModelState.AddModelError(nameof(model.Email), ValidationRules.EmailErrorMessage);
+        if (!ValidationRules.IsValidPhone(model.Phone))
+            ModelState.AddModelError(nameof(model.Phone), ValidationRules.PhoneErrorMessage);
+        if (string.IsNullOrWhiteSpace(model.CustomerName))
+            ModelState.AddModelError(nameof(model.CustomerName), "Enter your name.");
+        if (string.IsNullOrWhiteSpace(model.BillingAddress) || model.BillingAddress.Length > 500)
+            ModelState.AddModelError(nameof(model.BillingAddress), "Enter a billing/contact address of up to 500 characters.");
+
+        if (!ModelState.IsValid)
+        {
+            await LoadOrderRequestProductsAsync();
+            await LoadCheckoutOptionsAsync(new Customer { Address = model.BillingAddress });
+            return View("GuestCheckout", model);
+        }
+
+        // This is a customer record, not an Identity account. UserId deliberately stays null.
+        var guestCustomer = new Customer
+        {
+            Name = model.CustomerName,
+            Email = model.Email,
+            Phone = model.Phone,
+            Address = model.BillingAddress,
+            CreditLimit = 0m,
+            IsWalkIn = false,
+            IsActive = true,
+            UserId = null
+        };
+
+        return await StartCheckoutCoreAsync(
+            model, guestCustomer, GuestCheckoutIdentity.ActorUserId, isGuest: true, guestModel: model);
+    }
+
+    private async Task<IActionResult> StartCheckoutCoreAsync(
+        CustomerOrderRequestEntryViewModel model,
+        Customer customer,
+        Guid checkoutActorId,
+        bool isGuest,
+        GuestCheckoutEntryViewModel? guestModel)
+    {
+        async Task<IActionResult> ReturnCheckoutErrorAsync()
+        {
+            if (!isGuest)
+                return RedirectToAction(nameof(NewOrderRequest));
+
+            var message = TempData["ErrorMessage"] as string;
+            if (!string.IsNullOrWhiteSpace(message))
+                ModelState.AddModelError(string.Empty, message);
+
+            // A failed gateway-init attempt has already consumed the original key.
+            // Rotate it so the guest can safely retry from the populated form.
+            if (guestModel != null)
+                guestModel.RequestKey = Guid.NewGuid();
+
+            await LoadOrderRequestProductsAsync();
+            await LoadCheckoutOptionsAsync(customer);
+            return View("GuestCheckout", guestModel!);
+        }
+
         if (!_sslCommerz.IsConfigured)
         {
             TempData["ErrorMessage"] = "Online checkout is unavailable because SSLCommerz is not configured.";
-            return RedirectToAction(nameof(NewOrderRequest));
+            return await ReturnCheckoutErrorAsync();
         }
 
         model.Lines ??= new List<CustomerOrderRequestLineInputViewModel>();
@@ -295,7 +398,20 @@ public sealed class CustomerPortalController : Controller
         var isPickup = string.Equals(model.FulfilmentType, "Pickup", StringComparison.Ordinal);
         if (!isDelivery && !isPickup)
             ModelState.AddModelError(nameof(model.FulfilmentType), "Choose delivery or pickup.");
-        if (isDelivery && (string.IsNullOrWhiteSpace(model.DeliveryAddress) || model.DeliveryAddress.Trim().Length > 500))
+
+        // The branch selector is not a delivery option. Ignore any stale or forged
+        // pickup location supplied while home delivery is selected.
+        if (isDelivery)
+        {
+            model.PickupLocationCode = null;
+            model.DeliveryAddress = model.DeliveryAddress?.Trim();
+        }
+        else if (isPickup)
+        {
+            model.DeliveryAddress = null;
+        }
+
+        if (isDelivery && (string.IsNullOrWhiteSpace(model.DeliveryAddress) || model.DeliveryAddress.Length > 500))
             ModelState.AddModelError(nameof(model.DeliveryAddress), "Enter a delivery address of up to 500 characters.");
         if (!ValidationRules.IsValidEmail(customer.Email))
             ModelState.AddModelError(string.Empty, "Update your customer email in Profile before paying online.");
@@ -336,14 +452,11 @@ public sealed class CustomerPortalController : Controller
         {
             await LoadOrderRequestProductsAsync();
             await LoadCheckoutOptionsAsync(customer);
-            return View("NewOrderRequest", model);
+            return isGuest ? View("GuestCheckout", guestModel!) : View("NewOrderRequest", model);
         }
 
         await _checkoutReservations.ReleaseExpiredAsync();
 
-        var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (!Guid.TryParse(actorId, out var checkoutActorId))
-            return Forbid();
 
         long saleId;
         long paymentDocumentId;
@@ -361,7 +474,32 @@ public sealed class CustomerPortalController : Controller
                 {
                     await tx.RollbackAsync();
                     TempData["ErrorMessage"] = "This checkout form has already been submitted. Check your payment history or start a fresh checkout.";
-                    return RedirectToAction(nameof(Payments));
+                    return isGuest ? await ReturnCheckoutErrorAsync() : RedirectToAction(nameof(Payments));
+                }
+
+                if (isGuest && customer.CustomerId == 0)
+                {
+                    // Reuse a matching unlinked customer record when the contact details
+                    // match exactly. Never attach a guest order to a customer login.
+                    var matchingCustomerId = await _db.Customers.AsNoTracking()
+                        .Where(x => x.IsActive && !x.IsWalkIn && !x.UserId.HasValue &&
+                                    x.Email != null && x.Phone != null &&
+                                    x.Email.ToUpper() == customer.Email!.ToUpper() &&
+                                    x.Phone == customer.Phone &&
+                                    x.Name == customer.Name)
+                        .OrderBy(x => x.CustomerId)
+                        .Select(x => (long?)x.CustomerId)
+                        .FirstOrDefaultAsync();
+
+                    if (matchingCustomerId.HasValue)
+                    {
+                        customer.CustomerId = matchingCustomerId.Value;
+                    }
+                    else
+                    {
+                        _db.Customers.Add(customer);
+                        await _db.SaveChangesAsync();
+                    }
                 }
 
                 var currency = await _db.BusinessSettingses.AsNoTracking()
@@ -371,7 +509,7 @@ public sealed class CustomerPortalController : Controller
                 {
                     await tx.RollbackAsync();
                     TempData["ErrorMessage"] = "SSLCommerz customer checkout is currently available only for BDT.";
-                    return RedirectToAction(nameof(NewOrderRequest));
+                    return await ReturnCheckoutErrorAsync();
                 }
 
                 // Lock the live product records before calculating the final amount.
@@ -411,7 +549,7 @@ public sealed class CustomerPortalController : Controller
                     await tx.RollbackAsync();
                     await LoadOrderRequestProductsAsync();
                     await LoadCheckoutOptionsAsync(customer);
-                    return View("NewOrderRequest", model);
+                    return isGuest ? View("GuestCheckout", guestModel!) : View("NewOrderRequest", model);
                 }
 
                 totalAmount = model.Lines.Sum(line =>
@@ -424,7 +562,7 @@ public sealed class CustomerPortalController : Controller
                         "The current basket total must be between BDT 10.00 and BDT 500,000.00.");
                     await LoadOrderRequestProductsAsync();
                     await LoadCheckoutOptionsAsync(customer);
-                    return View("NewOrderRequest", model);
+                    return isGuest ? View("GuestCheckout", guestModel!) : View("NewOrderRequest", model);
                 }
 
                 var candidatesQuery = _db.Warehouses.AsNoTracking()
@@ -442,7 +580,7 @@ public sealed class CustomerPortalController : Controller
                     {
                         await tx.RollbackAsync();
                         TempData["ErrorMessage"] = "Choose an available public pickup location.";
-                        return RedirectToAction(nameof(NewOrderRequest));
+                        return await ReturnCheckoutErrorAsync();
                     }
                     candidatesQuery = candidatesQuery.Where(x => x.Code == model.PickupLocationCode);
                 }
@@ -454,7 +592,7 @@ public sealed class CustomerPortalController : Controller
                     TempData["ErrorMessage"] = isPickup
                         ? "No public pickup locations are currently available."
                         : "No active warehouse is available for delivery.";
-                    return RedirectToAction(nameof(NewOrderRequest));
+                    return await ReturnCheckoutErrorAsync();
                 }
 
                 CheckoutWarehousePlan? selectedPlan = null;
@@ -473,7 +611,7 @@ public sealed class CustomerPortalController : Controller
                     TempData["ErrorMessage"] = isPickup
                         ? "The selected pickup branch does not have enough available stock for every item. Choose another branch or adjust quantities."
                         : "No single warehouse currently has enough available stock for every item in your basket.";
-                    return RedirectToAction(nameof(NewOrderRequest));
+                    return await ReturnCheckoutErrorAsync();
                 }
 
                 var selectedWarehouse = selectedPlan.Warehouse;
@@ -482,7 +620,7 @@ public sealed class CustomerPortalController : Controller
                 {
                     await tx.RollbackAsync();
                     TempData["ErrorMessage"] = "Your customer credit settings are invalid. Contact the business before checkout.";
-                    return RedirectToAction(nameof(NewOrderRequest));
+                    return await ReturnCheckoutErrorAsync();
                 }
 
                 var customerLedgerRows = await _db.AccountEntries.AsNoTracking()
@@ -496,7 +634,7 @@ public sealed class CustomerPortalController : Controller
                 {
                     await tx.RollbackAsync();
                     TempData["ErrorMessage"] = "Your existing balance is above the configured credit limit. Please contact the business before placing another order.";
-                    return RedirectToAction(nameof(NewOrderRequest));
+                    return await ReturnCheckoutErrorAsync();
                 }
 
                 // Refuse automatic online checkout when the current warehouse WAC
@@ -514,7 +652,7 @@ public sealed class CustomerPortalController : Controller
                     {
                         await tx.RollbackAsync();
                         TempData["ErrorMessage"] = $"The current price for {products[line.ProductId].Name} requires staff approval before online checkout. Please contact the business.";
-                        return RedirectToAction(nameof(NewOrderRequest));
+                        return await ReturnCheckoutErrorAsync();
                     }
                 }
 
@@ -821,14 +959,14 @@ public sealed class CustomerPortalController : Controller
                 await _db.SaveChangesAsync();
                 await tx.CommitAsync();
             }
-            catch (Exception exception)
+            catch
             {
                 await tx.RollbackAsync();
                 _db.ChangeTracker.Clear();
                 ModelState.AddModelError(string.Empty, "Checkout could not reserve stock. No sale or payment was created. Please refresh and try again.");
                 await LoadOrderRequestProductsAsync();
                 await LoadCheckoutOptionsAsync(customer);
-                return View("NewOrderRequest", model);
+                return isGuest ? View("GuestCheckout", guestModel!) : View("NewOrderRequest", model);
             }
         }
 
@@ -855,7 +993,7 @@ public sealed class CustomerPortalController : Controller
             await _checkoutReservations.ReleaseForSaleAsync(
                 saleId, "SSLCommerz could not initialize the checkout session.", "Failed");
             TempData["ErrorMessage"] = init.FailedReason ?? "Could not start the SSLCommerz checkout page. Reserved stock was released.";
-            return RedirectToAction(nameof(NewOrderRequest));
+            return await ReturnCheckoutErrorAsync();
         }
 
         var initialEvent = await _db.PaymentSettlementEvents.SingleAsync(x =>
@@ -863,8 +1001,8 @@ public sealed class CustomerPortalController : Controller
         initialEvent.EvidenceReference = init.SessionKey;
         await _db.SaveChangesAsync();
         return Redirect(init.GatewayPageUrl);
+    
     }
-
 
     private async Task LoadCheckoutOptionsAsync(Customer customer)
     {

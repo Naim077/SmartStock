@@ -8,7 +8,7 @@
         <div>
             <span class="eyebrow">PAYMENTS &amp; SSLCOMMERZ</span>
             <h1>Payments</h1>
-            <p class="page-description">Track verified customer online payments, counter receipts, supplier settlements and refund obligations.</p>
+            <p class="page-description">Manage customer collections, SSLCommerz checkout, counter receipts and supplier settlements.</p>
         </div>
         <div class="page-actions">
             @if (User.IsInRole("Owner") || User.IsInRole("Manager"))
@@ -19,7 +19,11 @@
                 </form>
                 <a asp-action="Refunds" class="button button-secondary">Refund obligations</a>
             }
-            <a asp-controller="Payment" asp-action="RecordCustomerReceipt" class="button button-primary">Record customer receipt</a>
+            <a asp-controller="Payment" asp-action="RecordCustomerReceipt" class="button button-secondary">Record counter receipt</a>
+            @if (User.IsInRole("Sales Staff"))
+            {
+                <a asp-controller="Sales" asp-action="Index" class="button button-primary">Collect invoice payment</a>
+            }
             @if (User.IsInRole("Owner"))
             {
                 <a asp-controller="Payment" asp-action="RecordCustomerOpeningReceipt" class="button button-secondary">Settle opening customer debt</a>

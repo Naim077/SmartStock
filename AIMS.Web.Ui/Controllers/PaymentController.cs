@@ -194,8 +194,10 @@ public class PaymentController : Controller
             return RedirectToAction(nameof(RecordSupplierPayment), new { supplierId = purchaseOrder.SupplierId });
         }
 
-        if (User.IsInRole("Sales Staff") && !saleId.HasValue)
-            return Forbid();
+        // Every hosted staff payment must settle a specific posted invoice.
+        // General counter/opening receipts use their dedicated manual posting workflows.
+        if (!saleId.HasValue)
+            return RedirectToAction("Index", "Sales");
 
         var model = new InitiatePaymentViewModel
         {
@@ -207,27 +209,43 @@ public class PaymentController : Controller
         if (saleId.HasValue)
         {
             var sale = await _db.Sales.AsNoTracking().SingleOrDefaultAsync(x => x.DocumentId == saleId.Value);
-            if (sale != null)
-            {
-                var saleDocument = await _db.Documents.AsNoTracking()
-                    .SingleOrDefaultAsync(x => x.DocumentId == sale.DocumentId);
-                if (saleDocument == null)
-                    return NotFound();
-                if (saleDocument.Status != "Posted")
-                    return BadRequest("Online payment is available only for posted invoices.");
-                if (User.IsInRole("Sales Staff") && saleDocument.CreatedByUserId != CurrentUserId())
-                    return Forbid();
+            if (sale == null)
+                return NotFound();
 
-                var customer = await _customerFacade.GetCustomerByIdAsync(sale.CustomerId);
-                model.SaleId = sale.DocumentId;
-                model.CustomerId = sale.CustomerId;
-                model.Amount = Math.Min(sale.TotalAmount, 500000m);
-                model.ProductName = $"SmartStock Sale #{sale.DocumentId}";
-                model.PayerName = customer?.Name ?? sale.CustomerNameSnapshot;
-                model.PayerEmail = customer?.Email ?? string.Empty;
-                model.PayerPhone = customer?.Phone ?? string.Empty;
-                model.PayerAddress = customer?.Address;
+            var saleDocument = await _db.Documents.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.DocumentId == sale.DocumentId);
+            if (saleDocument == null)
+                return NotFound();
+            if (saleDocument.Status != "Posted")
+                return BadRequest("Online payment is available only for posted invoices.");
+            if (User.IsInRole("Sales Staff") && saleDocument.CreatedByUserId != CurrentUserId())
+                return Forbid();
+
+            if (User.IsInRole("Manager"))
+            {
+                var actor = CurrentUserId();
+                var allowed = actor == Guid.Empty
+                    ? new HashSet<long>()
+                    : (await _warehouseFacade.GetAssignedWarehouseIdsAsync(actor)).ToHashSet();
+                if (!allowed.Contains(sale.WarehouseId))
+                    return Forbid();
             }
+
+            var customer = await _customerFacade.GetCustomerByIdAsync(sale.CustomerId);
+            var due = await _manualPaymentPostingService.GetCustomerInvoiceDueAsync(sale.DocumentId);
+            if (due <= 0m)
+                return Conflict("This invoice has no outstanding balance.");
+            if (due < 10m)
+                return BadRequest("SSLCommerz requires a minimum payment of BDT 10.00. Use a manual receipt for smaller balances.");
+
+            model.SaleId = sale.DocumentId;
+            model.CustomerId = sale.CustomerId;
+            model.Amount = Math.Min(due, 500000m);
+            model.ProductName = $"SmartStock invoice {saleDocument.DocumentNo ?? sale.DocumentId.ToString()}";
+            model.PayerName = customer?.Name ?? sale.CustomerNameSnapshot;
+            model.PayerEmail = customer?.Email ?? string.Empty;
+            model.PayerPhone = customer?.Phone ?? string.Empty;
+            model.PayerAddress = customer?.Address;
         }
 
         await LoadFormOptionsAsync();
@@ -250,8 +268,8 @@ public class PaymentController : Controller
             (model.PaymentKind != "CustomerReceipt" || !model.SaleId.HasValue))
             return Forbid();
 
-        if (model.PaymentKind == "CustomerReceipt" && !model.SaleId.HasValue)
-            ModelState.AddModelError(nameof(model.SaleId), "Select the posted invoice this receipt will settle.");
+        if (!model.SaleId.HasValue)
+            return Forbid();
 
         if (model.PaymentKind == "CustomerReceipt" && model.SaleId.HasValue)
         {
@@ -264,6 +282,35 @@ public class PaymentController : Controller
                 return Forbid();
             if (User.IsInRole("Sales Staff") && saleDocument.CreatedByUserId != CurrentUserId())
                 return Forbid();
+            if (User.IsInRole("Manager"))
+            {
+                var actor = CurrentUserId();
+                var assigned = actor == Guid.Empty
+                    ? new HashSet<long>()
+                    : (await _warehouseFacade.GetAssignedWarehouseIdsAsync(actor)).ToHashSet();
+                if (!assigned.Contains(sale.WarehouseId))
+                    return Forbid();
+            }
+
+            // Never trust a posted form amount. Derive the current invoice due on the server.
+            var due = await _manualPaymentPostingService.GetCustomerInvoiceDueAsync(sale.DocumentId);
+            if (due <= 0m)
+                return Conflict("This invoice has no outstanding balance.");
+            if (model.Amount > due || due > 500000m && model.Amount > 500000m)
+                ModelState.AddModelError(nameof(model.Amount), $"Payment cannot exceed the current invoice due of BDT {due:N2}.");
+            if (model.Amount > 500000m)
+                ModelState.AddModelError(nameof(model.Amount), "SSLCommerz supports a maximum payment of BDT 500,000.00 per transaction.");
+
+            var customer = await _customerFacade.GetCustomerByIdAsync(sale.CustomerId);
+            if (customer == null)
+                return Forbid();
+            // The customer and transaction description are authoritative invoice data.
+            model.CustomerId = sale.CustomerId;
+            model.PayerName = customer.Name;
+            model.PayerEmail = customer.Email ?? string.Empty;
+            model.PayerPhone = customer.Phone ?? string.Empty;
+            model.PayerAddress = customer.Address;
+            model.ProductName = $"SmartStock invoice {saleDocument.DocumentNo ?? sale.DocumentId.ToString()}";
         }
 
         if (!ValidationRules.IsValidEmail(model.PayerEmail))
@@ -699,6 +746,10 @@ public class PaymentController : Controller
         }
 
         var isCustomerPortalPayment = await IsCustomerPortalPaymentAsync(payment, doc);
+        var isGuestCheckout = await IsGuestCheckoutPaymentAsync(payment);
+        var guestInvoiceNumber = isGuestCheckout
+            ? await GetInvoiceNumberAsync(payment?.AppliedToSaleId)
+            : null;
 
         var validation = await _sslCommerz.ValidatePaymentAsync(valId);
         var amountMatches = Math.Abs(validation.Amount - payment.Amount) <= 0.01m;
@@ -713,6 +764,9 @@ public class PaymentController : Controller
                 var posted = await _customerPaymentPostingService.PostValidatedPaymentAsync(
                     payment.DocumentId, validation.Amount, validation.Currency, tranId,
                     validation.RiskLevel, validation.ValId ?? validation.BankTransactionId ?? validation.CardType);
+                var invoiceNumberAfterPosting = isGuestCheckout
+                    ? await GetInvoiceNumberAsync(payment.AppliedToSaleId)
+                    : null;
 
                 return View("Result", new PaymentResultViewModel
                 {
@@ -726,7 +780,9 @@ public class PaymentController : Controller
                     Currency = doc.CurrencyCode,
                     PaymentDocumentId = doc.DocumentId,
                     SaleId = payment.AppliedToSaleId,
-                    IsCustomerPortalPayment = isCustomerPortalPayment
+                    IsCustomerPortalPayment = isCustomerPortalPayment,
+                    IsGuestCheckout = isGuestCheckout,
+                    InvoiceNumber = invoiceNumberAfterPosting
                 });
             }
 
@@ -749,7 +805,9 @@ public class PaymentController : Controller
                 Currency = doc.CurrencyCode,
                 PaymentDocumentId = doc.DocumentId,
                 SaleId = payment.AppliedToSaleId,
-                IsCustomerPortalPayment = isCustomerPortalPayment
+                IsCustomerPortalPayment = isCustomerPortalPayment,
+                IsGuestCheckout = isGuestCheckout,
+                InvoiceNumber = guestInvoiceNumber
             });
         }
 
@@ -814,7 +872,9 @@ public class PaymentController : Controller
             Currency = doc.CurrencyCode,
             PaymentDocumentId = doc.DocumentId,
             SaleId = payment.AppliedToSaleId,
-            IsCustomerPortalPayment = isCustomerPortalPayment
+            IsCustomerPortalPayment = isCustomerPortalPayment,
+            IsGuestCheckout = isGuestCheckout,
+            InvoiceNumber = guestInvoiceNumber
         });
     }
 
@@ -832,6 +892,10 @@ public class PaymentController : Controller
         var doc = payment == null ? null : await _db.Documents.SingleOrDefaultAsync(x => x.DocumentId == payment.DocumentId);
 
         var isCustomerPortalPayment = await IsCustomerPortalPaymentAsync(payment, doc);
+        var isGuestCheckout = await IsGuestCheckoutPaymentAsync(payment);
+        var guestInvoiceNumber = isGuestCheckout
+            ? await GetInvoiceNumberAsync(payment?.AppliedToSaleId)
+            : null;
 
         if (payment != null && doc != null &&
             (doc.Status == "Pending" || doc.Status == "Initiated"))
@@ -868,7 +932,9 @@ public class PaymentController : Controller
             Currency = doc?.CurrencyCode ?? "BDT",
             PaymentDocumentId = doc?.DocumentId,
             SaleId = payment?.AppliedToSaleId,
-            IsCustomerPortalPayment = isCustomerPortalPayment
+            IsCustomerPortalPayment = isCustomerPortalPayment,
+            IsGuestCheckout = isGuestCheckout,
+            InvoiceNumber = guestInvoiceNumber
         });
     }
 
@@ -885,6 +951,10 @@ public class PaymentController : Controller
         var doc = payment == null ? null : await _db.Documents.SingleOrDefaultAsync(x => x.DocumentId == payment.DocumentId);
 
         var isCustomerPortalPayment = await IsCustomerPortalPaymentAsync(payment, doc);
+        var isGuestCheckout = await IsGuestCheckoutPaymentAsync(payment);
+        var guestInvoiceNumber = isGuestCheckout
+            ? await GetInvoiceNumberAsync(payment?.AppliedToSaleId)
+            : null;
 
         if (payment != null && doc != null &&
             (doc.Status == "Pending" || doc.Status == "Initiated"))
@@ -918,7 +988,9 @@ public class PaymentController : Controller
             Currency = doc?.CurrencyCode ?? "BDT",
             PaymentDocumentId = doc?.DocumentId,
             SaleId = payment?.AppliedToSaleId,
-            IsCustomerPortalPayment = isCustomerPortalPayment
+            IsCustomerPortalPayment = isCustomerPortalPayment,
+            IsGuestCheckout = isGuestCheckout,
+            InvoiceNumber = guestInvoiceNumber
         });
     }
 
@@ -1013,6 +1085,32 @@ public class PaymentController : Controller
 
         return await _db.Customers.AsNoTracking().AnyAsync(x =>
             x.CustomerId == customerId && x.UserId == document.CreatedByUserId);
+    }
+
+    private async Task<bool> IsGuestCheckoutPaymentAsync(Payment? payment)
+    {
+        if (payment?.CustomerId is not long customerId ||
+            payment.AppliedToSaleId is not long saleId ||
+            !await _checkoutReservations.IsCheckoutSaleAsync(saleId))
+            return false;
+
+        // Guest orders use an ordinary customer record with no linked Identity login.
+        return await _db.Customers.AsNoTracking().AnyAsync(x =>
+            x.CustomerId == customerId && x.UserId == null);
+    }
+
+    private async Task<string?> GetInvoiceNumberAsync(long? saleId)
+    {
+        if (!saleId.HasValue)
+            return null;
+
+        var document = await _db.Documents.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.DocumentId == saleId.Value);
+        return document == null
+            ? $"INV-{saleId.Value}"
+            : string.IsNullOrWhiteSpace(document.DocumentNo)
+                ? $"INV-{saleId.Value}"
+                : document.DocumentNo;
     }
 
     private async Task AppendSettlementEventAsync(

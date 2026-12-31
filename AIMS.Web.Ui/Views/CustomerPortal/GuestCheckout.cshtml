@@ -1,0 +1,272 @@
+@model AIMS.Web.Ui.Models.GuestCheckoutEntryViewModel
+@using AIMS.Web.Ui.Models
+@using System.Globalization
+@{
+    ViewData["Title"] = "Guest checkout";
+    Layout = "_Layout";
+    var products = (List<CustomerPortalProductViewModel>)ViewBag.Products;
+}
+<main class="main-content customer-storefront customer-order-page" id="main-content">
+    <section class="store-order-heading">
+        <div>
+            <a asp-controller="Home" asp-action="Index" class="storefront-back-link"><svg class="icon" aria-hidden="true"><use href="#i-arrow-left"></use></svg> Back to SmartStock</a>
+            <span class="eyebrow">SECURE GUEST CHECKOUT</span>
+            <h1>Checkout without an account</h1>
+            <p class="page-description">No registration or sign-in is needed. Add your contact details, choose delivery or pickup, and pay securely.</p>
+        </div>
+        <a asp-controller="Account" asp-action="Login" class="button button-secondary">Customer sign in</a>
+    </section>
+
+    <ol class="order-progress" aria-label="Checkout steps">
+        <li class="is-current"><span>1</span><div><strong>Your basket</strong><small>Choose products</small></div></li>
+        <li><span>2</span><div><strong>Fulfilment</strong><small>Delivery or pickup</small></div></li>
+        <li><span>3</span><div><strong>Secure payment</strong><small>SSLCommerz</small></div></li>
+    </ol>
+
+    <div asp-validation-summary="ModelOnly" class="validation-summary" role="alert"></div>
+
+    <div class="customer-order-layout">
+        <form asp-action="StartGuestCheckout" method="post" class="card customer-order-form" id="order-request-form">
+            @Html.AntiForgeryToken()
+            <input asp-for="RequestKey" type="hidden" />
+            <div class="card-header customer-order-card-header">
+                <div><span class="eyebrow">GUEST ORDER</span><h2 class="card-title">Your details and basket</h2></div>
+                <span class="storefront-line-limit">Up to 100 products</span>
+            </div>
+            <div class="card-body customer-order-card-body">
+                <section class="checkout-fulfilment" aria-labelledby="guest-contact-heading">
+                    <div>
+                        <span class="eyebrow">NO ACCOUNT REQUIRED</span>
+                        <h3 id="guest-contact-heading">Your contact details</h3>
+                        <p class="form-hint">We use these details for the payment gateway and order record only. They do not create a login account.</p>
+                    </div>
+                    <div class="form-grid">
+                        <div class="form-field">
+                            <label asp-for="CustomerName">Full name</label>
+                            <input asp-for="CustomerName" autocomplete="name" maxlength="200" placeholder="Enter your full name" required />
+                            <span asp-validation-for="CustomerName" class="text-danger"></span>
+                        </div>
+                        <div class="form-field">
+                            <label asp-for="Email">Email address</label>
+                            <input asp-for="Email" type="email" autocomplete="email" maxlength="256" placeholder="name@example.com" required />
+                            <span asp-validation-for="Email" class="text-danger"></span>
+                        </div>
+                        <div class="form-field">
+                            <label asp-for="Phone">Mobile number</label>
+                            <input asp-for="Phone" type="tel" inputmode="numeric" autocomplete="tel" maxlength="11" minlength="11" placeholder="01712345678" required />
+                            <span asp-validation-for="Phone" class="text-danger"></span>
+                        </div>
+                        <div class="form-field">
+                            <label asp-for="BillingAddress">Billing / contact address</label>
+                            <textarea asp-for="BillingAddress" rows="2" maxlength="500" autocomplete="street-address" placeholder="Enter your address" required></textarea>
+                            <span asp-validation-for="BillingAddress" class="text-danger"></span>
+                        </div>
+                    </div>
+                    <div aria-hidden="true" style="position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden">
+                        <label asp-for="Website">Leave this field empty</label>
+                        <input asp-for="Website" tabindex="-1" autocomplete="off" />
+                    </div>
+                </section>
+                <section class="checkout-fulfilment" aria-labelledby="fulfilment-heading">
+                    <div>
+                        <span class="eyebrow">HOW SHOULD WE FULFIL YOUR ORDER?</span>
+                        <h3 id="fulfilment-heading">Delivery or branch pickup</h3>
+                        <p class="form-hint">For delivery SmartStock selects a warehouse with enough stock. For pickup, only published pickup branches are shown.</p>
+                    </div>
+                    <div class="checkout-fulfilment-options">
+                        <label class="checkout-choice" for="fulfilment-delivery">
+                            <input id="fulfilment-delivery" type="radio" name="FulfilmentType" value="Delivery" checked="@(Model.FulfilmentType == "Delivery")" />
+                            <span><strong>Home delivery</strong><small>SmartStock selects the fulfilment warehouse automatically.</small></span>
+                        </label>
+                        <label class="checkout-choice" for="fulfilment-pickup">
+                            <input id="fulfilment-pickup" type="radio" name="FulfilmentType" value="Pickup" checked="@(Model.FulfilmentType == "Pickup")" />
+                            <span><strong>Pick up from a branch</strong><small>Choose a public pickup location.</small></span>
+                        </label>
+                    </div>
+                    <div id="delivery-address-field" class="form-field">
+                        <label for="delivery-address">Delivery address</label>
+                        <textarea id="delivery-address" name="DeliveryAddress" rows="3" maxlength="500" placeholder="Enter the address where your order should be delivered">@Model.DeliveryAddress</textarea>
+                    </div>
+                    <div id="pickup-location-field" class="form-field" hidden>
+                        <label for="pickup-location-code">Pickup branch</label>
+                        <select id="pickup-location-code" name="PickupLocationCode">
+                            <option value="">Choose a pickup branch</option>
+                            @foreach (var location in (List<CustomerPickupLocationViewModel>)ViewBag.PickupLocations)
+                            {
+                                <option value="@location.Code" selected="@(Model.PickupLocationCode == location.Code)">@location.Name — @location.Address</option>
+                            }
+                        </select>
+                    </div>
+                </section>
+                <div id="order-lines" class="customer-order-lines">
+                    @for (var i = 0; i < Model.Lines.Count; i++)
+                    {
+                        <div class="customer-order-line">
+                            <div class="form-field">
+                                <label for="order-product-@i">Product</label>
+                                <select id="order-product-@i" name="Lines[@i].ProductId" required>
+                                    <option value="">Choose a product</option>
+                                    @foreach (var p in products)
+                                    {
+                                        <option value="@p.ProductId" data-price="@p.SellingPrice.ToString(CultureInfo.InvariantCulture)" selected="@(Model.Lines[i].ProductId == p.ProductId)">@p.Name — ৳ @p.SellingPrice.ToString("N2") / @p.Unit</option>
+                                    }
+                                </select>
+                                <input type="hidden" class="displayed-price" name="Lines[@i].DisplayedUnitPrice" value="@(products.FirstOrDefault(p => p.ProductId == Model.Lines[i].ProductId)?.SellingPrice.ToString(CultureInfo.InvariantCulture) ?? "0")" />
+                            </div>
+                            <div class="form-field customer-order-quantity">
+                                <label for="order-quantity-@i">Quantity</label>
+                                <input id="order-quantity-@i" name="Lines[@i].Quantity" type="number" min="0.0001" step="0.0001" value="@Model.Lines[i].Quantity.ToString(CultureInfo.InvariantCulture)" required />
+                            </div>
+                            <button type="button" class="button button-secondary remove-line" aria-label="Remove product line">
+                                <svg class="icon" aria-hidden="true"><use href="#i-trash"></use></svg><span>Remove</span>
+                            </button>
+                        </div>
+                    }
+                </div>
+                <template id="order-line-template">
+                    <div class="customer-order-line">
+                        <div class="form-field">
+                            <label for="order-product-__index__">Product</label>
+                            <select id="order-product-__index__" name="Lines[__index__].ProductId" required>
+                                <option value="">Choose a product</option>
+                                @foreach (var p in products)
+                                {
+                                    <option value="@p.ProductId" data-price="@p.SellingPrice.ToString(CultureInfo.InvariantCulture)">@p.Name — ৳ @p.SellingPrice.ToString("N2") / @p.Unit</option>
+                                }
+                            </select>
+                            <input type="hidden" class="displayed-price" name="Lines[__index__].DisplayedUnitPrice" value="0" />
+                        </div>
+                        <div class="form-field customer-order-quantity">
+                            <label for="order-quantity-__index__">Quantity</label>
+                            <input id="order-quantity-__index__" name="Lines[__index__].Quantity" type="number" min="0.0001" step="0.0001" value="1" required />
+                        </div>
+                        <button type="button" class="button button-secondary remove-line">
+                            <svg class="icon" aria-hidden="true"><use href="#i-trash"></use></svg><span>Remove</span>
+                        </button>
+                    </div>
+                </template>
+                <button type="button" id="add-order-line" class="button button-secondary customer-add-line">
+                    <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg> Add another product
+                </button>
+            </div>
+            <div class="card-footer customer-order-submit">
+                <div><strong>Ready to pay?</strong><p>No account is created. Stock is reserved for 30 minutes while you complete secure payment.</p></div>
+                <button type="submit" class="button button-primary">Place order and pay securely <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg></button>
+            </div>
+        </form>
+
+        <aside class="customer-order-aside">
+            <section class="card customer-order-summary">
+                <span class="eyebrow">CHECKOUT SUMMARY</span>
+                <h2>Review your basket.</h2>
+                <div class="order-summary-metric"><span>Selected products</span><strong id="order-line-count">0</strong></div>
+                <div class="order-summary-total"><span>Indicative total</span><strong id="order-estimated-total">৳ 0.00</strong></div>
+                <p class="order-summary-caption">This is an estimate. Current prices and available stock are checked again before reservation. Your guest contact details are not login credentials.</p>
+                <div class="order-summary-divider"></div>
+                <div class="order-summary-benefit"><span><svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg></span><div><strong>Price and stock validation</strong><p>Prices and batch availability are checked again on the server.</p></div></div>
+                <div class="order-summary-benefit"><span><svg class="icon" aria-hidden="true"><use href="#i-box"></use></svg></span><div><strong>Temporary stock reservation</strong><p>Reserved stock is released automatically if payment fails or expires.</p></div></div>
+            </section>
+            <a asp-controller="Account" asp-action="Login" class="customer-order-continue-link">Already have a SmartStock account? Sign in</a>
+        </aside>
+    </div>
+</main>
+@section Styles {
+    <link rel="stylesheet" href="~/css/customer-storefront.css" asp-append-version="true" />
+}
+@section Scripts {
+<script>
+(() => {
+    const list = document.getElementById('order-lines');
+    const template = document.getElementById('order-line-template');
+    const add = document.getElementById('add-order-line');
+    const lineCount = document.getElementById('order-line-count');
+    const estimate = document.getElementById('order-estimated-total');
+    if (!list || !template || !add) return;
+
+    const maximum = 100;
+    let index = list.querySelectorAll('.customer-order-line').length;
+
+    const updateSummary = () => {
+        let count = 0;
+        let total = 0;
+        list.querySelectorAll('.customer-order-line').forEach(row => {
+            const select = row.querySelector('select');
+            const quantityInput = row.querySelector('input[type="number"]');
+            const quantity = Number(quantityInput?.value || 0);
+            const displayedPrice = select?.selectedOptions?.[0]?.dataset.price || '0';
+            const priceInput = row.querySelector('.displayed-price');
+            if (priceInput) priceInput.value = displayedPrice;
+            const price = Number(displayedPrice);
+            if (select?.value && quantity > 0) {
+                count++;
+                total += quantity * price;
+            }
+        });
+        if (lineCount) lineCount.textContent = String(count);
+        if (estimate) estimate.textContent = '৳ ' + total.toLocaleString('en-BD', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        add.disabled = list.querySelectorAll('.customer-order-line').length >= maximum;
+    };
+
+    const reindex = () => {
+        list.querySelectorAll('.customer-order-line').forEach((row, i) => {
+            row.querySelectorAll('[name]').forEach(input => {
+                input.name = input.name.replace(/Lines\[\d+\]/, 'Lines[' + i + ']');
+            });
+        });
+        index = list.querySelectorAll('.customer-order-line').length;
+        updateSummary();
+    };
+
+    add.addEventListener('click', () => {
+        if (list.querySelectorAll('.customer-order-line').length >= maximum) return;
+        const html = template.innerHTML.replaceAll('__index__', String(index));
+        list.insertAdjacentHTML('beforeend', html);
+        index++;
+        updateSummary();
+        list.querySelector('.customer-order-line:last-child select')?.focus();
+    });
+
+    list.addEventListener('input', updateSummary);
+    list.addEventListener('change', updateSummary);
+    list.addEventListener('click', event => {
+        const button = event.target.closest('.remove-line');
+        if (!button) return;
+        const rows = list.querySelectorAll('.customer-order-line');
+        if (rows.length === 1) {
+            rows[0].querySelector('select').value = '';
+            rows[0].querySelector('input').value = '1';
+        } else {
+            button.closest('.customer-order-line').remove();
+        }
+        reindex();
+    });
+
+    updateSummary();
+})();
+
+(() => {
+    const deliveryRadio = document.getElementById('fulfilment-delivery');
+    const pickupRadio = document.getElementById('fulfilment-pickup');
+    const addressField = document.getElementById('delivery-address-field');
+    const pickupField = document.getElementById('pickup-location-field');
+    const addressInput = document.getElementById('delivery-address');
+    const pickupSelect = document.getElementById('pickup-location-code');
+    const toggleFulfilment = () => {
+        const isDelivery = deliveryRadio?.checked === true;
+        if (addressField) addressField.hidden = !isDelivery;
+        if (pickupField) pickupField.hidden = isDelivery;
+        if (addressInput) addressInput.required = isDelivery;
+        if (pickupSelect) {
+            pickupSelect.required = !isDelivery;
+            // Disabled controls are omitted from form submission, so delivery never
+            // sends a pickup branch code to the server.
+            pickupSelect.disabled = isDelivery;
+            if (isDelivery) pickupSelect.value = '';
+        }
+    };
+    deliveryRadio?.addEventListener('change', toggleFulfilment);
+    pickupRadio?.addEventListener('change', toggleFulfilment);
+    toggleFulfilment();
+})();
+</script>
+}
