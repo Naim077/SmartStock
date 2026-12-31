@@ -93,19 +93,33 @@ public sealed class InventoryWorkflowController : Controller
 
     [HttpGet]
     [Authorize(Roles = "Owner,Manager,Storekeeper")]
-    public async Task<IActionResult> PurchaseOrders()
+    public async Task<IActionResult> PurchaseOrders(int page = 1)
     {
         var allowed = await AllowedWarehouseIdsAsync();
         var storekeeperView = User.IsInRole("Storekeeper");
-        var rows = await (
-            from po in _db.PurchaseOrders
-            join document in _db.Documents on po.DocumentId equals document.DocumentId
+        var query =
+            from po in _db.PurchaseOrders.AsNoTracking()
+            join document in _db.Documents.AsNoTracking() on po.DocumentId equals document.DocumentId
             where allowed.Contains(po.WarehouseId) &&
                   (!storekeeperView || document.Status == "Approved" || document.Status == "PartiallyReceived")
-            orderby po.DocumentId descending
-            select po)
+            select po;
+        const int pageSize = 15;
+        var totalRows = await query.CountAsync();
+        var totalPages = Math.Max(1, (int)Math.Ceiling(totalRows / (double)pageSize));
+        page = Math.Clamp(page, 1, totalPages);
+        var rows = await query.OrderByDescending(x => x.DocumentId)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
             .ToListAsync();
 
+        ViewBag.Pagination = new PaginationViewModel
+        {
+            Page = page,
+            PageSize = pageSize,
+            TotalItems = totalRows,
+            Controller = "InventoryWorkflow",
+            Action = nameof(PurchaseOrders)
+        };
         var ids = rows.Select(x => x.DocumentId).ToArray();
         ViewBag.Documents = await _db.Documents
             .Where(x => ids.Contains(x.DocumentId))
@@ -572,16 +586,31 @@ public sealed class InventoryWorkflowController : Controller
 
     [HttpGet]
     [Authorize(Roles = "Owner,Manager,Storekeeper")]
-    public async Task<IActionResult> Receipts()
+    public async Task<IActionResult> Receipts(int page = 1)
     {
         var allowed = await AllowedWarehouseIdsAsync();
-        var rows = await (
-            from receipt in _db.GoodsReceipts
-            join po in _db.PurchaseOrders on receipt.PurchaseOrderId equals po.DocumentId
+        var query =
+            from receipt in _db.GoodsReceipts.AsNoTracking()
+            join po in _db.PurchaseOrders.AsNoTracking() on receipt.PurchaseOrderId equals po.DocumentId
             where allowed.Contains(po.WarehouseId)
-            orderby receipt.DocumentId descending
-            select receipt).ToListAsync();
+            select receipt;
+        const int pageSize = 15;
+        var totalRows = await query.CountAsync();
+        var totalPages = Math.Max(1, (int)Math.Ceiling(totalRows / (double)pageSize));
+        page = Math.Clamp(page, 1, totalPages);
+        var rows = await query.OrderByDescending(x => x.DocumentId)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync();
 
+        ViewBag.Pagination = new PaginationViewModel
+        {
+            Page = page,
+            PageSize = pageSize,
+            TotalItems = totalRows,
+            Controller = "InventoryWorkflow",
+            Action = nameof(Receipts)
+        };
         var ids = rows.Select(x => x.DocumentId).ToArray();
         ViewBag.Documents = await _db.Documents
             .Where(x => ids.Contains(x.DocumentId))
@@ -855,31 +884,45 @@ public sealed class InventoryWorkflowController : Controller
 
     [HttpGet]
     [Authorize(Roles = "Owner,Manager,Sales Staff")]
-    public async Task<IActionResult> Sales()
+    public async Task<IActionResult> Sales(int page = 1)
     {
         var allowed = await AllowedWarehouseIdsAsync();
-        var rows = await _db.Sales
-            .Where(x => allowed.Contains(x.WarehouseId))
-            .OrderByDescending(x => x.DocumentId)
-            .ToListAsync();
-
-        var ids = rows.Select(x => x.DocumentId).ToArray();
-        var documents = await _db.Documents
-            .Where(x => ids.Contains(x.DocumentId))
-            .ToDictionaryAsync(x => x.DocumentId);
-
+        IQueryable<Sale> query = _db.Sales.AsNoTracking()
+            .Where(x => allowed.Contains(x.WarehouseId));
         if (User.IsInRole("Sales Staff"))
         {
             var actor = ActorId();
             if (actor == Guid.Empty)
                 return Forbid();
 
-            rows = rows.Where(x => documents.TryGetValue(x.DocumentId, out var document) &&
-                                   document.CreatedByUserId == actor).ToList();
-            ids = rows.Select(x => x.DocumentId).ToArray();
-            documents = documents.Where(x => ids.Contains(x.Key))
-                .ToDictionary(x => x.Key, x => x.Value);
+            query =
+                from sale in query
+                join document in _db.Documents.AsNoTracking() on sale.DocumentId equals document.DocumentId
+                where document.CreatedByUserId == actor
+                select sale;
         }
+
+        const int pageSize = 15;
+        var totalRows = await query.CountAsync();
+        var totalPages = Math.Max(1, (int)Math.Ceiling(totalRows / (double)pageSize));
+        page = Math.Clamp(page, 1, totalPages);
+        var rows = await query.OrderByDescending(x => x.DocumentId)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync();
+
+        var ids = rows.Select(x => x.DocumentId).ToArray();
+        var documents = await _db.Documents
+            .Where(x => ids.Contains(x.DocumentId))
+            .ToDictionaryAsync(x => x.DocumentId);
+        ViewBag.Pagination = new PaginationViewModel
+        {
+            Page = page,
+            PageSize = pageSize,
+            TotalItems = totalRows,
+            Controller = "InventoryWorkflow",
+            Action = nameof(Sales)
+        };
 
         ViewBag.Documents = documents;
         ViewBag.WarehouseNames = await _db.Warehouses
@@ -1090,13 +1133,12 @@ public sealed class InventoryWorkflowController : Controller
 
     [HttpGet]
     [Authorize(Roles = "Owner,Manager,Sales Staff")]
-    public async Task<IActionResult> Returns()
+    public async Task<IActionResult> Returns(int page = 1)
     {
         var allowed = await AllowedWarehouseIdsAsync();
-        var saleIds = await _db.Sales
+        IQueryable<long> saleIdsQuery = _db.Sales.AsNoTracking()
             .Where(x => allowed.Contains(x.WarehouseId))
-            .Select(x => x.DocumentId)
-            .ToArrayAsync();
+            .Select(x => x.DocumentId);
 
         if (User.IsInRole("Sales Staff"))
         {
@@ -1104,17 +1146,32 @@ public sealed class InventoryWorkflowController : Controller
             if (actor == Guid.Empty)
                 return Forbid();
 
-            saleIds = await _db.Documents
-                .Where(x => saleIds.Contains(x.DocumentId) && x.CreatedByUserId == actor)
-                .Select(x => x.DocumentId)
-                .ToArrayAsync();
+            saleIdsQuery =
+                from saleId in saleIdsQuery
+                join document in _db.Documents.AsNoTracking() on saleId equals document.DocumentId
+                where document.CreatedByUserId == actor
+                select saleId;
         }
 
-        var rows = await _db.SalesReturns
-            .Where(x => saleIds.Contains(x.OriginalSaleId))
-            .OrderByDescending(x => x.DocumentId)
+        var query = _db.SalesReturns.AsNoTracking()
+            .Where(x => saleIdsQuery.Contains(x.OriginalSaleId));
+        const int pageSize = 15;
+        var totalRows = await query.CountAsync();
+        var totalPages = Math.Max(1, (int)Math.Ceiling(totalRows / (double)pageSize));
+        page = Math.Clamp(page, 1, totalPages);
+        var rows = await query.OrderByDescending(x => x.DocumentId)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
             .ToListAsync();
 
+        ViewBag.Pagination = new PaginationViewModel
+        {
+            Page = page,
+            PageSize = pageSize,
+            TotalItems = totalRows,
+            Controller = "InventoryWorkflow",
+            Action = nameof(Returns)
+        };
         var ids = rows.Select(x => x.DocumentId).ToArray();
         ViewBag.Documents = await _db.Documents
             .Where(x => ids.Contains(x.DocumentId))
@@ -1293,19 +1350,34 @@ public sealed class InventoryWorkflowController : Controller
 
     [HttpGet]
     [Authorize(Roles = "Owner,Manager,Storekeeper")]
-    public async Task<IActionResult> Transfers()
+    public async Task<IActionResult> Transfers(int page = 1)
     {
         var allowed = await AllowedWarehouseIdsAsync();
-        var rows = await _db.StockChanges
+        var query = _db.StockChanges.AsNoTracking()
             .Where(x =>
                 x.ChangeKind == "Transfer" &&
                 x.WarehouseId.HasValue &&
                 x.DestinationWarehouseId.HasValue &&
                 allowed.Contains(x.WarehouseId.Value) &&
-                allowed.Contains(x.DestinationWarehouseId.Value))
-            .OrderByDescending(x => x.DocumentId)
+                allowed.Contains(x.DestinationWarehouseId.Value));
+        const int pageSize = 15;
+        var totalRows = await query.CountAsync();
+        var totalPages = Math.Max(1, (int)Math.Ceiling(totalRows / (double)pageSize));
+        page = Math.Clamp(page, 1, totalPages);
+        var rows = await query.OrderByDescending(x => x.DocumentId)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
             .ToListAsync();
 
+        ViewBag.TotalTransfers = totalRows;
+        ViewBag.Pagination = new PaginationViewModel
+        {
+            Page = page,
+            PageSize = pageSize,
+            TotalItems = totalRows,
+            Controller = "InventoryWorkflow",
+            Action = nameof(Transfers)
+        };
         var ids = rows.Select(x => x.DocumentId).ToArray();
         ViewBag.Documents = await _db.Documents
             .Where(x => ids.Contains(x.DocumentId))
@@ -1340,7 +1412,7 @@ public sealed class InventoryWorkflowController : Controller
 
     [HttpGet]
     [Authorize(Roles = "Owner,Manager")]
-    public async Task<IActionResult> Approvals()
+    public async Task<IActionResult> Approvals(int page = 1)
     {
         var allowed = await AllowedWarehouseIdsAsync();
         var rows = await _db.StockChanges
@@ -1364,7 +1436,23 @@ public sealed class InventoryWorkflowController : Controller
             .Select(g => g.Key)
             .ToHashSet();
 
-        rows = rows.Where(x => visible.Contains(x.DocumentId)).ToList();
+        var visibleRows = rows.Where(x => visible.Contains(x.DocumentId))
+            .OrderByDescending(x => x.DocumentId)
+            .ToList();
+        const int pageSize = 15;
+        var totalRows = visibleRows.Count;
+        var totalPages = Math.Max(1, (int)Math.Ceiling(totalRows / (double)pageSize));
+        page = Math.Clamp(page, 1, totalPages);
+        rows = visibleRows.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+
+        ViewBag.Pagination = new PaginationViewModel
+        {
+            Page = page,
+            PageSize = pageSize,
+            TotalItems = totalRows,
+            Controller = "InventoryWorkflow",
+            Action = nameof(Approvals)
+        };
         var docIds = rows.Select(x => x.DocumentId).ToArray();
         ViewBag.Documents = await _db.Documents
             .Where(x => docIds.Contains(x.DocumentId))
