@@ -1,5 +1,6 @@
 using AIMS.Facade;
 using AIMS.DataAccess;
+using AIMS.Entities;
 using AIMS.DataAccess.Implementation;
 using AIMS.Web.Ui.Options;
 using AIMS.Web.Ui.Services;
@@ -73,6 +74,17 @@ builder.Services.AddRateLimiter(options =>
             {
                 PermitLimit = 120,
                 Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+
+    options.AddPolicy("GuestCheckout", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            PartitionKey(context),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 12,
+                Window = TimeSpan.FromMinutes(15),
                 QueueLimit = 0,
                 AutoReplenishment = true
             }));
@@ -237,6 +249,58 @@ using (var scope = app.Services.CreateScope())
         {
             await roleManager.CreateAsync(new IdentityRole<Guid> { Name = roleName });
         }
+    }
+
+    // Guest checkout requires a persisted audit actor because posting and idempotency
+    // rows reference UserProfile. This account has no password and no application role;
+    // it is not a customer login and is never linked to a Customer record.
+    var userManager = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser<Guid>>>();
+    var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+    var guestActor = await userManager.FindByIdAsync(GuestCheckoutIdentity.ActorUserId.ToString());
+    if (guestActor == null)
+    {
+        guestActor = new IdentityUser<Guid>
+        {
+            Id = GuestCheckoutIdentity.ActorUserId,
+            UserName = GuestCheckoutIdentity.UserName,
+            LockoutEnabled = true,
+            LockoutEnd = DateTimeOffset.MaxValue
+        };
+        var createGuestActor = await userManager.CreateAsync(guestActor);
+        if (!createGuestActor.Succeeded)
+            throw new InvalidOperationException(
+                "The internal Guest Checkout audit identity could not be provisioned: " +
+                string.Join("; ", createGuestActor.Errors.Select(x => x.Description)));
+    }
+
+    var guestRoles = await userManager.GetRolesAsync(guestActor);
+    if (guestRoles.Count > 0)
+    {
+        var removeGuestRoles = await userManager.RemoveFromRolesAsync(guestActor, guestRoles);
+        if (!removeGuestRoles.Succeeded)
+            throw new InvalidOperationException("The Guest Checkout audit identity must not have application roles.");
+    }
+
+    var guestProfile = await db.UserProfiles.SingleOrDefaultAsync(
+        x => x.UserId == GuestCheckoutIdentity.ActorUserId);
+    if (guestProfile == null)
+    {
+        db.UserProfiles.Add(new UserProfile
+        {
+            UserId = GuestCheckoutIdentity.ActorUserId,
+            DisplayName = "Guest checkout service",
+            IsActive = false,
+            MustChangePassword = false,
+            CreatedUtc = DateTime.UtcNow
+        });
+        await db.SaveChangesAsync();
+    }
+    else if (guestProfile.IsActive)
+    {
+        // The actor is intentionally disabled for interactive sign-in.
+        guestProfile.IsActive = false;
+        guestProfile.DisplayName = "Guest checkout service";
+        await db.SaveChangesAsync();
     }
 }
 
