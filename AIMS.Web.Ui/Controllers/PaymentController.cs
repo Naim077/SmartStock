@@ -269,7 +269,13 @@ public class PaymentController : Controller
             return Forbid();
 
         if (model.PaymentKind == "CustomerReceipt" && !model.SaleId.HasValue)
-            ModelState.AddModelError(nameof(model.SaleId), "Select the posted invoice this receipt will settle.");
+        {
+            if (!(User.IsInRole("Owner") || User.IsInRole("Manager")))
+                return Forbid();
+
+            if (!model.CustomerId.HasValue)
+                ModelState.AddModelError(nameof(model.CustomerId), "Select a customer for this receipt.");
+        }
 
         if (model.PaymentKind == "CustomerReceipt" && model.SaleId.HasValue)
         {
