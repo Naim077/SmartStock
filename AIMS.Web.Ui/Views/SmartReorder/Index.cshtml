@@ -3,123 +3,309 @@
 @{
     ViewData["Title"] = "Smart Reorder";
     Layout = "_PrivateLayout";
+
     var products = (Dictionary<long, Product>)ViewBag.Products;
     var suppliers = (List<Supplier>)(ViewBag.Suppliers ?? new List<Supplier>());
     var warehouses = (List<Warehouse>)(ViewBag.Warehouses ?? new List<Warehouse>());
     var convertedIds = (HashSet<long>)(ViewBag.ConvertedIds ?? new HashSet<long>());
-    var statuses = Model.Select(x => x.Status).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().OrderBy(x => x).ToList();
+    var statuses = Model.Select(x => x.Status)
+        .Where(x => !string.IsNullOrWhiteSpace(x))
+        .Distinct()
+        .OrderBy(x => x)
+        .ToList();
+
+    var selectedStatus = ViewBag.SelectedStatus?.ToString() ?? "All";
+    var searchTerm = ViewBag.Search?.ToString() ?? string.Empty;
+    var proposedUnits = (decimal?)ViewBag.ProposedUnits ?? 0m;
+    var pendingReviewCount = (int?)ViewBag.PendingReviewCount ?? 0;
+    var estimatedCost = (decimal?)ViewBag.EstimatedCost ?? 0m;
 }
-<main class="main-content" id="main-content">
-    <section class="page-heading">
-        <div><span class="eyebrow">INVENTORY INTELLIGENCE</span><h1>Smart Reorder</h1><p class="page-description">Review generated replenishment suggestions, approve them into draft purchase orders, or reject them.</p></div>
-        <form asp-controller="SmartReorder" asp-action="Generate" method="post" class="page-actions">
-            @Html.AntiForgeryToken()
-            <button type="submit" class="button button-primary">Run Forecast</button>
-        </form>
-    </section>
-    @if (TempData["SuccessMessage"] != null) { <div class="notice notice-success">@TempData["SuccessMessage"]</div> }
-    @if (TempData["ErrorMessage"] != null) { <div class="notice notice-warning">@TempData["ErrorMessage"]</div> }
-    <section class="stats-grid">
-        <article class="stat-card"><div class="stat-label">Suggestions</div><div class="stat-value">@ViewBag.TotalSuggestions</div></article>
-        <article class="stat-card"><div class="stat-label">Suggested units</div><div class="stat-value">@(((decimal)ViewBag.ProposedUnits).ToString("N2"))</div></article>
-    </section>
-    <section class="card">
-        <div class="card-header"><h2 class="card-title">Reorder suggestions</h2>
-            <form method="get" asp-controller="SmartReorder" asp-action="Index" class="page-actions smart-filter-bar">
-                <select name="status"><option value="All">All statuses</option>
-                    @foreach (var status in statuses) { <option value="@status" selected="@(ViewBag.SelectedStatus?.ToString() == status)">@status</option> }
-                </select>
-                <button class="button button-secondary" type="submit">Filter</button>
+<main class="main-content smart-reorder-page" id="main-content">
+    <section class="smart-reorder-hero">
+        <div class="smart-reorder-hero-copy">
+            <span class="eyebrow">INVENTORY INTELLIGENCE</span>
+            <h1>Smart Reorder</h1>
+            <p class="page-description">Turn demand forecasts into clear replenishment decisions. Review stock signals, prepare purchase orders, and keep your inventory moving.</p>
+            <div class="smart-reorder-hero-meta">
+                <span><svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg> Forecast-driven recommendations</span>
+                <span><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg> Owner review workflow</span>
+            </div>
+        </div>
+        <div class="smart-reorder-hero-action">
+            <div class="smart-reorder-forecast-caption">
+                <strong>Refresh inventory outlook</strong>
+                <span>Generate the latest demand and reorder suggestions.</span>
+            </div>
+            <form asp-controller="SmartReorder" asp-action="Generate" method="post">
+                @Html.AntiForgeryToken()
+                <button type="submit" class="button button-primary smart-reorder-run-button">
+                    <svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg>
+                    Run forecast
+                </button>
             </form>
         </div>
-        <div class="table-wrap"><table class="data-table">
-            <thead><tr><th>Product</th><th>Generated</th><th>Status</th><th>Available</th><th>Reorder point</th><th>Suggested qty</th><th>Estimated cost</th><th>Decision / Action</th><th>Review note</th></tr></thead>
-            <tbody>
-            @if (!Model.Any()) { <tr><td colspan="9">No reorder suggestions have been generated yet.</td></tr> }
-            @foreach (var suggestion in Model)
-            {
-                products.TryGetValue(suggestion.ProductId, out var product);
-                var isApproved = string.Equals(suggestion.Status, "Approved", StringComparison.OrdinalIgnoreCase) || convertedIds.Contains(suggestion.SuggestionId);
-                var isRejected = string.Equals(suggestion.Status, "Rejected", StringComparison.OrdinalIgnoreCase);
-                var canOrder = !isApproved && !isRejected && (suggestion.SuggestedQuantity ?? 0m) > 0m;
-                var preferredSupplierId = suggestion.SupplierId ?? product?.PreferredSupplierId;
-                <tr>
-                    <td>@(product != null ? product.Name : $"Product #{suggestion.ProductId}")</td>
-                    <td>@suggestion.GeneratedUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
-                    <td>@suggestion.Status</td>
-                    <td>@suggestion.SaleableQuantity.ToString("N2")</td>
-                    <td>@(suggestion.EffectiveRop?.ToString("N2") ?? "—")</td>
-                    <td>@(suggestion.SuggestedQuantity?.ToString("N2") ?? "—")</td>
-                    <td>@(suggestion.EstimatedCost.HasValue ? $"BDT {suggestion.EstimatedCost.Value:N2}" : "—")</td>
-                    <td>
-                        @if (isApproved)
-                        {
-                            <a asp-controller="Purchase" asp-action="Index" class="button button-secondary">View POs</a>
-                        }
-                        else if (isRejected)
-                        {
-                            <small>Rejected</small>
-                        }
-                        else if (canOrder)
-                        {
-                            var unitLabel = !string.IsNullOrWhiteSpace(product?.BaseUnit) ? $" ({product.BaseUnit})" : "";
-                            <form asp-controller="SmartReorder" asp-action="ApproveToPurchase" asp-route-id="@suggestion.SuggestionId" method="post" style="display:flex;flex-direction:column;gap:0.45rem;margin-bottom:0.5rem;min-width:260px;">
-                                @Html.AntiForgeryToken()
-                                <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.4rem;">
-                                    <label style="display:flex;flex-direction:column;gap:0.15rem;font-size:0.75rem;color:#475569;font-weight:600;">
-                                        Supplier
-                                        <select name="supplierId" class="form-control" required>
-                                            @foreach (var s in suppliers)
-                                            {
-                                                <option value="@s.SupplierId" selected="@(preferredSupplierId == s.SupplierId)">@s.Name</option>
-                                            }
-                                        </select>
-                                    </label>
-                                    <label style="display:flex;flex-direction:column;gap:0.15rem;font-size:0.75rem;color:#475569;font-weight:600;">
-                                        Warehouse
-                                        <select name="warehouseId" class="form-control" required>
-                                            @foreach (var w in warehouses)
-                                            {
-                                                <option value="@w.WarehouseId">@w.Name</option>
-                                            }
-                                        </select>
-                                    </label>
-                                </div>
-                                <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:0.4rem;align-items:end;">
-                                    <label style="display:flex;flex-direction:column;gap:0.15rem;font-size:0.75rem;color:#475569;font-weight:600;">
-                                        Order qty@(unitLabel)
-                                        <input type="number" name="orderQuantity" step="0.01" min="0.01" value="@((suggestion.SuggestedQuantity ?? 1m).ToString("0.00"))" class="form-control" required />
-                                    </label>
-                                    <label style="display:flex;flex-direction:column;gap:0.15rem;font-size:0.75rem;color:#475569;font-weight:600;">
-                                        Unit cost (BDT)
-                                        <input type="number" name="unitCost" step="0.01" min="0" value="@((suggestion.ProposedUnitCost ?? product?.DefaultPurchaseUnitCost ?? 0m).ToString("0.00"))" class="form-control" required />
-                                    </label>
-                                    <button type="submit" class="button button-primary" style="white-space:nowrap;">Approve &amp; Create PO</button>
-                                </div>
-                            </form>
-                            <form asp-controller="SmartReorder" asp-action="Reject" asp-route-id="@suggestion.SuggestionId" method="post" style="display:flex;gap:0.4rem;min-width:260px;">
-                                @Html.AntiForgeryToken()
-                                <input name="outcomeReason" maxlength="1000" placeholder="Reject reason (optional)" class="form-control" />
-                                <button type="submit" class="button button-secondary">Reject</button>
-                            </form>
-                        }
-                        else
-                        {
-                            <small>No order needed</small>
-                        }
-                    </td>
-                    <td>
-                        @if (suggestion.OutcomeUtc.HasValue) { <small>Reviewed @suggestion.OutcomeUtc.Value.ToLocalTime().ToString("dd MMM yyyy")</small> }
-                        <form asp-controller="SmartReorder" asp-action="Review" asp-route-id="@suggestion.SuggestionId" method="post">
-                            @Html.AntiForgeryToken()
-                            <input name="outcomeReason" value="@suggestion.OutcomeReason" maxlength="1000" placeholder="Add review note" class="form-control" required />
-                            <button type="submit" class="button button-secondary">Save note</button>
-                        </form>
-                    </td>
-                </tr>
-            }
-            </tbody>
-        </table></div>
     </section>
-    <p class="page-description">Forecast inputs and generated quantities are preserved as historical snapshots. Approving a suggestion creates a Draft Purchase Order linked via SuggestionConversion; rejecting records your decision without creating an order.</p>
+
+    @if (TempData["SuccessMessage"] != null)
+    {
+        <div class="notice notice-success" role="status">@TempData["SuccessMessage"]</div>
+    }
+    @if (TempData["ErrorMessage"] != null)
+    {
+        <div class="notice notice-warning" role="alert">@TempData["ErrorMessage"]</div>
+    }
+
+    <section class="smart-reorder-stats" aria-label="Reorder summary">
+        <article class="smart-reorder-stat">
+            <span class="smart-reorder-stat-icon"><svg class="icon" aria-hidden="true"><use href="#i-box"></use></svg></span>
+            <div class="smart-reorder-stat-label">Suggestions in view</div>
+            <div class="smart-reorder-stat-value">@ViewBag.TotalSuggestions</div>
+            <div class="smart-reorder-stat-note">Matching replenishment records</div>
+        </article>
+        <article class="smart-reorder-stat">
+            <span class="smart-reorder-stat-icon smart-reorder-stat-icon-warning"><svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg></span>
+            <div class="smart-reorder-stat-label">Needs your review</div>
+            <div class="smart-reorder-stat-value">@pendingReviewCount</div>
+            <div class="smart-reorder-stat-note">Awaiting an approval or rejection</div>
+        </article>
+        <article class="smart-reorder-stat">
+            <span class="smart-reorder-stat-icon smart-reorder-stat-icon-blue"><svg class="icon" aria-hidden="true"><use href="#i-truck"></use></svg></span>
+            <div class="smart-reorder-stat-label">Suggested units</div>
+            <div class="smart-reorder-stat-value">@proposedUnits.ToString("N2")</div>
+            <div class="smart-reorder-stat-note">Recommended replenishment quantity</div>
+        </article>
+        <article class="smart-reorder-stat">
+            <span class="smart-reorder-stat-icon smart-reorder-stat-icon-green"><svg class="icon" aria-hidden="true"><use href="#i-credit-card"></use></svg></span>
+            <div class="smart-reorder-stat-label">Estimated purchase value</div>
+            <div class="smart-reorder-stat-value smart-reorder-stat-currency"><span>BDT</span> @estimatedCost.ToString("N2")</div>
+            <div class="smart-reorder-stat-note">Based on suggested quantities and costs</div>
+        </article>
+    </section>
+
+    <section class="card smart-reorder-card">
+        <div class="smart-reorder-list-heading">
+            <div>
+                <span class="eyebrow">REPLENISHMENT WORKSPACE</span>
+                <h2 class="card-title">Reorder suggestions</h2>
+                <p class="card-subtitle">Search products, narrow the queue, and review each recommendation before creating a purchase order.</p>
+            </div>
+            <div class="smart-reorder-result-count">
+                <strong>@Model.Count</strong>
+                <span>results</span>
+            </div>
+        </div>
+
+        <form method="get" asp-controller="SmartReorder" asp-action="Index" class="smart-reorder-filters" role="search">
+            <label class="smart-reorder-filter-field smart-reorder-search-field">
+                <span>Search products</span>
+                <span class="smart-reorder-search-control">
+                    <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
+                    <input type="search" name="search" value="@searchTerm" placeholder="Product name, SKU or barcode..." autocomplete="off" />
+                </span>
+            </label>
+            <label class="smart-reorder-filter-field">
+                <span>Suggestion status</span>
+                <select name="status" class="smart-reorder-status-select">
+                    <option value="All" selected="@(selectedStatus.Equals("All", StringComparison.OrdinalIgnoreCase))">All statuses</option>
+                    @foreach (var status in statuses)
+                    {
+                        <option value="@status" selected="@(selectedStatus.Equals(status, StringComparison.OrdinalIgnoreCase))">@status</option>
+                    }
+                </select>
+            </label>
+            <div class="smart-reorder-filter-actions">
+                <button type="submit" class="button button-primary">
+                    <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
+                    Apply filters
+                </button>
+                @if (!string.IsNullOrWhiteSpace(searchTerm) || !selectedStatus.Equals("All", StringComparison.OrdinalIgnoreCase))
+                {
+                    <a asp-controller="SmartReorder" asp-action="Index" class="button button-secondary">Clear</a>
+                }
+            </div>
+            <div class="smart-reorder-filter-hint">
+                <span>Search by product name, SKU, or barcode.</span>
+                @if (!string.IsNullOrWhiteSpace(searchTerm) || !selectedStatus.Equals("All", StringComparison.OrdinalIgnoreCase))
+                {
+                    <span class="smart-reorder-active-filter">
+                        <svg class="icon" aria-hidden="true"><use href="#i-filter"></use></svg>
+                        Filters applied
+                    </span>
+                }
+            </div>
+        </form>
+
+        <div class="table-wrap smart-reorder-table-wrap">
+            <table class="data-table smart-reorder-table">
+                <thead>
+                    <tr>
+                        <th>Product</th>
+                        <th>Generated</th>
+                        <th>Status</th>
+                        <th>Stock position</th>
+                        <th>Suggested order</th>
+                        <th>Estimated cost</th>
+                        <th>Purchase order</th>
+                        <th>Review note</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (!Model.Any())
+                    {
+                        <tr>
+                            <td colspan="8">
+                                <div class="empty-state smart-reorder-empty-state">
+                                    <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
+                                    <strong>No matching reorder suggestions</strong>
+                                    <p>Try another product name or status, or run a new forecast to refresh the recommendations.</p>
+                                    @if (!string.IsNullOrWhiteSpace(searchTerm) || !selectedStatus.Equals("All", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        <a asp-controller="SmartReorder" asp-action="Index" class="button button-secondary">Clear filters</a>
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+                    }
+
+                    @foreach (var suggestion in Model)
+                    {
+                        products.TryGetValue(suggestion.ProductId, out var product);
+                        var isApproved = string.Equals(suggestion.Status, "Approved", StringComparison.OrdinalIgnoreCase) || convertedIds.Contains(suggestion.SuggestionId);
+                        var isRejected = string.Equals(suggestion.Status, "Rejected", StringComparison.OrdinalIgnoreCase);
+                        var canOrder = !isApproved && !isRejected && (suggestion.SuggestedQuantity ?? 0m) > 0m;
+                        var preferredSupplierId = suggestion.SupplierId ?? product?.PreferredSupplierId;
+                        var statusClass = isApproved ? "status-success"
+                            : isRejected ? "status-danger"
+                            : string.Equals(suggestion.Status, "Healthy", StringComparison.OrdinalIgnoreCase) ? "status-info"
+                            : "status-warning";
+                        var unit = !string.IsNullOrWhiteSpace(product?.BaseUnit) ? product.BaseUnit : "units";
+
+                        <tr>
+                            <td>
+                                <div class="smart-reorder-product">
+                                    <span class="smart-reorder-product-icon"><svg class="icon" aria-hidden="true"><use href="#i-box"></use></svg></span>
+                                    <span class="smart-reorder-product-copy">
+                                        <strong>@(product?.Name ?? $"Product #{suggestion.ProductId}")</strong>
+                                        <small>@(product?.Sku ?? $"Product ID {suggestion.ProductId}")</small>
+                                    </span>
+                                </div>
+                            </td>
+                            <td>
+                                <strong class="smart-reorder-date">@suggestion.GeneratedUtc.ToLocalTime().ToString("dd MMM yyyy")</strong>
+                                <small class="smart-reorder-cell-subtitle">@suggestion.GeneratedUtc.ToLocalTime().ToString("hh:mm tt")</small>
+                            </td>
+                            <td><span class="status @statusClass">@suggestion.Status</span></td>
+                            <td>
+                                <div class="smart-reorder-stock-pair">
+                                    <div><span>Available</span><strong>@suggestion.SaleableQuantity.ToString("N2")</strong></div>
+                                    <div><span>Reorder point</span><strong>@(suggestion.EffectiveRop?.ToString("N2") ?? "—")</strong></div>
+                                </div>
+                            </td>
+                            <td>
+                                <strong class="smart-reorder-quantity">@(suggestion.SuggestedQuantity?.ToString("N2") ?? "—")</strong>
+                                <small class="smart-reorder-cell-subtitle">@unit</small>
+                            </td>
+                            <td>
+                                <strong class="smart-reorder-cost">@(suggestion.EstimatedCost.HasValue ? $"BDT {suggestion.EstimatedCost.Value:N2}" : "—")</strong>
+                                @if (suggestion.ProposedUnitCost.HasValue)
+                                {
+                                    <small class="smart-reorder-cell-subtitle">Unit cost: @suggestion.ProposedUnitCost.Value.ToString("N2")</small>
+                                }
+                            </td>
+                            <td class="smart-reorder-action-cell">
+                                @if (isApproved)
+                                {
+                                    <a asp-controller="Purchase" asp-action="Index" class="button button-secondary button-sm smart-reorder-view-po">
+                                        View purchase orders
+                                        <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+                                    </a>
+                                }
+                                else if (isRejected)
+                                {
+                                    <span class="smart-reorder-locked-state">This suggestion was rejected</span>
+                                }
+                                else if (canOrder)
+                                {
+                                    <details class="smart-reorder-action-details">
+                                        <summary class="button button-primary button-sm">Prepare purchase order</summary>
+                                        <form asp-controller="SmartReorder" asp-action="ApproveToPurchase" asp-route-id="@suggestion.SuggestionId" method="post" class="smart-reorder-order-form">
+                                            @Html.AntiForgeryToken()
+                                            <div class="smart-reorder-form-grid">
+                                                <label>
+                                                    Supplier
+                                                    <select name="supplierId" class="form-control" required>
+                                                        @foreach (var supplier in suppliers)
+                                                        {
+                                                            <option value="@supplier.SupplierId" selected="@(preferredSupplierId == supplier.SupplierId)">@supplier.Name</option>
+                                                        }
+                                                    </select>
+                                                </label>
+                                                <label>
+                                                    Warehouse
+                                                    <select name="warehouseId" class="form-control" required>
+                                                        @foreach (var warehouse in warehouses)
+                                                        {
+                                                            <option value="@warehouse.WarehouseId">@warehouse.Name</option>
+                                                        }
+                                                    </select>
+                                                </label>
+                                                <label>
+                                                    Order quantity
+                                                    <input type="number" name="orderQuantity" step="0.01" min="0.01" value="@((suggestion.SuggestedQuantity ?? 1m).ToString("0.00"))" class="form-control" required />
+                                                    <small>@unit</small>
+                                                </label>
+                                                <label>
+                                                    Unit cost (BDT)
+                                                    <input type="number" name="unitCost" step="0.01" min="0" value="@((suggestion.ProposedUnitCost ?? product?.DefaultPurchaseUnitCost ?? 0m).ToString("0.00"))" class="form-control" required />
+                                                </label>
+                                            </div>
+                                            <button type="submit" class="button button-primary smart-reorder-confirm-button">
+                                                <svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>
+                                                Approve &amp; create draft PO
+                                            </button>
+                                        </form>
+                                    </details>
+                                    <details class="smart-reorder-reject-details">
+                                        <summary>Reject suggestion</summary>
+                                        <form asp-controller="SmartReorder" asp-action="Reject" asp-route-id="@suggestion.SuggestionId" method="post" class="smart-reorder-reject-form">
+                                            @Html.AntiForgeryToken()
+                                            <input name="outcomeReason" maxlength="1000" placeholder="Reason (optional)" class="form-control" aria-label="Rejection reason" />
+                                            <button type="submit" class="button button-danger button-sm">Confirm rejection</button>
+                                        </form>
+                                    </details>
+                                }
+                                else
+                                {
+                                    <span class="smart-reorder-locked-state">No replenishment required</span>
+                                }
+                            </td>
+                            <td class="smart-reorder-note-cell">
+                                @if (!string.IsNullOrWhiteSpace(suggestion.OutcomeReason))
+                                {
+                                    <p class="smart-reorder-note-preview">@suggestion.OutcomeReason</p>
+                                }
+                                else
+                                {
+                                    <span class="smart-reorder-no-note">No review note yet</span>
+                                }
+                                <details class="smart-reorder-review-details">
+                                    <summary>@(string.IsNullOrWhiteSpace(suggestion.OutcomeReason) ? "Add review note" : "Edit review note")</summary>
+                                    <form asp-controller="SmartReorder" asp-action="Review" asp-route-id="@suggestion.SuggestionId" method="post" class="smart-reorder-review-form">
+                                        @Html.AntiForgeryToken()
+                                        <textarea name="outcomeReason" maxlength="1000" placeholder="Record a review note..." required>@suggestion.OutcomeReason</textarea>
+                                        <button type="submit" class="button button-secondary button-sm">Save note</button>
+                                    </form>
+                                </details>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="smart-reorder-footnote">
+            <svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>
+            <p>Forecast values are retained as historical snapshots. Approving a suggestion creates a draft purchase order linked to that recommendation; rejecting it records the decision without creating an order.</p>
+        </div>
+    </section>
 </main>
