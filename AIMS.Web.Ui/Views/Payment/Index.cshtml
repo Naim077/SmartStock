@@ -24,10 +24,6 @@
             {
                 <a asp-controller="Sales" asp-action="Index" class="button button-primary">Collect invoice payment</a>
             }
-            @if (User.IsInRole("Owner") || User.IsInRole("Manager"))
-            {
-                <a asp-controller="Payment" asp-action="Create" class="button button-primary">Start online payment</a>
-            }
             @if (User.IsInRole("Owner"))
             {
                 <a asp-controller="Payment" asp-action="RecordCustomerOpeningReceipt" class="button button-secondary">Settle opening customer debt</a>
