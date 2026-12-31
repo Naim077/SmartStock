@@ -26,7 +26,7 @@
         <div class="page-actions" style="justify-content:center;margin-top:26px">
             @if (Model.IsGuestCheckout)
             {
-                <a asp-controller="Home" asp-action="Index" class="button button-primary">Continue shopping</a>
+                <a asp-controller="CustomerPortal" asp-action="GuestCheckout" class="button button-primary">Start another order</a>
             }
             else if (Model.SaleId.HasValue && Model.IsCustomerPortalPayment)
             {
