@@ -29,6 +29,10 @@
         <form asp-action="StartGuestCheckout" method="post" class="card customer-order-form" id="order-request-form">
             @Html.AntiForgeryToken()
             <input asp-for="RequestKey" type="hidden" />
+            <div class="card-header customer-order-card-header">
+                <div><span class="eyebrow">YOUR SELECTION</span><h2 class="card-title">Requested products</h2></div>
+                <span class="storefront-line-limit">Up to 100 products</span>
+            </div>
             <div class="card-body customer-order-card-body">
                 <section class="checkout-fulfilment" aria-labelledby="guest-contact-heading">
                     <div>
@@ -63,12 +67,6 @@
                         <input asp-for="Website" tabindex="-1" autocomplete="off" />
                     </div>
                 </section>
-            </div>
-            <div class="card-header customer-order-card-header">
-                <div><span class="eyebrow">YOUR SELECTION</span><h2 class="card-title">Requested products</h2></div>
-                <span class="storefront-line-limit">Up to 100 products</span>
-            </div>
-            <div class="card-body customer-order-card-body">
                 <section class="checkout-fulfilment" aria-labelledby="fulfilment-heading">
                     <div>
                         <span class="eyebrow">HOW SHOULD WE FULFIL YOUR ORDER?</span>
