@@ -764,6 +764,9 @@ public class PaymentController : Controller
                 var posted = await _customerPaymentPostingService.PostValidatedPaymentAsync(
                     payment.DocumentId, validation.Amount, validation.Currency, tranId,
                     validation.RiskLevel, validation.ValId ?? validation.BankTransactionId ?? validation.CardType);
+                var invoiceNumberAfterPosting = isGuestCheckout
+                    ? await GetInvoiceNumberAsync(payment.AppliedToSaleId)
+                    : null;
 
                 return View("Result", new PaymentResultViewModel
                 {
@@ -779,7 +782,7 @@ public class PaymentController : Controller
                     SaleId = payment.AppliedToSaleId,
                     IsCustomerPortalPayment = isCustomerPortalPayment,
                     IsGuestCheckout = isGuestCheckout,
-                    InvoiceNumber = guestInvoiceNumber
+                    InvoiceNumber = invoiceNumberAfterPosting
                 });
             }
 
@@ -804,7 +807,7 @@ public class PaymentController : Controller
                 SaleId = payment.AppliedToSaleId,
                 IsCustomerPortalPayment = isCustomerPortalPayment,
                 IsGuestCheckout = isGuestCheckout,
-                InvoiceNumber = guestInvoiceNumber
+                InvoiceNumber = invoiceNumberAfterPosting
             });
         }
 
