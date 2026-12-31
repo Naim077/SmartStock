@@ -274,6 +274,10 @@ using (var scope = app.Services.CreateScope())
         {
             Id = GuestCheckoutIdentity.ActorUserId,
             UserName = GuestCheckoutIdentity.UserName,
+            // Identity requires a non-empty email when RequireUniqueEmail is enabled.
+            // .invalid is a reserved non-routable domain for this internal service identity.
+            Email = "guest-checkout@smartstock.invalid",
+            EmailConfirmed = true,
             LockoutEnabled = true,
             LockoutEnd = DateTimeOffset.MaxValue
         };
