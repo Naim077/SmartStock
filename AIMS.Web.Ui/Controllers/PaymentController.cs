@@ -789,8 +789,6 @@ public class PaymentController : Controller
                     PaymentDocumentId = doc.DocumentId,
                     SaleId = payment.AppliedToSaleId,
                     IsCustomerPortalPayment = isCustomerPortalPayment,
-                IsGuestCheckout = isGuestCheckout,
-                InvoiceNumber = guestInvoiceNumber,
                     IsGuestCheckout = isGuestCheckout,
                     InvoiceNumber = guestInvoiceNumber
                 });
@@ -882,7 +880,9 @@ public class PaymentController : Controller
             Currency = doc.CurrencyCode,
             PaymentDocumentId = doc.DocumentId,
             SaleId = payment.AppliedToSaleId,
-            IsCustomerPortalPayment = isCustomerPortalPayment
+            IsCustomerPortalPayment = isCustomerPortalPayment,
+            IsGuestCheckout = isGuestCheckout,
+            InvoiceNumber = guestInvoiceNumber
         });
     }
 
@@ -940,7 +940,9 @@ public class PaymentController : Controller
             Currency = doc?.CurrencyCode ?? "BDT",
             PaymentDocumentId = doc?.DocumentId,
             SaleId = payment?.AppliedToSaleId,
-            IsCustomerPortalPayment = isCustomerPortalPayment
+            IsCustomerPortalPayment = isCustomerPortalPayment,
+            IsGuestCheckout = isGuestCheckout,
+            InvoiceNumber = guestInvoiceNumber
         });
     }
 
@@ -994,7 +996,9 @@ public class PaymentController : Controller
             Currency = doc?.CurrencyCode ?? "BDT",
             PaymentDocumentId = doc?.DocumentId,
             SaleId = payment?.AppliedToSaleId,
-            IsCustomerPortalPayment = isCustomerPortalPayment
+            IsCustomerPortalPayment = isCustomerPortalPayment,
+            IsGuestCheckout = isGuestCheckout,
+            InvoiceNumber = guestInvoiceNumber
         });
     }
 
