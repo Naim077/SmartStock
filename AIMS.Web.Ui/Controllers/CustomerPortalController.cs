@@ -358,11 +358,29 @@ public sealed class CustomerPortalController : Controller
         bool isGuest,
         GuestCheckoutEntryViewModel? guestModel)
     {
+        async Task<IActionResult> ReturnCheckoutErrorAsync()
+        {
+            if (!isGuest)
+                return RedirectToAction(nameof(NewOrderRequest));
+
+            var message = TempData["ErrorMessage"] as string;
+            if (!string.IsNullOrWhiteSpace(message))
+                ModelState.AddModelError(string.Empty, message);
+
+            // A failed gateway-init attempt has already consumed the original key.
+            // Rotate it so the guest can safely retry from the populated form.
+            if (guestModel != null)
+                guestModel.RequestKey = Guid.NewGuid();
+
+            await LoadOrderRequestProductsAsync();
+            await LoadCheckoutOptionsAsync(customer);
+            return View("GuestCheckout", guestModel!);
+        }
 
         if (!_sslCommerz.IsConfigured)
         {
             TempData["ErrorMessage"] = "Online checkout is unavailable because SSLCommerz is not configured.";
-            return RedirectToAction(isGuest ? nameof(GuestCheckout) : nameof(NewOrderRequest));
+            return await ReturnCheckoutErrorAsync();
         }
 
         model.Lines ??= new List<CustomerOrderRequestLineInputViewModel>();
@@ -456,7 +474,7 @@ public sealed class CustomerPortalController : Controller
                 {
                     await tx.RollbackAsync();
                     TempData["ErrorMessage"] = "This checkout form has already been submitted. Check your payment history or start a fresh checkout.";
-                    return RedirectToAction(isGuest ? nameof(GuestCheckout) : nameof(Payments));
+                    return isGuest ? await ReturnCheckoutErrorAsync() : RedirectToAction(nameof(Payments));
                 }
 
                 if (isGuest && customer.CustomerId == 0)
@@ -491,7 +509,7 @@ public sealed class CustomerPortalController : Controller
                 {
                     await tx.RollbackAsync();
                     TempData["ErrorMessage"] = "SSLCommerz customer checkout is currently available only for BDT.";
-                    return RedirectToAction(isGuest ? nameof(GuestCheckout) : nameof(NewOrderRequest));
+                    return await ReturnCheckoutErrorAsync();
                 }
 
                 // Lock the live product records before calculating the final amount.
@@ -562,7 +580,7 @@ public sealed class CustomerPortalController : Controller
                     {
                         await tx.RollbackAsync();
                         TempData["ErrorMessage"] = "Choose an available public pickup location.";
-                        return RedirectToAction(isGuest ? nameof(GuestCheckout) : nameof(NewOrderRequest));
+                        return await ReturnCheckoutErrorAsync();
                     }
                     candidatesQuery = candidatesQuery.Where(x => x.Code == model.PickupLocationCode);
                 }
@@ -574,7 +592,7 @@ public sealed class CustomerPortalController : Controller
                     TempData["ErrorMessage"] = isPickup
                         ? "No public pickup locations are currently available."
                         : "No active warehouse is available for delivery.";
-                    return RedirectToAction(isGuest ? nameof(GuestCheckout) : nameof(NewOrderRequest));
+                    return await ReturnCheckoutErrorAsync();
                 }
 
                 CheckoutWarehousePlan? selectedPlan = null;
@@ -593,7 +611,7 @@ public sealed class CustomerPortalController : Controller
                     TempData["ErrorMessage"] = isPickup
                         ? "The selected pickup branch does not have enough available stock for every item. Choose another branch or adjust quantities."
                         : "No single warehouse currently has enough available stock for every item in your basket.";
-                    return RedirectToAction(isGuest ? nameof(GuestCheckout) : nameof(NewOrderRequest));
+                    return await ReturnCheckoutErrorAsync();
                 }
 
                 var selectedWarehouse = selectedPlan.Warehouse;
@@ -602,7 +620,7 @@ public sealed class CustomerPortalController : Controller
                 {
                     await tx.RollbackAsync();
                     TempData["ErrorMessage"] = "Your customer credit settings are invalid. Contact the business before checkout.";
-                    return RedirectToAction(isGuest ? nameof(GuestCheckout) : nameof(NewOrderRequest));
+                    return await ReturnCheckoutErrorAsync();
                 }
 
                 var customerLedgerRows = await _db.AccountEntries.AsNoTracking()
@@ -616,7 +634,7 @@ public sealed class CustomerPortalController : Controller
                 {
                     await tx.RollbackAsync();
                     TempData["ErrorMessage"] = "Your existing balance is above the configured credit limit. Please contact the business before placing another order.";
-                    return RedirectToAction(isGuest ? nameof(GuestCheckout) : nameof(NewOrderRequest));
+                    return await ReturnCheckoutErrorAsync();
                 }
 
                 // Refuse automatic online checkout when the current warehouse WAC
@@ -634,7 +652,7 @@ public sealed class CustomerPortalController : Controller
                     {
                         await tx.RollbackAsync();
                         TempData["ErrorMessage"] = $"The current price for {products[line.ProductId].Name} requires staff approval before online checkout. Please contact the business.";
-                        return RedirectToAction(isGuest ? nameof(GuestCheckout) : nameof(NewOrderRequest));
+                        return await ReturnCheckoutErrorAsync();
                     }
                 }
 
@@ -975,7 +993,7 @@ public sealed class CustomerPortalController : Controller
             await _checkoutReservations.ReleaseForSaleAsync(
                 saleId, "SSLCommerz could not initialize the checkout session.", "Failed");
             TempData["ErrorMessage"] = init.FailedReason ?? "Could not start the SSLCommerz checkout page. Reserved stock was released.";
-            return RedirectToAction(isGuest ? nameof(GuestCheckout) : nameof(NewOrderRequest));
+            return await ReturnCheckoutErrorAsync();
         }
 
         var initialEvent = await _db.PaymentSettlementEvents.SingleAsync(x =>
