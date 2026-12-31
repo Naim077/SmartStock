@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using AIMS.Web.Ui.Validation;
 
 namespace AIMS.Web.Ui.Models;
 
@@ -54,7 +55,7 @@ public sealed class CustomerOrderRequestLineInputViewModel
     public decimal DisplayedUnitPrice { get; set; }
 }
 
-public sealed class CustomerOrderRequestEntryViewModel
+public class CustomerOrderRequestEntryViewModel
 {
     [Required]
     public Guid RequestKey { get; set; }
@@ -71,6 +72,25 @@ public sealed class CustomerOrderRequestEntryViewModel
     [MinLength(1, ErrorMessage = "Add at least one product line.")]
     [MaxLength(100, ErrorMessage = "A checkout can contain at most 100 product lines.")]
     public List<CustomerOrderRequestLineInputViewModel> Lines { get; set; } = new() { new() };
+}
+
+public sealed class GuestCheckoutEntryViewModel : CustomerOrderRequestEntryViewModel
+{
+    [Required, StringLength(200)]
+    public string CustomerName { get; set; } = string.Empty;
+
+    [Required, StrictEmail, StringLength(256)]
+    public string Email { get; set; } = string.Empty;
+
+    [Required, ElevenDigitPhone]
+    public string Phone { get; set; } = string.Empty;
+
+    [Required, StringLength(500)]
+    public string BillingAddress { get; set; } = string.Empty;
+
+    // Honeypot field: genuine customers leave this empty.
+    [StringLength(200)]
+    public string? Website { get; set; }
 }
 
 public sealed class CustomerPickupLocationViewModel
