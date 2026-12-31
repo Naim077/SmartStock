@@ -246,6 +246,7 @@ public class SalesController : Controller
         {
             WarehouseId = defaultWarehouseId,
             CustomerId = walkInCustomerId,
+            CheckoutPaymentMethod = walkInCustomerId > 0 ? "Cash" : null,
             Lines = new List<SaleEntryLineViewModel> { new() }
         });
     }
@@ -850,6 +851,43 @@ public class SalesController : Controller
 
         var paymentAmount = WalkInCheckoutRules.ResolveCheckoutPaymentAmount(
             customer, saleTotal, model.CheckoutPaymentAmount);
+
+        if (customer.IsWalkIn)
+        {
+            // Keep the existing model-bound amount limit even though the
+            // server supplies the full Walk-in payment amount.
+            if (paymentAmount > ValidationRules.MaxDecimalValue)
+            {
+                ModelState.AddModelError(
+                    nameof(model.CheckoutPaymentAmount),
+                    "The checkout payment exceeds the allowed amount.");
+                return;
+            }
+
+            // The browser normally fills these values for Walk-in sales. Apply
+            // the same defaults on the server so a client-side initialization
+            // failure cannot silently turn a full-cash sale into an invalid POST.
+            model.CheckoutPaymentAmount = paymentAmount;
+            model.CheckoutPaymentMethod = "Cash";
+            model.CheckoutPaymentReference = null;
+
+            var cashTenderedWasDefaulted =
+                !model.CheckoutCashTenderedAmount.HasValue ||
+                model.CheckoutCashTenderedAmount.Value < paymentAmount;
+            if (cashTenderedWasDefaulted)
+                model.CheckoutCashTenderedAmount = paymentAmount;
+
+            // Razor prefers attempted ModelState values over normalized values
+            // when re-rendering a validation failure. Preserve the range error
+            // for an explicitly oversized cash-tendered value.
+            ModelState.Remove(nameof(model.CheckoutPaymentAmount));
+            ModelState.Remove(nameof(model.CheckoutPaymentMethod));
+            ModelState.Remove(nameof(model.CheckoutPaymentReference));
+            if (cashTenderedWasDefaulted)
+                ModelState.Remove(nameof(model.CheckoutCashTenderedAmount));
+            return;
+        }
+
         if (paymentAmount <= 0m)
         {
             model.CheckoutPaymentAmount = 0m;

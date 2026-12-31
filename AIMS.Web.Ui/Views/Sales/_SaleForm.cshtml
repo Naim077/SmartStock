@@ -4,6 +4,13 @@
     var customers = (IEnumerable<Customer>)ViewBag.Customers;
     var products = (IEnumerable<Product>)ViewBag.Products;
     var warehouses = (IEnumerable<Warehouse>)ViewBag.Warehouses;
+    var selectedCustomerIsWalkIn = customers.Any(customer =>
+        customer.CustomerId == Model.CustomerId && customer.IsWalkIn);
+
+    // Render the Walk-in payment panel on the server as well. JavaScript enhances
+    // the form, but must not be required to make the cash-only controls available.
+    if (selectedCustomerIsWalkIn && string.IsNullOrWhiteSpace(Model.CheckoutPaymentMethod))
+        Model.CheckoutPaymentMethod = "Cash";
 }
 <form asp-controller="Sales" asp-action="@ViewBag.FormAction" asp-route-id="@(Model.DocumentId > 0 ? Model.DocumentId : (long?)null)" method="post" class="card" style="padding:24px">
     @Html.AntiForgeryToken()
@@ -38,7 +45,8 @@
             <span asp-validation-for="CustomerId" class="text-danger"></span>
         </label>
     </div>
-    <section id="checkout-payment" class="card" style="margin-top:20px;padding:18px" hidden>
+    <section id="checkout-payment" class="card" style="margin-top:20px;padding:18px"
+             hidden="@(selectedCustomerIsWalkIn ? null : "hidden")">
         <div class="card-header">
             <div>
                 <h2 class="card-title">Checkout payment</h2>
@@ -59,11 +67,13 @@
                 </select>
                 <span asp-validation-for="CheckoutPaymentMethod" class="text-danger"></span>
             </label>
-            <label id="checkout-cash-tendered-wrap">Cash received
+            <label id="checkout-cash-tendered-wrap"
+                   hidden="@(Model.CheckoutPaymentMethod == "Cash" ? null : "hidden")">Cash received
                 <input asp-for="CheckoutCashTenderedAmount" id="CheckoutCashTenderedAmount" type="number" min="0" step="0.01" class="form-control" />
                 <span asp-validation-for="CheckoutCashTenderedAmount" class="text-danger"></span>
             </label>
-            <label id="checkout-reference-wrap">Bank / cheque reference
+            <label id="checkout-reference-wrap"
+                   hidden="@(Model.CheckoutPaymentMethod == "BankTransfer" || Model.CheckoutPaymentMethod == "Cheque" ? null : "hidden")">Bank / cheque reference
                 <input asp-for="CheckoutPaymentReference" id="CheckoutPaymentReference" maxlength="200" class="form-control" />
                 <span asp-validation-for="CheckoutPaymentReference" class="text-danger"></span>
             </label>
@@ -158,8 +168,13 @@
         });
     }
 
-    if (!body || !template || !add || !warehouse || !customer || !checkoutPanel ||
-        !paymentAmount || !paymentMethod || !cashTendered || !reference) return;
+    // Keep batch preview and product selection operational even if a payment
+    // control is absent in a future partial/layout variation.
+    if (!body || !template || !add || !warehouse || !customer) return;
+
+    const hasCheckoutControls = Boolean(
+        checkoutPanel && checkoutHelp && checkoutNote && paymentAmount &&
+        paymentMethod && cashTendered && cashTenderedWrap && reference && referenceWrap);
 
     let nextRequestId = 0;
     let previousWalkInMode = false;
@@ -284,6 +299,8 @@
     };
 
     const updateCheckoutMode = (forceWalkInAmount = false) => {
+        if (!hasCheckoutControls) return;
+
         const selectedCustomer = customer.selectedOptions[0];
         const hasCustomer = !!customer.value;
         const walkIn = selectedCustomer?.dataset.isWalkIn === 'true';
@@ -376,9 +393,11 @@
     warehouse.addEventListener('change', () => {
         body.querySelectorAll('tr.sale-line').forEach(scheduleRecommendation);
     });
-    customer.addEventListener('change', () => updateCheckoutMode(true));
-    paymentAmount.addEventListener('input', () => updateCheckoutMode(false));
-    paymentMethod.addEventListener('change', () => updateCheckoutMode(false));
+    if (hasCheckoutControls) {
+        customer.addEventListener('change', () => updateCheckoutMode(true));
+        paymentAmount.addEventListener('input', () => updateCheckoutMode(false));
+        paymentMethod.addEventListener('change', () => updateCheckoutMode(false));
+    }
     body.addEventListener('input', event => {
         if (event.target.matches('[name$=".Quantity"], [name$=".UnitPrice"], [name$=".DiscountAmount"]')) {
             const selectedCustomer = customer.selectedOptions[0];
