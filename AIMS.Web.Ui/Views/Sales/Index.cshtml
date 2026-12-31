@@ -91,8 +91,8 @@
                             @if (doc.Status.Equals("Posted", StringComparison.OrdinalIgnoreCase))
                             {
                                 <a asp-controller="Sales" asp-action="Invoice" asp-route-id="@sale.DocumentId" class="button button-secondary">View / Print</a>
+                                <a asp-controller="Payment" asp-action="Create" asp-route-saleId="@sale.DocumentId" class="button button-primary">Collect payment</a>
                             }
-                            <a asp-controller="Payment" asp-action="Create" asp-route-saleId="@sale.DocumentId" class="button button-primary">Pay SSLCommerz</a>
                         }
                     </td></tr>
             }
