@@ -320,6 +320,14 @@ public sealed class CustomerPortalController : Controller
         model.Phone = model.Phone?.Trim() ?? string.Empty;
         model.BillingAddress = model.BillingAddress?.Trim() ?? string.Empty;
 
+        // A guest's billing/contact address is the default delivery address.
+        // They can still enter a different delivery address on the checkout form.
+        if (string.Equals(model.FulfilmentType, "Delivery", StringComparison.OrdinalIgnoreCase) &&
+            string.IsNullOrWhiteSpace(model.DeliveryAddress))
+        {
+            model.DeliveryAddress = model.BillingAddress;
+        }
+
         if (!ValidationRules.IsValidEmail(model.Email))
             ModelState.AddModelError(nameof(model.Email), ValidationRules.EmailErrorMessage);
         if (!ValidationRules.IsValidPhone(model.Phone))
@@ -567,14 +575,13 @@ public sealed class CustomerPortalController : Controller
                     return isGuest ? View("GuestCheckout", guestModel!) : View("NewOrderRequest", model);
                 }
 
+                // Delivery is assigned automatically from any active warehouse
+                // that can fulfil the full basket. This includes pickup branches
+                // when they are the only locations holding available stock; the
+                // customer never has to choose a warehouse for home delivery.
+                // Pickup still requires the customer to select a published branch.
                 var candidatesQuery = _db.Warehouses.AsNoTracking()
                     .Where(x => x.IsActive);
-                if (!isPickup)
-                {
-                    // Delivery fulfilment uses internal warehouses only. Public
-                    // pickup branches are explicitly selected by the customer.
-                    candidatesQuery = candidatesQuery.Where(x => !x.Code.StartsWith("PICKUP-"));
-                }
                 if (isPickup)
                 {
                     if (string.IsNullOrWhiteSpace(model.PickupLocationCode) ||
