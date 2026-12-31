@@ -141,6 +141,8 @@ public sealed class CustomerPortalInvoiceRowViewModel
     public string Status { get; set; } = string.Empty;
     public string CurrencyCode { get; set; } = "BDT";
     public decimal TotalAmount { get; set; }
+    public string? PickupStatus { get; set; }
+    public string? PickupLocationName { get; set; }
 }
 
 public sealed class CustomerPortalInvoiceLineViewModel
@@ -163,6 +165,11 @@ public sealed class CustomerPortalInvoiceViewModel
     public decimal DueAmount { get; set; }
     public bool IsReadOnly { get; set; }
     public bool OnlinePaymentConfigured { get; set; }
+    public string? PickupStatus { get; set; }
+    public string? PickupLocationName { get; set; }
+    public string? PickupLocationAddress { get; set; }
+    public DateTime? PickupReadyUtc { get; set; }
+    public DateTime? PickupCollectedUtc { get; set; }
     public List<CustomerPortalInvoiceLineViewModel> Lines { get; set; } = new();
 }
 
