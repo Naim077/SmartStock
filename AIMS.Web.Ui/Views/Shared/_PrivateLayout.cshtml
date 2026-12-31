@@ -377,7 +377,13 @@
                     <a class="@NavClass("InventoryWorkflow")" asp-controller="InventoryWorkflow" asp-action="Index" aria-current="@NavCurrent("InventoryWorkflow")">
                         <svg class="icon" aria-hidden="true"><use href="#i-sliders"></use></svg>
                         <span>Workflows</span>
-                    </a>
+                    </a>                    @if (User.IsInRole("Owner") || User.IsInRole("Manager") || User.IsInRole("Storekeeper"))
+                    {
+                        <a class="@NavClass("PickupOrders")" asp-controller="PickupOrders" asp-action="Index" aria-current="@NavCurrent("PickupOrders")">
+                            <svg class="icon" aria-hidden="true"><use href="#i-truck"></use></svg>
+                            <span>Pickup orders</span>
+                        </a>
+                    }
                     @if (User.IsInRole("Owner") || User.IsInRole("Manager") || User.IsInRole("Sales Staff"))
                     {
                         <a class="@NavClass("CustomerOrderRequests")" asp-controller="CustomerOrderRequests" asp-action="Index" aria-current="@NavCurrent("CustomerOrderRequests")">
