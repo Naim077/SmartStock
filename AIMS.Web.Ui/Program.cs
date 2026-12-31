@@ -464,6 +464,26 @@ app.Use(async (context, next) =>
 
 app.MapStaticAssets();
 
+// Explicit customer-facing and branch-operation routes keep payment return links
+// and the pickup queue stable even if the application's default route changes.
+app.MapControllerRoute(
+    name: "customer-invoice",
+    pattern: "CustomerPortal/Invoice/{id:long}",
+    defaults: new { controller = "CustomerPortal", action = "Invoice" })
+    .WithStaticAssets();
+
+app.MapControllerRoute(
+    name: "pickup-orders",
+    pattern: "PickupOrders/{action=Index}/{id?}",
+    defaults: new { controller = "PickupOrders" })
+    .WithStaticAssets();
+
+app.MapControllerRoute(
+    name: "home-index",
+    pattern: "Home/Index",
+    defaults: new { controller = "Home", action = "Index" })
+    .WithStaticAssets();
+
 app.MapControllerRoute(
     name: "default",
     pattern: "{controller=Account}/{action=Login}/{id?}")
