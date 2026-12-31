@@ -47,7 +47,7 @@ public class PurchaseController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index(string? search, string? status)
+    public async Task<IActionResult> Index(string? search, string? status, int page = 1)
     {
         var purchaseOrders = await _purchaseOrderFacade.GetPurchaseOrdersAsync();
         var accessibleWarehouses = await GetAccessibleWarehousesAsync();
@@ -106,7 +106,25 @@ public class PurchaseController : Controller
             x.Status.Equals("Partially Received", StringComparison.OrdinalIgnoreCase));
         ViewBag.ReceivedOrders = purchaseDocuments.Values.Count(x => x.Status == "Received");
 
-        return View(rows);
+        const int pageSize = 15;
+        var totalRows = rows.Count;
+        var totalPages = Math.Max(1, (int)Math.Ceiling(totalRows / (double)pageSize));
+        page = Math.Clamp(page, 1, totalPages);
+        ViewBag.Pagination = new PaginationViewModel
+        {
+            Page = page,
+            PageSize = pageSize,
+            TotalItems = totalRows,
+            Controller = "Purchase",
+            Action = nameof(Index),
+            RouteValues = new Dictionary<string, string>
+            {
+                ["search"] = search ?? string.Empty,
+                ["status"] = status ?? "All"
+            }
+        };
+
+        return View(rows.Skip((page - 1) * pageSize).Take(pageSize).ToList());
     }
 
     [HttpGet]
