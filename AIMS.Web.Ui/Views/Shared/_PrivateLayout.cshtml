@@ -379,7 +379,7 @@
                         <span>Workflows</span>
                     </a>                    @if (User.IsInRole("Owner") || User.IsInRole("Manager") || User.IsInRole("Storekeeper"))
                     {
-                        <a class="@NavClass("PickupOrders")" asp-controller="PickupOrders" asp-action="Index" aria-current="@NavCurrent("PickupOrders")">
+                        <a class="@NavClass("PickupOrders")" href="/PickupOrders" aria-current="@NavCurrent("PickupOrders")">
                             <svg class="icon" aria-hidden="true"><use href="#i-truck"></use></svg>
                             <span>Pickup orders</span>
                         </a>
