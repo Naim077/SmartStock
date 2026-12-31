@@ -267,6 +267,39 @@ using (var scope = app.Services.CreateScope())
     // it is not a customer login and is never linked to a Customer record.
     var userManager = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser<Guid>>>();
     var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+
+    // The Walk-in customer is a protected POS system record. Provision it at
+    // startup so existing databases created before this seeder also receive it.
+    // The filtered unique index on IsWalkIn protects against duplicate records.
+    var walkInCustomer = await db.Customers.SingleOrDefaultAsync(x => x.IsWalkIn);
+    if (walkInCustomer == null)
+    {
+        var newWalkInCustomer = new Customer
+        {
+            Name = "Walk-in Customer",
+            CreditLimit = 0m,
+            IsWalkIn = true,
+            IsActive = true,
+            UserId = null
+        };
+
+        db.Customers.Add(newWalkInCustomer);
+        try
+        {
+            await db.SaveChangesAsync();
+        }
+        catch (DbUpdateException)
+        {
+            // Multiple application instances may start at the same time. If
+            // another instance inserted the unique Walk-in row first, continue.
+            db.Entry(newWalkInCustomer).State = EntityState.Detached;
+            var wasCreatedByAnotherInstance = await db.Customers.AsNoTracking()
+                .AnyAsync(x => x.IsWalkIn);
+            if (!wasCreatedByAnotherInstance)
+                throw;
+        }
+    }
+
     var guestActor = await userManager.FindByIdAsync(GuestCheckoutIdentity.ActorUserId.ToString());
     if (guestActor == null)
     {
