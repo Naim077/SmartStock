@@ -8,11 +8,7 @@
     var suppliers = (List<Supplier>)(ViewBag.Suppliers ?? new List<Supplier>());
     var warehouses = (List<Warehouse>)(ViewBag.Warehouses ?? new List<Warehouse>());
     var convertedIds = (HashSet<long>)(ViewBag.ConvertedIds ?? new HashSet<long>());
-    var statuses = Model.Select(x => x.Status)
-        .Where(x => !string.IsNullOrWhiteSpace(x))
-        .Distinct()
-        .OrderBy(x => x)
-        .ToList();
+    var statuses = (List<string>)(ViewBag.StatusOptions ?? new List<string>());
 
     var selectedStatus = ViewBag.SelectedStatus?.ToString() ?? "All";
     var searchTerm = ViewBag.Search?.ToString() ?? string.Empty;
