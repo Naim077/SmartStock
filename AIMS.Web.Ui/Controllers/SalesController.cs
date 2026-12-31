@@ -24,6 +24,7 @@ public class SalesController : Controller
     private readonly IBusinessSettingsFacade _settingsFacade;
     private readonly ApplicationDbContext _db;
     private readonly IWarehouseFacade _warehouseFacade;
+    private readonly ManualPaymentPostingService _manualPaymentPostingService;
 
     public SalesController(
         ISaleFacade saleFacade,
@@ -34,7 +35,8 @@ public class SalesController : Controller
         IProductFacade productFacade,
         IBusinessSettingsFacade settingsFacade,
         ApplicationDbContext db,
-        IWarehouseFacade warehouseFacade)
+        IWarehouseFacade warehouseFacade,
+        ManualPaymentPostingService manualPaymentPostingService)
     {
         _saleFacade = saleFacade;
         _documentFacade = documentFacade;
@@ -45,6 +47,7 @@ public class SalesController : Controller
         _settingsFacade = settingsFacade;
         _db = db;
         _warehouseFacade = warehouseFacade;
+        _manualPaymentPostingService = manualPaymentPostingService;
     }
 
     [HttpGet]
@@ -123,6 +126,19 @@ public class SalesController : Controller
         documents = documents.Where(x => saleIds.Contains(x.Key))
             .ToDictionary(x => x.Key, x => x.Value);
         ViewBag.Documents = documents;
+
+        // The Sales list used to show "Collect payment" for every posted invoice.
+        // Compute the actual invoice due so settled POS/Walk-in invoices do not
+        // send staff to a payment page that correctly rejects duplicate receipts.
+        var outstandingBalances = new Dictionary<long, decimal>();
+        foreach (var postedSale in sales.Where(x =>
+                     documents[x.DocumentId].Status.Equals("Posted", StringComparison.OrdinalIgnoreCase)))
+        {
+            outstandingBalances[postedSale.DocumentId] =
+                await _manualPaymentPostingService.GetCustomerInvoiceDueAsync(postedSale.DocumentId);
+        }
+        ViewBag.OutstandingBalances = outstandingBalances;
+
         var saleLines = lines.Where(x => saleIds.Contains(x.DocumentId)).ToList();
         ViewBag.LineCounts = saleLines
             .GroupBy(x => x.DocumentId)
