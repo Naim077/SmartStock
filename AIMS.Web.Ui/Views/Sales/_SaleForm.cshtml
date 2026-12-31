@@ -65,6 +65,8 @@
             <tbody id="sale-lines">
                 @for (var i = 0; i < Model.Lines.Count; i++)
                 {
+                    var selectedProduct = products.FirstOrDefault(product => product.ProductId == Model.Lines[i].ProductId);
+                    var displayedUnitPrice = selectedProduct?.SellingUnitPrice ?? Model.Lines[i].UnitPrice;
                     <tr class="sale-line">
                         <td><select name="Lines[@i].ProductId" class="form-control product-select" required>
                             <option value="">Select product</option>
@@ -72,7 +74,7 @@
                         </select></td>
                         <td><div class="batch-recommendation page-description" aria-live="polite">Choose a product and quantity to preview batch allocation.</div></td>
                         <td><input name="Lines[@i].Quantity" value="@Model.Lines[i].Quantity" type="number" min="0.01" step="0.01" class="form-control quantity-input" required /></td>
-                        <td><input name="Lines[@i].UnitPrice" value="@Model.Lines[i].UnitPrice" type="number" min="0" step="0.01" class="form-control" required /></td>
+                        <td><input name="Lines[@i].UnitPrice" value="@displayedUnitPrice.ToString(System.Globalization.CultureInfo.InvariantCulture)" type="number" min="0" step="0.01" class="form-control sale-unit-price" readonly aria-label="Server selling price" /></td>
                         <td><input name="Lines[@i].DiscountAmount" value="@Model.Lines[i].DiscountAmount" type="number" min="0" step="0.01" class="form-control" required /></td>
                         <td><button type="button" class="button button-secondary remove-sale-line">Remove</button></td>
                     </tr>
@@ -88,7 +90,7 @@
             </select></td>
             <td><div class="batch-recommendation page-description" aria-live="polite">Choose a product and quantity to preview batch allocation.</div></td>
             <td><input name="Lines[__index__].Quantity" value="1" type="number" min="0.01" step="0.01" class="form-control quantity-input" required /></td>
-            <td><input name="Lines[__index__].UnitPrice" value="0" type="number" min="0" step="0.01" class="form-control" required /></td>
+            <td><input name="Lines[__index__].UnitPrice" value="0.00" type="number" min="0" step="0.01" class="form-control sale-unit-price" readonly aria-label="Server selling price" /></td>
             <td><input name="Lines[__index__].DiscountAmount" value="0" type="number" min="0" step="0.01" class="form-control" required /></td>
             <td><button type="button" class="button button-secondary remove-sale-line">Remove</button></td>
         </tr>
@@ -119,6 +121,31 @@
     const reference = document.getElementById('CheckoutPaymentReference');
     const referenceWrap = document.getElementById('checkout-reference-wrap');
     const recommendationUrl = '@Url.Action("GetBatchRecommendations", "Sales")';
+
+    // Product pricing must not depend on the checkout-payment controls being present.
+    // The server-provided price is displayed immediately for existing/selected rows
+    // and refreshed whenever a product is changed.
+    const updateProductPrice = row => {
+        const productSelect = row.querySelector('.product-select');
+        const priceInput = row.querySelector('.sale-unit-price');
+        if (!productSelect || !priceInput) return;
+
+        const selectedOption = productSelect.selectedOptions[0];
+        const rawPrice = selectedOption?.dataset.sellingPrice;
+        const price = rawPrice === undefined ? NaN : Number(rawPrice);
+        priceInput.value = Number.isFinite(price) ? price.toFixed(2) : '0.00';
+    };
+
+    if (body) {
+        body.querySelectorAll('tr.sale-line').forEach(updateProductPrice);
+        body.addEventListener('change', event => {
+            if (event.target.matches('.product-select')) {
+                const row = event.target.closest('tr.sale-line');
+                if (row) updateProductPrice(row);
+            }
+        });
+    }
+
     if (!body || !template || !add || !warehouse || !customer || !checkoutPanel ||
         !paymentAmount || !paymentMethod || !cashTendered || !reference) return;
 
