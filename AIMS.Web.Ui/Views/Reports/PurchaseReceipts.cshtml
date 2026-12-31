@@ -22,7 +22,7 @@
         <article class="stat-card"><div class="stat-label">Received inventory value</div><div class="stat-value">BDT @Model.TotalInventoryValue.ToString("N2")</div></article>
         <article class="stat-card"><div class="stat-label">Supplier payable</div><div class="stat-value">BDT @Model.TotalPayable.ToString("N2")</div></article>
     </section>
-    <section class="card"><div class="card-header"><h2 class="card-title">Posted goods receipts</h2><span class="text-muted">@Model.Rows.Count row(s), maximum 5,000</span></div>
+    <section class="card"><div class="card-header"><h2 class="card-title">Posted goods receipts</h2><span class="text-muted">@((int?)ViewBag.TotalRows ?? Model.Rows.Count) row(s), maximum 5,000</span></div>
         <div class="table-wrap"><table class="data-table">
             <thead><tr><th>Receipt</th><th>Date</th><th>Supplier</th><th>Warehouse</th><th class="text-right">Quantity</th><th class="text-right">Inventory value</th><th class="text-right">Payable</th></tr></thead>
             <tbody>
