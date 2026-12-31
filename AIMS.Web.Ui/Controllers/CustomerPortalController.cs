@@ -295,7 +295,20 @@ public sealed class CustomerPortalController : Controller
         var isPickup = string.Equals(model.FulfilmentType, "Pickup", StringComparison.Ordinal);
         if (!isDelivery && !isPickup)
             ModelState.AddModelError(nameof(model.FulfilmentType), "Choose delivery or pickup.");
-        if (isDelivery && (string.IsNullOrWhiteSpace(model.DeliveryAddress) || model.DeliveryAddress.Trim().Length > 500))
+
+        // The branch selector is not a delivery option. Ignore any stale or forged
+        // pickup location supplied while home delivery is selected.
+        if (isDelivery)
+        {
+            model.PickupLocationCode = null;
+            model.DeliveryAddress = model.DeliveryAddress?.Trim();
+        }
+        else if (isPickup)
+        {
+            model.DeliveryAddress = null;
+        }
+
+        if (isDelivery && (string.IsNullOrWhiteSpace(model.DeliveryAddress) || model.DeliveryAddress.Length > 500))
             ModelState.AddModelError(nameof(model.DeliveryAddress), "Enter a delivery address of up to 500 characters.");
         if (!ValidationRules.IsValidEmail(customer.Email))
             ModelState.AddModelError(string.Empty, "Update your customer email in Profile before paying online.");
