@@ -11,7 +11,7 @@
         <div>
             <span class="eyebrow">SSLCOMMERZ GATEWAY (@(Model.IsSandbox ? "SANDBOX" : "LIVE"))</span>
             <h1>New online customer payment</h1>
-            <p class="page-description">Enter the invoice payer details and continue to SSLCommerz hosted checkout.</p>
+            <p class="page-description">Choose the customer invoice, confirm the amount and continue to the secure SSLCommerz payment page. Invoice-based payments use the current server-calculated due.</p>
         </div>
         <div class="page-actions">
             <a asp-controller="Payment" asp-action="Index" class="button button-secondary">Back to payments</a>
@@ -28,6 +28,7 @@
     <form asp-controller="Payment" asp-action="Create" method="post" class="card" style="padding:24px">
         @Html.AntiForgeryToken()
         <input asp-for="SaleId" type="hidden" />
+        <input asp-for="CustomerId" type="hidden" id="lockedCustomerId" />
         <input asp-for="PurchaseOrderId" type="hidden" />
         <div asp-validation-summary="ModelOnly" class="text-danger" style="margin-bottom:12px"></div>
 
@@ -37,12 +38,12 @@
                 <span>Customer Receipt</span>
             </label>
 
-            <label id="customerSelectWrap">Customer (optional)
-                <select asp-for="CustomerId" id="customerIdSelect" class="form-control">
+            <label id="customerSelectWrap">Customer
+                <select id="customerIdSelect" class="form-control" disabled="@(Model.SaleId.HasValue)">
                     <option value="">Select customer</option>
                     @foreach (var c in customers)
                     {
-                        <option value="@c.CustomerId" data-name="@c.Name" data-email="@c.Email" data-phone="@c.Phone" data-address="@c.Address">@c.Name</option>
+                        <option value="@c.CustomerId" selected="@(Model.CustomerId == c.CustomerId)" data-name="@c.Name" data-email="@c.Email" data-phone="@c.Phone" data-address="@c.Address">@c.Name</option>
                     }
                 </select>
                 <span asp-validation-for="CustomerId" class="text-danger"></span>
@@ -51,22 +52,23 @@
 
 
             <label>Amount (BDT) <span style="color:#c0392b">*</span>
-                <input asp-for="Amount" type="number" min="10" max="999999999" step="0.01" class="form-control" required />
+                <input asp-for="Amount" type="number" min="10" max="500000" step="0.01" class="form-control" required />
+                <small class="form-hint">Enter an amount from BDT 10 to BDT 500,000. Invoice payments cannot exceed the outstanding due.</small>
                 <span asp-validation-for="Amount" class="text-danger"></span>
             </label>
 
             <label>Payer name <span style="color:#c0392b">*</span>
-                <input asp-for="PayerName" id="payerName" maxlength="200" class="form-control" placeholder="Full name" required />
+                <input asp-for="PayerName" id="payerName" maxlength="200" class="form-control" placeholder="Full name" readonly="@(Model.SaleId.HasValue)" required />
                 <span asp-validation-for="PayerName" class="text-danger"></span>
             </label>
 
             <label>Email address <span style="color:#c0392b">*</span>
-                <input asp-for="PayerEmail" id="payerEmail" type="email" maxlength="256" class="form-control" pattern="[A-Za-z0-9._%+\-]+&#64;[A-Za-z0-9.\-]+\.[A-Za-z]{2,}" title="Enter a valid email address (e.g., name@example.com)" placeholder="name@example.com" required />
+                <input asp-for="PayerEmail" id="payerEmail" readonly="@(Model.SaleId.HasValue)" type="email" maxlength="256" class="form-control" pattern="[A-Za-z0-9._%+\-]+&#64;[A-Za-z0-9.\-]+\.[A-Za-z]{2,}" title="Enter a valid email address (e.g., name@example.com)" placeholder="name@example.com" required />
                 <span asp-validation-for="PayerEmail" class="text-danger"></span>
             </label>
 
             <label>Phone number (11 digits) <span style="color:#c0392b">*</span>
-                <input asp-for="PayerPhone" id="payerPhone" type="tel" maxlength="11" minlength="11" pattern="\d{11}" inputmode="numeric" title="Phone number must be exactly 11 digits" class="form-control" placeholder="01712345678" required />
+                <input asp-for="PayerPhone" id="payerPhone" readonly="@(Model.SaleId.HasValue)" type="tel" maxlength="11" minlength="11" pattern="\d{11}" inputmode="numeric" title="Phone number must be exactly 11 digits" class="form-control" placeholder="01712345678" required />
                 <span asp-validation-for="PayerPhone" class="text-danger"></span>
             </label>
 
@@ -76,14 +78,14 @@
             </label>
 
             <label style="grid-column:1 / -1">Address
-                <textarea asp-for="PayerAddress" id="payerAddress" rows="2" maxlength="500" class="form-control" placeholder="Billing address"></textarea>
+                <textarea asp-for="PayerAddress" id="payerAddress" readonly="@(Model.SaleId.HasValue)" rows="2" maxlength="500" class="form-control" placeholder="Billing address"></textarea>
                 <span asp-validation-for="PayerAddress" class="text-danger"></span>
             </label>
         </div>
 
         <div class="page-actions" style="margin-top:20px">
             <a asp-controller="Payment" asp-action="Index" class="button button-secondary">Cancel</a>
-            <button type="submit" class="button button-primary">Pay with SSLCommerz</button>
+            <button type="submit" class="button button-primary">Continue to secure payment</button>
         </div>
     </form>
 </main>
@@ -92,9 +94,11 @@
     <script>
         (() => {
             const select = document.getElementById('customerIdSelect');
+            const lockedCustomerId = document.getElementById('lockedCustomerId');
             select?.addEventListener('change', () => {
                 const opt = select.options[select.selectedIndex];
                 if (!opt || !opt.value) return;
+                if (lockedCustomerId) lockedCustomerId.value = opt.value;
                 document.getElementById('payerName').value = opt.dataset.name || '';
                 document.getElementById('payerEmail').value = opt.dataset.email || '';
                 document.getElementById('payerPhone').value = opt.dataset.phone || '';
