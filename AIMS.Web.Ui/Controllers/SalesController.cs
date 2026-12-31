@@ -241,13 +241,25 @@ public class SalesController : Controller
 
         var customers = (List<Customer>)ViewBag.Customers;
         var walkInCustomerId = customers.FirstOrDefault(x => x.IsWalkIn)?.CustomerId ?? 0L;
+        var products = (List<Product>)ViewBag.Products;
+        var defaultProduct = products.FirstOrDefault(x => x.IsActive);
+        var defaultUnitPrice = defaultProduct?.SellingUnitPrice ?? 0m;
 
         return View(new SaleEntryViewModel
         {
             WarehouseId = defaultWarehouseId,
             CustomerId = walkInCustomerId,
+            CheckoutPaymentAmount = walkInCustomerId > 0 ? Money(defaultUnitPrice) : 0m,
             CheckoutPaymentMethod = walkInCustomerId > 0 ? "Cash" : null,
-            Lines = new List<SaleEntryLineViewModel> { new() }
+            Lines = new List<SaleEntryLineViewModel>
+            {
+                new()
+                {
+                    ProductId = defaultProduct?.ProductId ?? 0L,
+                    Quantity = 1m,
+                    UnitPrice = Money(defaultUnitPrice)
+                }
+            }
         });
     }
 
