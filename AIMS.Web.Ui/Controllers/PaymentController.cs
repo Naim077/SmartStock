@@ -757,6 +757,10 @@ public class PaymentController : Controller
         }
 
         var isCustomerPortalPayment = await IsCustomerPortalPaymentAsync(payment, doc);
+        var isGuestCheckout = await IsGuestCheckoutPaymentAsync(payment);
+        var guestInvoiceNumber = isGuestCheckout
+            ? await GetInvoiceNumberAsync(payment?.AppliedToSaleId)
+            : null;
 
         var validation = await _sslCommerz.ValidatePaymentAsync(valId);
         var amountMatches = Math.Abs(validation.Amount - payment.Amount) <= 0.01m;
@@ -784,7 +788,11 @@ public class PaymentController : Controller
                     Currency = doc.CurrencyCode,
                     PaymentDocumentId = doc.DocumentId,
                     SaleId = payment.AppliedToSaleId,
-                    IsCustomerPortalPayment = isCustomerPortalPayment
+                    IsCustomerPortalPayment = isCustomerPortalPayment,
+                IsGuestCheckout = isGuestCheckout,
+                InvoiceNumber = guestInvoiceNumber,
+                    IsGuestCheckout = isGuestCheckout,
+                    InvoiceNumber = guestInvoiceNumber
                 });
             }
 
@@ -807,7 +815,9 @@ public class PaymentController : Controller
                 Currency = doc.CurrencyCode,
                 PaymentDocumentId = doc.DocumentId,
                 SaleId = payment.AppliedToSaleId,
-                IsCustomerPortalPayment = isCustomerPortalPayment
+                IsCustomerPortalPayment = isCustomerPortalPayment,
+                IsGuestCheckout = isGuestCheckout,
+                InvoiceNumber = guestInvoiceNumber
             });
         }
 
@@ -890,6 +900,10 @@ public class PaymentController : Controller
         var doc = payment == null ? null : await _db.Documents.SingleOrDefaultAsync(x => x.DocumentId == payment.DocumentId);
 
         var isCustomerPortalPayment = await IsCustomerPortalPaymentAsync(payment, doc);
+        var isGuestCheckout = await IsGuestCheckoutPaymentAsync(payment);
+        var guestInvoiceNumber = isGuestCheckout
+            ? await GetInvoiceNumberAsync(payment?.AppliedToSaleId)
+            : null;
 
         if (payment != null && doc != null &&
             (doc.Status == "Pending" || doc.Status == "Initiated"))
@@ -943,6 +957,10 @@ public class PaymentController : Controller
         var doc = payment == null ? null : await _db.Documents.SingleOrDefaultAsync(x => x.DocumentId == payment.DocumentId);
 
         var isCustomerPortalPayment = await IsCustomerPortalPaymentAsync(payment, doc);
+        var isGuestCheckout = await IsGuestCheckoutPaymentAsync(payment);
+        var guestInvoiceNumber = isGuestCheckout
+            ? await GetInvoiceNumberAsync(payment?.AppliedToSaleId)
+            : null;
 
         if (payment != null && doc != null &&
             (doc.Status == "Pending" || doc.Status == "Initiated"))
@@ -1071,6 +1089,32 @@ public class PaymentController : Controller
 
         return await _db.Customers.AsNoTracking().AnyAsync(x =>
             x.CustomerId == customerId && x.UserId == document.CreatedByUserId);
+    }
+
+    private async Task<bool> IsGuestCheckoutPaymentAsync(Payment? payment)
+    {
+        if (payment?.CustomerId is not long customerId ||
+            payment.AppliedToSaleId is not long saleId ||
+            !await _checkoutReservations.IsCheckoutSaleAsync(saleId))
+            return false;
+
+        // Guest orders use an ordinary customer record with no linked Identity login.
+        return await _db.Customers.AsNoTracking().AnyAsync(x =>
+            x.CustomerId == customerId && x.UserId == null);
+    }
+
+    private async Task<string?> GetInvoiceNumberAsync(long? saleId)
+    {
+        if (!saleId.HasValue)
+            return null;
+
+        var document = await _db.Documents.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.DocumentId == saleId.Value);
+        return document == null
+            ? $"INV-{saleId.Value}"
+            : string.IsNullOrWhiteSpace(document.DocumentNo)
+                ? $"INV-{saleId.Value}"
+                : document.DocumentNo;
     }
 
     private async Task AppendSettlementEventAsync(
