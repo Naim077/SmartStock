@@ -105,19 +105,30 @@ builder.Services.AddRateLimiter(options =>
 // AIMS DataAccess + Facade + ApplicationDbContext
 builder.Services.AddAIMSFacade(builder.Configuration);
 
-// Persist Data Protection keys in the website's private folder on MonsterASP.NET.
-// ContentRootPath is the deployed wwwroot directory; ../private/keys is outside the public web root.
-var dataProtectionKeysPath = builder.Configuration["DataProtection:KeysPath"];
-if (string.IsNullOrWhiteSpace(dataProtectionKeysPath))
+// Persist Data Protection keys in a private, writable folder beside the deployed app.
+// Do not use Environment.ContentRootPath or the process working directory here: under
+// some IIS/shared-host configurations those can resolve to the Windows system profile.
+var configuredDataProtectionKeysPath = builder.Configuration["DataProtection:KeysPath"];
+var dataProtectionKeysPath = string.IsNullOrWhiteSpace(configuredDataProtectionKeysPath)
+    ? Path.Combine(AppContext.BaseDirectory, "App_Data", "DataProtection-Keys")
+    : Path.IsPathRooted(configuredDataProtectionKeysPath)
+        ? configuredDataProtectionKeysPath
+        : Path.Combine(AppContext.BaseDirectory, configuredDataProtectionKeysPath);
+
+dataProtectionKeysPath = Path.GetFullPath(dataProtectionKeysPath);
+
+try
 {
-    dataProtectionKeysPath = Path.GetFullPath(
-        Path.Combine(
-            builder.Environment.ContentRootPath,
-            "..",
-            "private",
-            "keys"));
+    Directory.CreateDirectory(dataProtectionKeysPath);
 }
-Directory.CreateDirectory(dataProtectionKeysPath);
+catch (UnauthorizedAccessException exception)
+{
+    throw new InvalidOperationException(
+        $"The IIS application identity cannot write to the ASP.NET Core Data Protection key directory '{dataProtectionKeysPath}'. " +
+        "Set DataProtection:KeysPath to a persistent private folder with read/write permission for the application pool identity.",
+        exception);
+}
+
 builder.Services.AddDataProtection()
     .SetApplicationName("SmartStock.AIMS")
     .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysPath));
