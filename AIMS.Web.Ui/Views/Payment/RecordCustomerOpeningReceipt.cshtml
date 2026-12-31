@@ -4,6 +4,7 @@
     ViewData["Title"] = "Record opening-balance receipt";
     Layout = "_PrivateLayout";
     var sources = ViewBag.PaymentSources as List<PaymentSourceOptionViewModel> ?? new();
+    var availableSources = sources.Count(x => x.IsAvailable);
 }
 <main class="main-content" id="main-content">
     <section class="page-heading">
@@ -20,7 +21,7 @@
                     <label asp-for="CustomerId">Customer</label>
                     <select asp-for="CustomerId" class="form-control" required>
                         <option value="">Select customer</option>
-                        @foreach (var source in sources) { <option value="@source.Id" selected="@(Model.CustomerId == source.Id)">@source.Label</option> }
+                        @foreach (var source in sources) { <option value="@source.Id" selected="@(Model.CustomerId == source.Id)" disabled="@(!source.IsAvailable)" data-outstanding="@source.Outstanding.ToString(System.Globalization.CultureInfo.InvariantCulture)">@source.Label</option> }
                     </select>
                     <span asp-validation-for="CustomerId" class="text-danger"></span>
                 </div>
@@ -47,10 +48,17 @@
                     <input asp-for="Reference" maxlength="200" class="form-control" placeholder="Bank transfer or cheque reference" />
                 </div>
             </div>
-            @if (sources.Count == 0) { <div class="notice notice-info" role="status" style="margin-top:16px">No customer has an unsettled approved opening balance.</div> }
+            @if (sources.Count == 0)
+            {
+                <div class="notice notice-info" role="status" style="margin-top:16px">No customers are available. Add a customer before recording an opening-balance receipt.</div>
+            }
+            else if (availableSources == 0)
+            {
+                <div class="notice notice-info" role="status" style="margin-top:16px">Customer records loaded, but none has an unsettled, posted opening balance. Add and post an opening balance first.</div>
+            }
             <div class="module-form-actions">
                 <a asp-action="Index" class="button button-secondary">Cancel</a>
-                <button type="submit" class="button button-primary" disabled="@(sources.Count == 0)">Record opening receipt</button>
+                <button type="submit" class="button button-primary" disabled="@(availableSources == 0)">Record opening receipt</button>
             </div>
         </div>
     </form>
@@ -62,8 +70,22 @@
             const method = document.getElementById('openingReceiptMethod');
             const wrap = document.getElementById('openingCashTenderWrap');
             const tender = document.getElementById('openingCashTendered');
-            const sync = () => { const cash = method.value === 'Cash'; wrap.hidden = !cash; tender.required = cash; };
-            method.addEventListener('change', sync); sync();
+            const customer = document.getElementById('CustomerId');
+            const amount = document.getElementById('Amount');
+            const syncMethod = () => {
+                const cash = method.value === 'Cash';
+                wrap.hidden = !cash;
+                tender.required = cash;
+            };
+            const fillOutstanding = () => {
+                const option = customer.selectedOptions[0];
+                const due = Number(option?.dataset.outstanding || 0);
+                if (option && !option.disabled && due > 0) amount.value = due.toFixed(2);
+            };
+            method.addEventListener('change', syncMethod);
+            customer.addEventListener('change', fillOutstanding);
+            syncMethod();
+            if (!amount.value || Number(amount.value) <= 0) fillOutstanding();
         })();
     </script>
 }
