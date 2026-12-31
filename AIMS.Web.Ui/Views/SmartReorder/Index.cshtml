@@ -299,6 +299,8 @@
             </table>
         </div>
 
+        @await Html.PartialAsync("_Pagination", (AIMS.Web.Ui.Models.PaginationViewModel)ViewBag.Pagination)
+
         <div class="smart-reorder-footnote">
             <svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>
             <p>Forecast values are retained as historical snapshots. Approving a suggestion creates a draft purchase order linked to that recommendation; rejecting it records the decision without creating an order.</p>
