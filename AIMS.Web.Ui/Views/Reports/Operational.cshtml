@@ -67,7 +67,7 @@
     </section>
 
     <section class="card">
-        <div class="card-header"><h2 class="card-title">Report rows (@Model.Rows.Count)</h2></div>
+        <div class="card-header"><h2 class="card-title">Report rows (@((int?)ViewBag.TotalRows ?? Model.Rows.Count))</h2></div>
         <div class="table-wrap">
             <table class="data-table">
                 <thead>
