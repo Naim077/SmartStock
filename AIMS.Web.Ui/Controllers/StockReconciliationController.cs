@@ -22,11 +22,18 @@ public sealed class StockReconciliationController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index()
+    public async Task<IActionResult> Index(int page = 1)
     {
-        var alerts = await _db.Alerts.AsNoTracking()
-            .Where(x => x.AlertKind == "StockReconciliation" && x.ResolvedUtc == null)
+        var alertQuery = _db.Alerts.AsNoTracking()
+            .Where(x => x.AlertKind == "StockReconciliation" && x.ResolvedUtc == null);
+        var totalOpenAlerts = await alertQuery.CountAsync();
+        const int pageSize = 15;
+        var totalPages = Math.Max(1, (int)Math.Ceiling(totalOpenAlerts / (double)pageSize));
+        page = Math.Clamp(page, 1, totalPages);
+        var alerts = await alertQuery
             .OrderByDescending(x => x.LastObservedUtc)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
             .ToListAsync();
 
         ViewBag.RecentJobs = await _db.JobRuns.AsNoTracking()
@@ -35,7 +42,15 @@ public sealed class StockReconciliationController : Controller
             .Take(20)
             .ToListAsync();
 
-        ViewBag.OpenAlertCount = alerts.Count;
+        ViewBag.OpenAlertCount = totalOpenAlerts;
+        ViewBag.Pagination = new AIMS.Web.Ui.Models.PaginationViewModel
+        {
+            Page = page,
+            PageSize = pageSize,
+            TotalItems = totalOpenAlerts,
+            Controller = "StockReconciliation",
+            Action = nameof(Index)
+        };
         return View(alerts);
     }
 
