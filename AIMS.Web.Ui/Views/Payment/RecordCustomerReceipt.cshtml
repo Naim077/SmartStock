@@ -4,6 +4,7 @@
     ViewData["Title"] = "Record customer receipt";
     Layout = "_PrivateLayout";
     var sources = ViewBag.PaymentSources as List<PaymentSourceOptionViewModel> ?? new();
+    var availableSources = sources.Count(x => x.IsAvailable);
 }
 <main class="main-content" id="main-content">
     <section class="page-heading">
@@ -27,7 +28,10 @@
                     <option value="">Select invoice</option>
                     @foreach (var source in sources)
                     {
-                        <option value="@source.Id" selected="@(Model.SaleId == source.Id)">@source.Label</option>
+                        <option value="@source.Id"
+                                selected="@(Model.SaleId == source.Id)"
+                                disabled="@(!source.IsAvailable)"
+                                data-outstanding="@source.Outstanding.ToString(System.Globalization.CultureInfo.InvariantCulture)">@source.Label</option>
                     }
                 </select>
                 <span asp-validation-for="SaleId" class="text-danger"></span>
@@ -60,11 +64,15 @@
         </div>
         @if (sources.Count == 0)
         {
-            <div class="notice notice-info" style="margin-top:16px">There are no posted invoices with an outstanding balance available in your permitted scope.</div>
+            <div class="notice notice-info" style="margin-top:16px">No posted invoices are available in your permitted scope. A sale must be fulfilled before a receipt can be recorded.</div>
+        }
+        else if (availableSources == 0)
+        {
+            <div class="notice notice-info" style="margin-top:16px">All listed invoices are already paid in full. A new outstanding invoice is required before another receipt can be recorded.</div>
         }
         <div class="page-actions" style="margin-top:20px">
             <a asp-controller="Payment" asp-action="Index" class="button button-secondary">Cancel</a>
-            <button type="submit" class="button button-primary" disabled="@(sources.Count == 0)">Record receipt</button>
+            <button type="submit" class="button button-primary" disabled="@(availableSources == 0)">Record receipt</button>
         </div>
     </form>
 </main>
@@ -75,13 +83,22 @@
             const method = document.getElementById('receiptMethod');
             const wrap = document.getElementById('cashTenderWrap');
             const tender = document.getElementById('cashTendered');
-            const sync = () => {
+            const sale = document.getElementById('SaleId');
+            const amount = document.getElementById('Amount');
+            const syncMethod = () => {
                 const cash = method.value === 'Cash';
                 wrap.hidden = !cash;
                 tender.required = cash;
             };
-            method.addEventListener('change', sync);
-            sync();
+            const fillOutstanding = () => {
+                const option = sale.selectedOptions[0];
+                const due = Number(option?.dataset.outstanding || 0);
+                if (option && !option.disabled && due > 0) amount.value = due.toFixed(2);
+            };
+            method.addEventListener('change', syncMethod);
+            sale.addEventListener('change', fillOutstanding);
+            syncMethod();
+            if (!amount.value || Number(amount.value) <= 0) fillOutstanding();
         })();
     </script>
 }
