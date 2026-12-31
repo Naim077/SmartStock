@@ -194,7 +194,9 @@ public class PaymentController : Controller
             return RedirectToAction(nameof(RecordSupplierPayment), new { supplierId = purchaseOrder.SupplierId });
         }
 
-        if (User.IsInRole("Sales Staff") && !saleId.HasValue)
+        // Sales Staff can collect an online receipt only for a posted invoice they created.
+        // Owner and Manager can start a hosted receipt for any customer with a posted due.
+        if (!saleId.HasValue && !User.IsInRole("Owner") && !User.IsInRole("Manager"))
             return Forbid();
 
         var model = new InitiatePaymentViewModel
@@ -207,27 +209,43 @@ public class PaymentController : Controller
         if (saleId.HasValue)
         {
             var sale = await _db.Sales.AsNoTracking().SingleOrDefaultAsync(x => x.DocumentId == saleId.Value);
-            if (sale != null)
-            {
-                var saleDocument = await _db.Documents.AsNoTracking()
-                    .SingleOrDefaultAsync(x => x.DocumentId == sale.DocumentId);
-                if (saleDocument == null)
-                    return NotFound();
-                if (saleDocument.Status != "Posted")
-                    return BadRequest("Online payment is available only for posted invoices.");
-                if (User.IsInRole("Sales Staff") && saleDocument.CreatedByUserId != CurrentUserId())
-                    return Forbid();
+            if (sale == null)
+                return NotFound();
 
-                var customer = await _customerFacade.GetCustomerByIdAsync(sale.CustomerId);
-                model.SaleId = sale.DocumentId;
-                model.CustomerId = sale.CustomerId;
-                model.Amount = Math.Min(sale.TotalAmount, 500000m);
-                model.ProductName = $"SmartStock Sale #{sale.DocumentId}";
-                model.PayerName = customer?.Name ?? sale.CustomerNameSnapshot;
-                model.PayerEmail = customer?.Email ?? string.Empty;
-                model.PayerPhone = customer?.Phone ?? string.Empty;
-                model.PayerAddress = customer?.Address;
+            var saleDocument = await _db.Documents.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.DocumentId == sale.DocumentId);
+            if (saleDocument == null)
+                return NotFound();
+            if (saleDocument.Status != "Posted")
+                return BadRequest("Online payment is available only for posted invoices.");
+            if (User.IsInRole("Sales Staff") && saleDocument.CreatedByUserId != CurrentUserId())
+                return Forbid();
+
+            if (User.IsInRole("Manager"))
+            {
+                var actor = CurrentUserId();
+                var allowed = actor == Guid.Empty
+                    ? new HashSet<long>()
+                    : (await _warehouseFacade.GetAssignedWarehouseIdsAsync(actor)).ToHashSet();
+                if (!allowed.Contains(sale.WarehouseId))
+                    return Forbid();
             }
+
+            var customer = await _customerFacade.GetCustomerByIdAsync(sale.CustomerId);
+            var due = await _manualPaymentPostingService.GetCustomerInvoiceDueAsync(sale.DocumentId);
+            if (due <= 0m)
+                return Conflict("This invoice has no outstanding balance.");
+            if (due < 10m)
+                return BadRequest("SSLCommerz requires a minimum payment of BDT 10.00. Use a manual receipt for smaller balances.");
+
+            model.SaleId = sale.DocumentId;
+            model.CustomerId = sale.CustomerId;
+            model.Amount = Math.Min(due, 500000m);
+            model.ProductName = $"SmartStock invoice {saleDocument.DocumentNo ?? sale.DocumentId.ToString()}";
+            model.PayerName = customer?.Name ?? sale.CustomerNameSnapshot;
+            model.PayerEmail = customer?.Email ?? string.Empty;
+            model.PayerPhone = customer?.Phone ?? string.Empty;
+            model.PayerAddress = customer?.Address;
         }
 
         await LoadFormOptionsAsync();
@@ -264,6 +282,40 @@ public class PaymentController : Controller
                 return Forbid();
             if (User.IsInRole("Sales Staff") && saleDocument.CreatedByUserId != CurrentUserId())
                 return Forbid();
+            if (User.IsInRole("Manager"))
+            {
+                var actor = CurrentUserId();
+                var assigned = actor == Guid.Empty
+                    ? new HashSet<long>()
+                    : (await _warehouseFacade.GetAssignedWarehouseIdsAsync(actor)).ToHashSet();
+                if (!assigned.Contains(sale.WarehouseId))
+                    return Forbid();
+            }
+
+            // Never trust a posted form amount. Derive the current invoice due on the server.
+            var due = await _manualPaymentPostingService.GetCustomerInvoiceDueAsync(sale.DocumentId);
+            if (due <= 0m)
+                return Conflict("This invoice has no outstanding balance.");
+            if (model.Amount > due || due > 500000m && model.Amount > 500000m)
+                ModelState.AddModelError(nameof(model.Amount), $"Payment cannot exceed the current invoice due of BDT {due:N2}.");
+            if (model.Amount > 500000m)
+                ModelState.AddModelError(nameof(model.Amount), "SSLCommerz supports a maximum payment of BDT 500,000.00 per transaction.");
+
+            var customer = await _customerFacade.GetCustomerByIdAsync(sale.CustomerId);
+            if (customer == null)
+                return Forbid();
+            // The customer and transaction description are authoritative invoice data.
+            model.CustomerId = sale.CustomerId;
+            model.PayerName = customer.Name;
+            model.PayerEmail = customer.Email ?? string.Empty;
+            model.PayerPhone = customer.Phone ?? string.Empty;
+            model.PayerAddress = customer.Address;
+            model.ProductName = $"SmartStock invoice {saleDocument.DocumentNo ?? sale.DocumentId.ToString()}";
+        }
+        else if (model.PaymentKind == "CustomerReceipt" &&
+                 !(User.IsInRole("Owner") || User.IsInRole("Manager")))
+        {
+            return Forbid();
         }
 
         if (!ValidationRules.IsValidEmail(model.PayerEmail))
