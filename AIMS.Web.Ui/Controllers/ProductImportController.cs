@@ -46,12 +46,19 @@ public sealed class ProductImportController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index()
+    public async Task<IActionResult> Index(int page = 1)
     {
-        var batches = await _db.ImportBatches.AsNoTracking()
+        var query = _db.ImportBatches.AsNoTracking()
             .Where(x => x.ImportKind == ImportKind)
-            .OrderByDescending(x => x.CreatedUtc)
-            .Take(50)
+            .OrderByDescending(x => x.CreatedUtc);
+        var totalBatches = await query.CountAsync();
+        const int pageSize = 15;
+        var totalPages = Math.Max(1, (int)Math.Ceiling(totalBatches / (double)pageSize));
+        page = Math.Clamp(page, 1, totalPages);
+
+        var batches = await query
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
             .Select(x => new ProductImportBatchRowViewModel
             {
                 ImportBatchId = x.ImportBatchId,
@@ -63,6 +70,15 @@ public sealed class ProductImportController : Controller
             })
             .ToListAsync();
 
+        ViewBag.TotalBatches = totalBatches;
+        ViewBag.Pagination = new PaginationViewModel
+        {
+            Page = page,
+            PageSize = pageSize,
+            TotalItems = totalBatches,
+            Controller = "ProductImport",
+            Action = nameof(Index)
+        };
         return View(new ProductImportIndexViewModel { Batches = batches });
     }
 
