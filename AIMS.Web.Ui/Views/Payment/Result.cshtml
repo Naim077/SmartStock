@@ -28,9 +28,14 @@
             {
                 <a asp-controller="CustomerPortal" asp-action="GuestCheckout" class="button button-primary">Start another order</a>
             }
-            else if (Model.SaleId.HasValue && Model.IsCustomerPortalPayment)
+            else if (Model.SaleId.HasValue && Model.IsCustomerPortalPayment &&
+                     Model.Succeeded && string.Equals(Model.Status, "Paid", StringComparison.OrdinalIgnoreCase))
             {
-                <a asp-controller="CustomerPortal" asp-action="Invoice" asp-route-id="@Model.SaleId.Value" class="button button-primary">Return to my invoice</a>
+                <a href="/CustomerPortal/Invoice/@Model.SaleId.Value" class="button button-primary">Return to my invoice</a>
+            }
+            else if (Model.IsCustomerPortalPayment)
+            {
+                <a href="/CustomerPortal/Payments" class="button button-primary">Return to my payments</a>
             }
             else if (Model.SaleId.HasValue && (User.IsInRole("Owner") || User.IsInRole("Manager") || User.IsInRole("Sales Staff")))
             {
@@ -45,7 +50,7 @@
             {
                 <a asp-controller="Payment" asp-action="Details" asp-route-id="@Model.PaymentDocumentId.Value" class="button button-secondary">View receipt record</a>
             }
-            <a asp-controller="Home" asp-action="Index" class="button button-secondary">SmartStock home</a>
+            <a href="/Home/Index" class="button button-secondary">SmartStock home</a>
         </div>
     </section>
 </main>
