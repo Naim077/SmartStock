@@ -48,7 +48,7 @@ public class SalesController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index(string? search, string? status)
+    public async Task<IActionResult> Index(string? search, string? status, int page = 1)
     {
         var accessibleWarehouses = await GetAccessibleWarehousesAsync();
         var accessibleWarehouseIds = accessibleWarehouses.Select(x => x.WarehouseId).ToHashSet();
@@ -91,6 +91,33 @@ public class SalesController : Controller
                 .Where(x => documents[x.DocumentId].Status.Equals(status, StringComparison.OrdinalIgnoreCase))
                 .ToList();
         }
+
+        var allStatuses = documents.Values.Select(x => x.Status).Distinct().OrderBy(x => x).ToList();
+        var orderedSales = sales.OrderByDescending(x => documents[x.DocumentId].CreatedUtc).ToList();
+        var totalSales = orderedSales.Count;
+        var totalRevenue = orderedSales
+            .Where(x => !new[] { "Draft", "Cancelled", "Void" }.Contains(
+                documents[x.DocumentId].Status,
+                StringComparer.OrdinalIgnoreCase))
+            .Sum(x => x.TotalAmount);
+        const int pageSize = 15;
+        var totalPages = Math.Max(1, (int)Math.Ceiling(totalSales / (double)pageSize));
+        page = Math.Clamp(page, 1, totalPages);
+        sales = orderedSales.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+
+        ViewBag.Pagination = new PaginationViewModel
+        {
+            Page = page,
+            PageSize = pageSize,
+            TotalItems = totalSales,
+            Controller = "Sales",
+            Action = nameof(Index),
+            RouteValues = new Dictionary<string, string>
+            {
+                ["search"] = search ?? string.Empty,
+                ["status"] = status ?? "All"
+            }
+        };
 
         var saleIds = sales.Select(x => x.DocumentId).ToHashSet();
         documents = documents.Where(x => saleIds.Contains(x.Key))
@@ -198,15 +225,11 @@ public class SalesController : Controller
         ViewBag.CanApprovePricing = canApprovePricing;
         ViewBag.Search = search ?? string.Empty;
         ViewBag.SelectedStatus = status ?? "All";
-        ViewBag.Statuses = documents.Values.Select(x => x.Status).Distinct().OrderBy(x => x).ToList();
-        ViewBag.TotalSales = sales.Count;
-        ViewBag.TotalRevenue = sales
-            .Where(x => !new[] { "Draft", "Cancelled", "Void" }.Contains(
-                documents[x.DocumentId].Status,
-                StringComparer.OrdinalIgnoreCase))
-            .Sum(x => x.TotalAmount);
+        ViewBag.Statuses = allStatuses;
+        ViewBag.TotalSales = totalSales;
+        ViewBag.TotalRevenue = totalRevenue;
 
-        return View(sales.OrderByDescending(x => documents[x.DocumentId].CreatedUtc).ToList());
+        return View(sales);
     }
 
     [HttpGet]
