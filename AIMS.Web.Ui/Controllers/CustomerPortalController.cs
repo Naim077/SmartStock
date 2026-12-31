@@ -174,6 +174,8 @@ public sealed class CustomerPortalController : Controller
             CategoryName = categories.GetValueOrDefault(product.CategoryId, "Unassigned"),
             Unit = product.BaseUnit,
             SellingPrice = product.SellingUnitPrice,
+            QuantityScale = product.QuantityScale,
+            QuantityIncrement = product.QuantityIncrement,
             ImageAssetReference = product.ImageAssetReference,
             IsInStock = availableProductIds.Contains(product.ProductId)
         }).ToList());
@@ -2181,7 +2183,9 @@ public sealed class CustomerPortalController : Controller
                 ProductId = x.ProductId,
                 Name = x.Name,
                 Unit = x.BaseUnit,
-                SellingPrice = x.SellingUnitPrice
+                SellingPrice = x.SellingUnitPrice,
+                QuantityScale = x.QuantityScale,
+                QuantityIncrement = x.QuantityIncrement
             }).ToListAsync();
     }
 
