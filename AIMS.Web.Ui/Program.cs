@@ -270,19 +270,13 @@ using (var scope = app.Services.CreateScope())
 
     // The Walk-in customer is a protected POS system record. Provision it at
     // startup so existing databases created before this seeder also receive it.
+    // Repair legacy rows too: older deployments could leave this system customer
+    // inactive, which hid it from the Sales form's active-customer selector.
     // The filtered unique index on IsWalkIn protects against duplicate records.
     var walkInCustomer = await db.Customers.SingleOrDefaultAsync(x => x.IsWalkIn);
     if (walkInCustomer == null)
     {
-        var newWalkInCustomer = new Customer
-        {
-            Name = "Walk-in Customer",
-            CreditLimit = 0m,
-            IsWalkIn = true,
-            IsActive = true,
-            UserId = null
-        };
-
+        var newWalkInCustomer = WalkInCustomerProvisioning.Create();
         db.Customers.Add(newWalkInCustomer);
         try
         {
@@ -291,13 +285,22 @@ using (var scope = app.Services.CreateScope())
         catch (DbUpdateException)
         {
             // Multiple application instances may start at the same time. If
-            // another instance inserted the unique Walk-in row first, continue.
+            // another instance inserted the unique Walk-in row first, reload it
+            // and enforce the same protected system-account settings.
             db.Entry(newWalkInCustomer).State = EntityState.Detached;
-            var wasCreatedByAnotherInstance = await db.Customers.AsNoTracking()
-                .AnyAsync(x => x.IsWalkIn);
-            if (!wasCreatedByAnotherInstance)
+            walkInCustomer = await db.Customers.SingleOrDefaultAsync(x => x.IsWalkIn);
+            if (walkInCustomer == null)
                 throw;
+
+            if (WalkInCustomerProvisioning.EnsureRequiredState(walkInCustomer))
+                await db.SaveChangesAsync();
         }
+    }
+    else if (WalkInCustomerProvisioning.EnsureRequiredState(walkInCustomer))
+    {
+        // This also reactivates a legacy Walk-in row that was archived before
+        // this system account became protected from customer status changes.
+        await db.SaveChangesAsync();
     }
 
     var guestActor = await userManager.FindByIdAsync(GuestCheckoutIdentity.ActorUserId.ToString());
