@@ -807,7 +807,7 @@ public class PaymentController : Controller
                 SaleId = payment.AppliedToSaleId,
                 IsCustomerPortalPayment = isCustomerPortalPayment,
                 IsGuestCheckout = isGuestCheckout,
-                InvoiceNumber = invoiceNumberAfterPosting
+                InvoiceNumber = guestInvoiceNumber
             });
         }
 
