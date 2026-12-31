@@ -429,7 +429,7 @@ public class CustomerController : Controller
         ModelState.Remove(nameof(Customer.RowVersion));
         ModelState.Remove(nameof(Customer.UserId));
         customer.UserId = null; // Customer logins are created only by the invitation workflow.
-        customer.IsWalkIn = false; // The protected Walk-in row is provisioned by migration, never user-created.
+        customer.IsWalkIn = false; // The protected Walk-in row is provisioned at startup, never user-created.
         ValidateCustomer(customer);
 
         if (!ModelState.IsValid)
