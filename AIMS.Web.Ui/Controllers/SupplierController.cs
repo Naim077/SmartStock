@@ -28,7 +28,7 @@ public class SupplierController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index(string? search, string? status)
+    public async Task<IActionResult> Index(string? search, string? status, int page = 1)
     {
         var allSuppliers = await _supplierFacade.GetSuppliersAsync();
         var suppliers = allSuppliers.AsEnumerable();
@@ -54,7 +54,27 @@ public class SupplierController : Controller
         ViewBag.ActiveSuppliers = allSuppliers.Count(s => s.IsActive);
         ViewBag.InactiveSuppliers = allSuppliers.Count(s => !s.IsActive);
 
-        return View(suppliers.OrderBy(s => s.Name).ToList());
+        const int pageSize = 15;
+        var orderedSuppliers = suppliers.OrderBy(s => s.Name).ToList();
+        var totalSuppliers = orderedSuppliers.Count;
+        var totalPages = Math.Max(1, (int)Math.Ceiling(totalSuppliers / (double)pageSize));
+        page = Math.Clamp(page, 1, totalPages);
+        ViewBag.FilteredSuppliers = totalSuppliers;
+        ViewBag.Pagination = new PaginationViewModel
+        {
+            Page = page,
+            PageSize = pageSize,
+            TotalItems = totalSuppliers,
+            Controller = "Supplier",
+            Action = nameof(Index),
+            RouteValues = new Dictionary<string, string>
+            {
+                ["search"] = search ?? string.Empty,
+                ["status"] = status ?? "All"
+            }
+        };
+
+        return View(orderedSuppliers.Skip((page - 1) * pageSize).Take(pageSize).ToList());
     }
 
     [HttpGet]
