@@ -99,7 +99,7 @@
                                 }
                                 else if (outstandingBalance > 0m)
                                 {
-                                    <a asp-controller="Payment" asp-action="RecordCustomerReceipt" class="button button-primary">Record receipt</a>
+                                    <a asp-controller="Payment" asp-action="RecordCustomerReceipt" asp-route-saleId="@sale.DocumentId" class="button button-primary">Record receipt</a>
                                     <span class="page-description">Due: BDT @outstandingBalance.ToString("N2")</span>
                                 }
                                 else
