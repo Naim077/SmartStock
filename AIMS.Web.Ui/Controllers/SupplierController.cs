@@ -78,7 +78,7 @@ public class SupplierController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Details(long id)
+    public async Task<IActionResult> Details(long id, int receiptsPage = 1, int paymentsPage = 1)
     {
         var supplier = await _supplierFacade.GetSupplierByIdAsync(id);
         if (supplier == null)
@@ -225,11 +225,50 @@ public class SupplierController : Controller
         var outstanding = receiptRows.Sum(x => x.OutstandingAmount);
         var totalPaid = paymentRows.Sum(x => x.AllocatedAmount);
 
+        const int pageSize = 15;
+        var totalReceiptRows = receiptRows.Count;
+        var totalPaymentRows = paymentRows.Count;
+        var receiptTotalPages = Math.Max(1, (int)Math.Ceiling(totalReceiptRows / (double)pageSize));
+        var paymentTotalPages = Math.Max(1, (int)Math.Ceiling(totalPaymentRows / (double)pageSize));
+        receiptsPage = Math.Clamp(receiptsPage, 1, receiptTotalPages);
+        paymentsPage = Math.Clamp(paymentsPage, 1, paymentTotalPages);
+
+        ViewBag.TotalReceiptRows = totalReceiptRows;
+        ViewBag.TotalPaymentRows = totalPaymentRows;
+        ViewBag.ReceiptsPagination = new PaginationViewModel
+        {
+            Page = receiptsPage,
+            PageSize = pageSize,
+            TotalItems = totalReceiptRows,
+            Controller = "Supplier",
+            Action = nameof(Details),
+            PageParameterName = "receiptsPage",
+            RouteValues = new Dictionary<string, string>
+            {
+                ["id"] = id.ToString(CultureInfo.InvariantCulture),
+                ["paymentsPage"] = paymentsPage.ToString(CultureInfo.InvariantCulture)
+            }
+        };
+        ViewBag.PaymentsPagination = new PaginationViewModel
+        {
+            Page = paymentsPage,
+            PageSize = pageSize,
+            TotalItems = totalPaymentRows,
+            Controller = "Supplier",
+            Action = nameof(Details),
+            PageParameterName = "paymentsPage",
+            RouteValues = new Dictionary<string, string>
+            {
+                ["id"] = id.ToString(CultureInfo.InvariantCulture),
+                ["receiptsPage"] = receiptsPage.ToString(CultureInfo.InvariantCulture)
+            }
+        };
+
         return View(new SupplierLedgerViewModel
         {
             Supplier = supplier,
-            Receipts = receiptRows,
-            Payments = paymentRows,
+            Receipts = receiptRows.Skip((receiptsPage - 1) * pageSize).Take(pageSize).ToList(),
+            Payments = paymentRows.Skip((paymentsPage - 1) * pageSize).Take(pageSize).ToList(),
             TotalReceipts = totalReceipts,
             TotalReversed = totalReversed,
             TotalPaid = totalPaid,
