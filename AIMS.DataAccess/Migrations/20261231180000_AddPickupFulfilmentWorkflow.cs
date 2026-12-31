@@ -1,12 +1,9 @@
 using System;
 using AIMS.DataAccess;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace AIMS.DataAccess.Migrations;
 
-[DbContext(typeof(ApplicationDbContext))]
-[Migration("20261231180000_AddPickupFulfilmentWorkflow")]
 public partial class AddPickupFulfilmentWorkflow : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder)
