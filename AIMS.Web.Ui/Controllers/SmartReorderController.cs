@@ -96,6 +96,12 @@ public class SmartReorderController : Controller
         }
 
         ViewBag.Products = productLookup;
+        ViewBag.StatusOptions = allSuggestions
+            .Select(x => x.Status)
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Distinct()
+            .OrderBy(x => x)
+            .ToList();
         ViewBag.Suppliers = suppliers;
         ViewBag.Warehouses = warehouses;
         ViewBag.ConvertedIds = convertedSuggestionIds;
