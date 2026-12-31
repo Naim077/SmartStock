@@ -596,21 +596,57 @@ public sealed class CustomerPortalController : Controller
                 }
 
                 CheckoutWarehousePlan? selectedPlan = null;
+                string? priceApprovalProductName = null;
+
                 foreach (var candidate in candidates)
                 {
-                    selectedPlan = await TryBuildCheckoutPlanAsync(candidate, model.Lines, products);
-                    if (selectedPlan != null)
+                    var candidatePlan = await TryBuildCheckoutPlanAsync(candidate, model.Lines, products);
+                    if (candidatePlan == null)
                     {
-                        break;
+                        continue;
                     }
+
+                    // A warehouse is eligible only when it can fulfil the complete basket
+                    // and its current WAC does not require a staff-approved below-cost sale.
+                    var requiresPriceApproval = false;
+                    foreach (var line in model.Lines.OrderBy(x => x.ProductId))
+                    {
+                        var productBalance = await _db.ProductStockBalances
+                            .FromSqlInterpolated(
+                                $"SELECT * FROM [ss].[ProductStockBalance] WITH (UPDLOCK, HOLDLOCK) WHERE [WarehouseId] = {candidate.WarehouseId} AND [ProductId] = {line.ProductId}")
+                            .SingleOrDefaultAsync();
+
+                        var currentWac = productBalance != null && productBalance.Quantity > 0m
+                            ? decimal.Round(productBalance.InventoryValue / productBalance.Quantity, 2, MidpointRounding.AwayFromZero)
+                            : decimal.Round(products[line.ProductId].DefaultPurchaseUnitCost, 2, MidpointRounding.AwayFromZero);
+
+                        if (decimal.Round(products[line.ProductId].SellingUnitPrice, 2, MidpointRounding.AwayFromZero) < currentWac)
+                        {
+                            priceApprovalProductName ??= products[line.ProductId].Name;
+                            requiresPriceApproval = true;
+                            break;
+                        }
+                    }
+
+                    if (requiresPriceApproval)
+                    {
+                        // Keep looking: another active warehouse may have enough stock
+                        // at a WAC that is safe for automatic online checkout.
+                        continue;
+                    }
+
+                    selectedPlan = candidatePlan;
+                    break;
                 }
 
                 if (selectedPlan == null)
                 {
                     await tx.RollbackAsync();
-                    TempData["ErrorMessage"] = isPickup
-                        ? "The selected pickup branch does not have enough available stock for every item. Choose another branch or adjust quantities."
-                        : "No single warehouse currently has enough available stock for every item in your basket.";
+                    TempData["ErrorMessage"] = priceApprovalProductName != null
+                        ? $"Available stock for {priceApprovalProductName} requires staff approval before online checkout. Please contact the business."
+                        : isPickup
+                            ? "The selected pickup branch does not have enough available stock for every item. Choose another branch or adjust quantities."
+                            : "No single warehouse currently has enough available stock for every item in your basket.";
                     return await ReturnCheckoutErrorAsync();
                 }
 
@@ -635,25 +671,6 @@ public sealed class CustomerPortalController : Controller
                     await tx.RollbackAsync();
                     TempData["ErrorMessage"] = "Your existing balance is above the configured credit limit. Please contact the business before placing another order.";
                     return await ReturnCheckoutErrorAsync();
-                }
-
-                // Refuse automatic online checkout when the current warehouse WAC
-                // would make any line below cost. Such pricing needs staff approval
-                // before the customer is sent to a payment gateway.
-                foreach (var line in model.Lines)
-                {
-                    var productBalance = await _db.ProductStockBalances
-                        .FromSqlInterpolated($"SELECT * FROM [ss].[ProductStockBalance] WITH (UPDLOCK, HOLDLOCK) WHERE [WarehouseId] = {selectedWarehouse.WarehouseId} AND [ProductId] = {line.ProductId}")
-                        .SingleOrDefaultAsync();
-                    var currentWac = productBalance != null && productBalance.Quantity > 0m
-                        ? decimal.Round(productBalance.InventoryValue / productBalance.Quantity, 2, MidpointRounding.AwayFromZero)
-                        : decimal.Round(products[line.ProductId].DefaultPurchaseUnitCost, 2, MidpointRounding.AwayFromZero);
-                    if (decimal.Round(products[line.ProductId].SellingUnitPrice, 2, MidpointRounding.AwayFromZero) < currentWac)
-                    {
-                        await tx.RollbackAsync();
-                        TempData["ErrorMessage"] = $"The current price for {products[line.ProductId].Name} requires staff approval before online checkout. Please contact the business.";
-                        return await ReturnCheckoutErrorAsync();
-                    }
                 }
 
                 var now = DateTime.UtcNow;
