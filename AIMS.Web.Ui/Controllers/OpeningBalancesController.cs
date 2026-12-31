@@ -25,12 +25,18 @@ public sealed class OpeningBalancesController : Controller
     public OpeningBalancesController(ApplicationDbContext db) => _db = db;
 
     [HttpGet("")]
-    public async Task<IActionResult> Index()
+    public async Task<IActionResult> Index(int batchPage = 1, int balancePage = 1)
     {
-        var batches = await _db.ImportBatches.AsNoTracking()
+        const int pageSize = 15;
+        var batchQuery = _db.ImportBatches.AsNoTracking()
             .Where(x => x.ImportKind == ImportKind)
-            .OrderByDescending(x => x.CreatedUtc)
-            .Take(100)
+            .OrderByDescending(x => x.CreatedUtc);
+        var totalBatches = await batchQuery.CountAsync();
+        var batchPages = Math.Max(1, (int)Math.Ceiling(totalBatches / (double)pageSize));
+        batchPage = Math.Clamp(batchPage, 1, batchPages);
+        var batches = await batchQuery
+            .Skip((batchPage - 1) * pageSize)
+            .Take(pageSize)
             .ToListAsync();
 
         var model = new List<OpeningBalanceImportPreviewViewModel>();
@@ -45,10 +51,44 @@ public sealed class OpeningBalancesController : Controller
             model.Add(report);
         }
 
-        ViewBag.PostedBalances = await _db.OpeningAccountBalances.AsNoTracking()
-            .OrderByDescending(x => x.DocumentId)
-            .Take(100)
+        var postedQuery = _db.OpeningAccountBalances.AsNoTracking()
+            .OrderByDescending(x => x.DocumentId);
+        var totalPostedBalances = await postedQuery.CountAsync();
+        var balancePages = Math.Max(1, (int)Math.Ceiling(totalPostedBalances / (double)pageSize));
+        balancePage = Math.Clamp(balancePage, 1, balancePages);
+        ViewBag.PostedBalances = await postedQuery
+            .Skip((balancePage - 1) * pageSize)
+            .Take(pageSize)
             .ToListAsync();
+
+        ViewBag.TotalBatches = totalBatches;
+        ViewBag.TotalPostedBalances = totalPostedBalances;
+        ViewBag.BatchesPagination = new PaginationViewModel
+        {
+            Page = batchPage,
+            PageSize = pageSize,
+            TotalItems = totalBatches,
+            Controller = "OpeningBalances",
+            Action = nameof(Index),
+            PageParameterName = "batchPage",
+            RouteValues = new Dictionary<string, string>
+            {
+                ["balancePage"] = balancePage.ToString(CultureInfo.InvariantCulture)
+            }
+        };
+        ViewBag.BalancesPagination = new PaginationViewModel
+        {
+            Page = balancePage,
+            PageSize = pageSize,
+            TotalItems = totalPostedBalances,
+            Controller = "OpeningBalances",
+            Action = nameof(Index),
+            PageParameterName = "balancePage",
+            RouteValues = new Dictionary<string, string>
+            {
+                ["batchPage"] = batchPage.ToString(CultureInfo.InvariantCulture)
+            }
+        };
         return View(model);
     }
 
