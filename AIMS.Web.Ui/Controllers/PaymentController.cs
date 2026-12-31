@@ -67,7 +67,7 @@ public class PaymentController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index(string? search, string? status)
+    public async Task<IActionResult> Index(string? search, string? status, int page = 1)
     {
         var payments = await _db.Payments.AsNoTracking()
             .OrderByDescending(x => x.DocumentId)
@@ -155,16 +155,34 @@ public class PaymentController : Controller
         var settings = (await _settingsFacade.GetBusinessSettingsesAsync()).FirstOrDefault();
         var currency = string.IsNullOrWhiteSpace(settings?.CurrencyCode) ? "BDT" : settings.CurrencyCode;
 
+        var totalPayments = rows.Count;
         var allPaid = rows.Where(r =>
             r.LatestStatus.Equals("Paid", StringComparison.OrdinalIgnoreCase) ||
             r.LatestStatus.Equals("Validated", StringComparison.OrdinalIgnoreCase)).ToList();
+        const int pageSize = 15;
+        var totalPages = Math.Max(1, (int)Math.Ceiling(totalPayments / (double)pageSize));
+        page = Math.Clamp(page, 1, totalPages);
+        var pageRows = rows.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+        ViewBag.Pagination = new PaginationViewModel
+        {
+            Page = page,
+            PageSize = pageSize,
+            TotalItems = totalPayments,
+            Controller = "Payment",
+            Action = nameof(Index),
+            RouteValues = new Dictionary<string, string>
+            {
+                ["search"] = search ?? string.Empty,
+                ["status"] = status ?? "All"
+            }
+        };
 
         return View(new PaymentIndexViewModel
         {
-            Rows = rows,
+            Rows = pageRows,
             Search = search ?? string.Empty,
             SelectedStatus = status ?? "All",
-            TotalPayments = rows.Count,
+            TotalPayments = totalPayments,
             PaidPayments = allPaid.Count,
             PendingPayments = rows.Count(r =>
                 r.LatestStatus.Equals("Initiated", StringComparison.OrdinalIgnoreCase) ||
@@ -1139,7 +1157,7 @@ public class PaymentController : Controller
 
     [Authorize(Roles = "Owner,Manager")]
     [HttpGet]
-    public async Task<IActionResult> Refunds(string? search, string? status)
+    public async Task<IActionResult> Refunds(string? search, string? status, int page = 1)
     {
         var query =
             from refund in _db.RefundObligations.AsNoTracking()
@@ -1170,9 +1188,30 @@ public class PaymentController : Controller
         if (!string.IsNullOrWhiteSpace(status) && !status.Equals("All", StringComparison.OrdinalIgnoreCase))
             query = query.Where(x => x.Status == status);
 
+        var totalRefunds = await query.CountAsync();
+        const int refundPageSize = 15;
+        var refundTotalPages = Math.Max(1, (int)Math.Ceiling(totalRefunds / (double)refundPageSize));
+        page = Math.Clamp(page, 1, refundTotalPages);
+
         ViewBag.Search = search ?? string.Empty;
         ViewBag.SelectedStatus = status ?? "Open";
-        return View(await query.OrderByDescending(x => x.CreatedUtc).ToListAsync());
+        ViewBag.Pagination = new PaginationViewModel
+        {
+            Page = page,
+            PageSize = refundPageSize,
+            TotalItems = totalRefunds,
+            Controller = "Payment",
+            Action = nameof(Refunds),
+            RouteValues = new Dictionary<string, string>
+            {
+                ["search"] = search ?? string.Empty,
+                ["status"] = status ?? "Open"
+            }
+        };
+        return View(await query.OrderByDescending(x => x.CreatedUtc)
+            .Skip((page - 1) * refundPageSize)
+            .Take(refundPageSize)
+            .ToListAsync());
     }
 
     [Authorize(Roles = "Owner")]
