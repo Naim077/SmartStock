@@ -815,6 +815,34 @@ public sealed class StockAdjustmentRulesTests
         QuantityDelta = quantity
     };
 
+    [Theory]
+    [InlineData("Loss", 2)]
+    [InlineData("Loss", 0)]
+    [InlineData("Expiry", 2)]
+    [InlineData("Expiry", 0)]
+    public void LossAndExpiry_RequireNegativeQuantities(string kind, decimal quantity)
+    {
+        var line = Available(quantity);
+
+        var error = AIMS.Web.Ui.Validation.StockAdjustmentRules.ValidateChangeKind(
+            kind, new[] { line });
+
+        Assert.Contains("negative quantities", error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData(-2)]
+    [InlineData(0)]
+    public void FoundStock_RequiresPositiveQuantities(decimal quantity)
+    {
+        var line = Available(quantity);
+
+        var error = AIMS.Web.Ui.Validation.StockAdjustmentRules.ValidateChangeKind(
+            "Found", new[] { line });
+
+        Assert.Contains("positive quantities", error, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public void DamageTransfer_AcceptsEqualAvailableDecreaseAndDamagedIncrease()
     {
