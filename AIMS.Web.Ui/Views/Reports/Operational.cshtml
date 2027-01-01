@@ -16,6 +16,12 @@
     var useDateRange = Model.ReportKey is "sales" or "purchases" or "gross-margin";
     var useAsOfDate = Model.ReportKey is "expiry" or "dead-stock";
     var showCost = Model.ReportKey == "gross-margin";
+    var filterLayout = useDateRange ? "report-filter-form--sales"
+        : useAsOfDate ? "report-filter-form--sales"
+        : "report-filter-form--warehouse";
+}
+@section Styles {
+    <link rel="stylesheet" href="~/css/report-filters.css" asp-append-version="true" />
 }
 <main class="main-content" id="main-content">
     <section class="page-heading">
@@ -32,19 +38,29 @@
         </div>
     </section>
 
-    <section class="card" style="padding:20px">
-        <form method="get" asp-action="@actionName" class="page-actions smart-filter-bar" style="align-items:end;flex-wrap:wrap">
+    <section class="card report-filter-card" aria-label="Filter report rows">
+        <form method="get" asp-action="@actionName" class="report-filter-form @filterLayout">
             @if (useDateRange)
             {
-                <label>From date<input type="date" name="fromDate" value="@Model.FromDate.ToString("yyyy-MM-dd")" required /></label>
-                <label>To date<input type="date" name="toDate" value="@Model.ToDate.ToString("yyyy-MM-dd")" required /></label>
+                <label class="report-filter-field" for="report-from-date">
+                    From date
+                    <input id="report-from-date" class="report-filter-control" type="date" name="fromDate" value="@Model.FromDate.ToString("yyyy-MM-dd")" required />
+                </label>
+                <label class="report-filter-field" for="report-to-date">
+                    To date
+                    <input id="report-to-date" class="report-filter-control" type="date" name="toDate" value="@Model.ToDate.ToString("yyyy-MM-dd")" required />
+                </label>
             }
             @if (useAsOfDate)
             {
-                <label>As of date<input type="date" name="asOfDate" value="@Model.AsOfDate.ToString("yyyy-MM-dd")" required /></label>
+                <label class="report-filter-field" for="report-as-of-date">
+                    As of date
+                    <input id="report-as-of-date" class="report-filter-control" type="date" name="asOfDate" value="@Model.AsOfDate.ToString("yyyy-MM-dd")" required />
+                </label>
             }
-            <label>Warehouse
-                <select name="warehouseId">
+            <label class="report-filter-field" for="report-warehouse">
+                Warehouse
+                <select id="report-warehouse" class="report-filter-control" name="warehouseId">
                     <option value="">All assigned warehouses</option>
                     @foreach (var warehouse in warehouses)
                     {
@@ -52,7 +68,10 @@
                     }
                 </select>
             </label>
-            <button type="submit" class="button button-secondary">Apply filters</button>
+            <div class="report-filter-actions">
+                <button type="submit" class="button button-primary">Apply filters</button>
+                <a asp-action="@actionName" class="button button-secondary">Reset</a>
+            </div>
         </form>
     </section>
 
