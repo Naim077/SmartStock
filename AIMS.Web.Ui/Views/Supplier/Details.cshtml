@@ -45,7 +45,7 @@
                 {
                     <tr>
                         <td>@receipt.DocumentNo</td>
-                        <td>@receipt.PostedUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
+                        <td>@receipt.PostedUtc.ToBangladeshTime().ToString("dd MMM yyyy")</td>
                         <td><span class="status">@receipt.Status</span></td>
                         <td class="text-right tnum">@receipt.CurrencyCode @receipt.ReceiptAmount.ToString("N2")</td>
                         <td class="text-right tnum">@receipt.CurrencyCode @receipt.AllocatedAmount.ToString("N2")</td>
@@ -75,7 +75,7 @@
                 {
                     <tr>
                         <td><a asp-controller="Payment" asp-action="Details" asp-route-id="@payment.DocumentId">@payment.DocumentNo</a></td>
-                        <td>@payment.PostedUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
+                        <td>@payment.PostedUtc.ToBangladeshTime().ToString("dd MMM yyyy")</td>
                         <td><span class="status">@payment.Status</span></td>
                         <td>@payment.Method</td>
                         <td>@(payment.Reference ?? "—")</td>

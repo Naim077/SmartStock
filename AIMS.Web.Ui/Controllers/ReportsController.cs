@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text;
 using System.Globalization;
 using AIMS.DataAccess;
+using AIMS.Entities;
 using AIMS.Web.Ui.Models;
 using Microsoft.EntityFrameworkCore;
 using AIMS.Facade.Interface;
@@ -100,7 +101,7 @@ public class ReportsController : Controller
     [HttpGet]
     public async Task<IActionResult> CustomerDues(DateTime? asOfDate, int page = 1)
     {
-        var reportDate = (asOfDate ?? DateTime.UtcNow.Date).Date;
+        var reportDate = (asOfDate ?? BangladeshTime.Today).Date;
         var model = await BuildCustomerDuesAsync(reportDate);
         model.Rows = PaginateReportRows(model.Rows, page, nameof(CustomerDues),
             new Dictionary<string, string> { ["asOfDate"] = reportDate.ToString("yyyy-MM-dd") });
@@ -110,7 +111,7 @@ public class ReportsController : Controller
     [HttpGet]
     public async Task<IActionResult> SupplierPayables(DateTime? asOfDate, int page = 1)
     {
-        var reportDate = (asOfDate ?? DateTime.UtcNow.Date).Date;
+        var reportDate = (asOfDate ?? BangladeshTime.Today).Date;
         var model = await BuildSupplierPayablesAsync(reportDate);
         model.Rows = PaginateReportRows(model.Rows, page, nameof(SupplierPayables),
             new Dictionary<string, string> { ["asOfDate"] = reportDate.ToString("yyyy-MM-dd") });
@@ -172,9 +173,9 @@ public class ReportsController : Controller
         {
             ReportKey = key,
             CurrencyCode = "BDT",
-            FromDate = (fromDate ?? DateTime.UtcNow.Date.AddDays(-30)).Date,
-            ToDate = (toDate ?? DateTime.UtcNow.Date).Date,
-            AsOfDate = (asOfDate ?? DateTime.UtcNow.Date).Date
+            FromDate = (fromDate ?? BangladeshTime.Today.AddDays(-30)).Date,
+            ToDate = (toDate ?? BangladeshTime.Today).Date,
+            AsOfDate = (asOfDate ?? BangladeshTime.Today).Date
         };
         if (model.FromDate > model.ToDate)
             return null;
@@ -231,8 +232,8 @@ public class ReportsController : Controller
     [HttpGet]
     public async Task<IActionResult> StockLedger(DateTime? fromDate, DateTime? toDate, long? productId, long? warehouseId, int page = 1)
     {
-        var startDate = (fromDate ?? DateTime.UtcNow.Date.AddDays(-30)).Date;
-        var endDate = (toDate ?? DateTime.UtcNow.Date).Date;
+        var startDate = (fromDate ?? BangladeshTime.Today.AddDays(-30)).Date;
+        var endDate = (toDate ?? BangladeshTime.Today).Date;
         if (startDate > endDate)
             return BadRequest("From date must be on or before to date.");
 
@@ -313,7 +314,7 @@ public class ReportsController : Controller
     [HttpGet]
     public async Task<IActionResult> ExportCustomerDuesCsv(DateTime? asOfDate)
     {
-        var model = await BuildCustomerDuesAsync((asOfDate ?? DateTime.UtcNow.Date).Date);
+        var model = await BuildCustomerDuesAsync((asOfDate ?? BangladeshTime.Today).Date);
         var csv = new StringBuilder("CustomerId,Customer,Invoice,InvoiceDate,Currency,InvoiceAmount,AppliedAmount,DueAmount\n");
         foreach (var x in model.Rows)
             csv.AppendLine(string.Join(",", Csv(x.CustomerId.ToString()), Csv(x.CustomerName), Csv(x.InvoiceNumber),
@@ -327,7 +328,7 @@ public class ReportsController : Controller
     [HttpGet]
     public async Task<IActionResult> ExportSupplierPayablesCsv(DateTime? asOfDate)
     {
-        var model = await BuildSupplierPayablesAsync((asOfDate ?? DateTime.UtcNow.Date).Date);
+        var model = await BuildSupplierPayablesAsync((asOfDate ?? BangladeshTime.Today).Date);
         var csv = new StringBuilder("SupplierId,Supplier,GoodsReceipt,ReceiptDate,Currency,ReceiptAmount,AppliedAmount,OutstandingAmount\n");
         foreach (var x in model.Rows)
             csv.AppendLine(string.Join(",", Csv(x.SupplierId.ToString()), Csv(x.SupplierName), Csv(x.ReceiptNumber),
@@ -341,8 +342,8 @@ public class ReportsController : Controller
     [HttpGet]
     public async Task<IActionResult> ExportStockLedgerCsv(DateTime? fromDate, DateTime? toDate, long? productId, long? warehouseId)
     {
-        var startDate = (fromDate ?? DateTime.UtcNow.Date.AddDays(-30)).Date;
-        var endDate = (toDate ?? DateTime.UtcNow.Date).Date;
+        var startDate = (fromDate ?? BangladeshTime.Today.AddDays(-30)).Date;
+        var endDate = (toDate ?? BangladeshTime.Today).Date;
         if (startDate > endDate)
             return BadRequest("From date must be on or before to date.");
 
@@ -496,8 +497,8 @@ public class ReportsController : Controller
 
     private async Task<SalesReportViewModel?> BuildSalesReportAsync(DateTime? fromDate, DateTime? toDate, long? warehouseId)
     {
-        var startDate = (fromDate ?? DateTime.UtcNow.Date.AddDays(-30)).Date;
-        var endDate = (toDate ?? DateTime.UtcNow.Date).Date;
+        var startDate = (fromDate ?? BangladeshTime.Today.AddDays(-30)).Date;
+        var endDate = (toDate ?? BangladeshTime.Today).Date;
         if (startDate > endDate)
             return null;
 
@@ -601,8 +602,8 @@ public class ReportsController : Controller
 
     private async Task<PurchaseReceiptReportViewModel?> BuildPurchaseReceiptReportAsync(DateTime? fromDate, DateTime? toDate, long? warehouseId)
     {
-        var startDate = (fromDate ?? DateTime.UtcNow.Date.AddDays(-30)).Date;
-        var endDate = (toDate ?? DateTime.UtcNow.Date).Date;
+        var startDate = (fromDate ?? BangladeshTime.Today.AddDays(-30)).Date;
+        var endDate = (toDate ?? BangladeshTime.Today).Date;
         if (startDate > endDate)
             return null;
 
@@ -666,7 +667,7 @@ public class ReportsController : Controller
 
     private async Task<ExpiringStockReportViewModel> BuildExpiringStockReportAsync()
     {
-        var asOf = DateTime.UtcNow.Date;
+        var asOf = BangladeshTime.Today;
         var settings = await _db.BusinessSettingses.AsNoTracking().FirstOrDefaultAsync();
         var warningDays = Math.Max(0, Convert.ToInt32(settings?.ExpiryWarningDays ?? (short)30));
         var through = asOf.AddDays(warningDays);
@@ -712,7 +713,7 @@ public class ReportsController : Controller
 
     private async Task<DeadStockReportViewModel> BuildDeadStockReportAsync()
     {
-        var asOf = DateTime.UtcNow.Date;
+        var asOf = BangladeshTime.Today;
         var settings = await _db.BusinessSettingses.AsNoTracking().FirstOrDefaultAsync();
         var thresholdDays = Math.Clamp(Convert.ToInt32(settings?.DeadStockDays ?? (short)90), 1, 3650);
         var cutoff = asOf.AddDays(-thresholdDays);

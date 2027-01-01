@@ -123,7 +123,7 @@
                                     <span class="status status-success">Current / historical</span>
                                 }
                             </td>
-                            <td class="nowrap">@row.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
+                            <td class="nowrap">@row.CreatedUtc.ToBangladeshTime().ToString("dd MMM yyyy")</td>
                             <td><a asp-action="Details" asp-route-id="@row.DocumentId" class="button button-secondary button-sm">Details</a></td>
                         </tr>
                     }

@@ -8,7 +8,7 @@
     <section class="card"><div class="card-header"><h2 class="card-title">No recent movement</h2><span class="text-muted">@((int?)ViewBag.TotalRows ?? Model.Rows.Count) batch(es)</span></div>
         <div class="table-wrap"><table class="data-table"><thead><tr><th>Product</th><th>Batch</th><th>Warehouse</th><th class="text-right">Available</th><th>Last movement</th><th class="text-right">Days inactive</th></tr></thead><tbody>
         @if (!Model.Rows.Any()) { <tr><td colspan="6">No positive-quantity batches currently meet the dead-stock threshold.</td></tr> }
-        @foreach (var x in Model.Rows) { <tr><td>@x.Sku — @x.ProductName</td><td>@x.BatchNumber</td><td>@x.WarehouseName</td><td class="text-right tnum">@x.AvailableQuantity.ToString("N2")</td><td>@(x.LastMovementUtc?.ToLocalTime().ToString("dd MMM yyyy") ?? "No movement recorded")</td><td class="text-right tnum">@x.DaysWithoutMovement</td></tr> }
+        @foreach (var x in Model.Rows) { <tr><td>@x.Sku — @x.ProductName</td><td>@x.BatchNumber</td><td>@x.WarehouseName</td><td class="text-right tnum">@x.AvailableQuantity.ToString("N2")</td><td>@(x.LastMovementUtc?.ToBangladeshTime().ToString("dd MMM yyyy") ?? "No movement recorded")</td><td class="text-right tnum">@x.DaysWithoutMovement</td></tr> }
         </tbody></table></div>
         @await Html.PartialAsync("_Pagination", (AIMS.Web.Ui.Models.PaginationViewModel)ViewBag.Pagination)
     </section>

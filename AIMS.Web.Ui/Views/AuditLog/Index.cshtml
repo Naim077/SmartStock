@@ -71,7 +71,7 @@
                         var isDenied = string.Equals(log.Outcome, "Denied", StringComparison.OrdinalIgnoreCase);
                         var badgeClass = isSuccess ? "status-success" : isDenied ? "status-warning" : "status-danger";
                         <tr>
-                            <td style="white-space:nowrap;">@log.OccurredUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm:ss tt")</td>
+                            <td style="white-space:nowrap;">@log.OccurredUtc.ToBangladeshTime().ToString("dd MMM yyyy, hh:mm:ss tt")</td>
                             <td>
                                 <strong>@log.ActorDisplayName</strong>
                             </td>

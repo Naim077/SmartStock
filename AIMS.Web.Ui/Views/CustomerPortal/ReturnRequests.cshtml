@@ -18,7 +18,7 @@
     {
         <section class="card">
             <div class="card-header">
-                <div><h2 class="card-title">Request #@request.RequestId</h2><p>Invoice @request.InvoiceNumber · @request.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy")</p></div>
+                <div><h2 class="card-title">Request #@request.RequestId</h2><p>Invoice @request.InvoiceNumber · @request.CreatedUtc.ToBangladeshTime().ToString("dd MMM yyyy")</p></div>
                 <span class="status">@request.Status</span>
             </div>
             <div class="table-wrap"><table class="data-table"><thead><tr><th>Product</th><th>Requested quantity</th></tr></thead><tbody>

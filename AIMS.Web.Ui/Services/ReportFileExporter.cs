@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Text;
 using System.Xml.Linq;
+using AIMS.Entities;
 
 namespace AIMS.Web.Ui.Services;
 
@@ -92,7 +93,7 @@ public static class ReportFileExporter
         var rawLines = new List<string>
         {
             title,
-            $"Generated (UTC): {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss}",
+            $"Generated (Bangladesh time, UTC+06:00): {BangladeshTime.Now:yyyy-MM-dd HH:mm:ss}",
             new string('-', 96)
         };
         foreach (var row in rows)

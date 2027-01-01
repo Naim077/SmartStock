@@ -16,7 +16,7 @@
         <div class="form-grid">
             <label>Business name<input asp-for="BusinessName" class="form-control" /></label>
             <label>Currency code<input asp-for="CurrencyCode" class="form-control" /></label>
-            <label>Time zone<input asp-for="TimeZoneId" class="form-control" /></label>
+            <label>Time zone (fixed)<input asp-for="TimeZoneId" class="form-control" readonly aria-describedby="timezone-help" /><small id="timezone-help">Bangladesh Standard Time · UTC+06:00</small></label>
             <label>Invoice prefix<input asp-for="InvoicePrefix" class="form-control" /></label>
             <label>Discount approval percent<input asp-for="DiscountApprovalPercent" class="form-control" /></label>
             <label>Adjustment approval threshold<input asp-for="AdjustmentApprovalThreshold" class="form-control" /></label>

@@ -268,6 +268,19 @@ using (var scope = app.Services.CreateScope())
     var userManager = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser<Guid>>>();
     var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
 
+    // SmartStock business dates and displayed timestamps use Bangladesh Standard Time.
+    // Keep audit/event timestamps in UTC, but normalize any older business setting to UTC+06:00.
+    var businessSettings = await db.BusinessSettingses
+        .OrderBy(x => x.SettingsId)
+        .FirstOrDefaultAsync();
+    if (businessSettings != null &&
+        !string.Equals(businessSettings.TimeZoneId, BangladeshTime.TimeZoneId, StringComparison.OrdinalIgnoreCase))
+    {
+        businessSettings.TimeZoneId = BangladeshTime.TimeZoneId;
+        businessSettings.UpdatedUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+    }
+
     // The Walk-in customer is a protected POS system record. Provision it at
     // startup so existing databases created before this seeder also receive it.
     // Repair legacy rows too: older deployments could leave this system customer

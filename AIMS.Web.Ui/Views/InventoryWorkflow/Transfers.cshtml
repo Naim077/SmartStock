@@ -77,10 +77,10 @@
                             new { label = "To warehouse", value = toWarehouse },
                             new { label = "Reason", value = transfer.Reason },
                             new { label = "Status", value = document.Status },
-                            new { label = "Created", value = document.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt") }
+                            new { label = "Created", value = document.CreatedUtc.ToBangladeshTime().ToString("dd MMM yyyy, hh:mm tt") }
                         });
                         <tr>
-                            <td><strong class="transfer-reference">TRF-@transfer.DocumentId</strong><span class="transfer-created">@document.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy")</span></td>
+                            <td><strong class="transfer-reference">TRF-@transfer.DocumentId</strong><span class="transfer-created">@document.CreatedUtc.ToBangladeshTime().ToString("dd MMM yyyy")</span></td>
                             <td><span class="transfer-location"><svg class="icon" aria-hidden="true"><use href="#i-map-pin"></use></svg>@fromWarehouse</span></td>
                             <td><span class="transfer-location"><svg class="icon" aria-hidden="true"><use href="#i-map-pin"></use></svg>@toWarehouse</span></td>
                             <td><span class="transfer-status @(isDraft ? "transfer-status-draft" : "transfer-status-posted")">@document.Status</span></td>

@@ -26,7 +26,7 @@
                     {
                         <tr>
                             <td>@refund.Reference</td>
-                            <td>@refund.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
+                            <td>@refund.CreatedUtc.ToBangladeshTime().ToString("dd MMM yyyy")</td>
                             <td>@refund.Reason</td>
                             <td>@refund.Status</td>
                             <td class="text-right tnum">@refund.CurrencyCode @refund.Amount.ToString("N2")</td>

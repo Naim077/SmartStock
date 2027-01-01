@@ -21,7 +21,7 @@
                     <tbody>
                     @foreach (var item in Model)
                     {
-                        <tr><td>RET-@item.ReturnId</td><td>@item.InvoiceNumber</td><td>@item.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy")</td><td>@item.Reason</td><td><span class="status @(item.Status.Equals("Posted",StringComparison.OrdinalIgnoreCase) ? "status-success" : "status-neutral")">@item.Status</span></td><td class="text-right tnum">@item.CurrencyCode @item.CreditAmount.ToString("N2")</td></tr>
+                        <tr><td>RET-@item.ReturnId</td><td>@item.InvoiceNumber</td><td>@item.CreatedUtc.ToBangladeshTime().ToString("dd MMM yyyy")</td><td>@item.Reason</td><td><span class="status @(item.Status.Equals("Posted",StringComparison.OrdinalIgnoreCase) ? "status-success" : "status-neutral")">@item.Status</span></td><td class="text-right tnum">@item.CurrencyCode @item.CreditAmount.ToString("N2")</td></tr>
                     }
                     </tbody>
                 </table>

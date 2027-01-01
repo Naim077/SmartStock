@@ -31,11 +31,11 @@
                         new { label = "Name", value = warehouse.Name },
                         new { label = "Address", value = warehouse.Address ?? "—" },
                         new { label = "Status", value = warehouse.IsActive ? "Active" : "Inactive" },
-                        new { label = "Created", value = warehouse.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt") }
+                        new { label = "Created", value = warehouse.CreatedUtc.ToBangladeshTime().ToString("dd MMM yyyy, hh:mm tt") }
                     });
                     <tr>
                         <td><strong>@warehouse.Code</strong></td><td>@warehouse.Name</td><td>@(string.IsNullOrWhiteSpace(warehouse.Address) ? "—" : warehouse.Address)</td>
-                        <td>@(warehouse.IsActive ? "Active" : "Inactive")</td><td>@warehouse.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
+                        <td>@(warehouse.IsActive ? "Active" : "Inactive")</td><td>@warehouse.CreatedUtc.ToBangladeshTime().ToString("dd MMM yyyy")</td>
                         <td class="page-actions">
                             <button type="button" class="icon-button" title="View warehouse" aria-label="View @warehouse.Name" data-quick-view data-qv-title="@warehouse.Name" data-qv-items="@qvPayload">
                                 <svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg>

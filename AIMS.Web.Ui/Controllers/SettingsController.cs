@@ -70,6 +70,8 @@ public class SettingsController : Controller
         ModelState.Remove(nameof(BusinessSettings.UpdatedByUserId));
         ModelState.Remove(nameof(BusinessSettings.UpdatedUtc));
         ModelState.Remove(nameof(BusinessSettings.LlmSecretReference));
+        // SmartStock is configured for Bangladesh Standard Time (UTC+06:00).
+        model.TimeZoneId = BangladeshTime.TimeZoneId;
         ValidateSettings(model);
 
         var trimmedApiKey = Clean(llmApiKey);

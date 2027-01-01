@@ -246,7 +246,7 @@ public sealed class CustomerPaymentPostingService
                 RequestId = request.RequestId,
                 ActorUserId = actorId,
                 PostedUtc = DateTime.UtcNow,
-                BusinessDate = DateTime.UtcNow.Date,
+                BusinessDate = BangladeshTime.Today,
                 CorrelationId = Guid.NewGuid()
             };
             _db.Postings.Add(posting);

@@ -52,13 +52,13 @@
                         new { label = "Status", value = document.Status },
                         new { label = "Currency", value = document.CurrencyCode },
                         new { label = "Version", value = document.CurrentVersionNo.ToString() },
-                        new { label = "Created", value = document.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt") }
+                        new { label = "Created", value = document.CreatedUtc.ToBangladeshTime().ToString("dd MMM yyyy, hh:mm tt") }
                     });
                     <tr>
                         <td><strong>@(document.DocumentNo ?? $"GRN-{receipt.DocumentId}")</strong></td>
                         <td>PO-@receipt.PurchaseOrderId</td>
                         <td>@(receipt.SupplierDeliveryReference ?? "—")</td>
-                        <td>@document.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
+                        <td>@document.CreatedUtc.ToBangladeshTime().ToString("dd MMM yyyy")</td>
                         <td><span class="status">@document.Status</span></td>
                         <td>
                             <div class="page-actions">

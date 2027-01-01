@@ -142,7 +142,7 @@ public sealed class ManualPaymentEntryViewModel
 
     [Required]
     [DataType(DataType.Date)]
-    public DateTime PaymentDate { get; set; } = DateTime.Today;
+    public DateTime PaymentDate { get; set; } = BangladeshTime.Today;
 
     [StringLength(200)]
     public string? Reference { get; set; }

@@ -144,7 +144,7 @@ public sealed class ManualPaymentPostingService
             return ManualPaymentPostingResult.Failure("The payment request is invalid. Refresh the form and try again.");
         if (amount <= 0m || amount > 999999999m)
             return ManualPaymentPostingResult.Failure("Enter a valid payment amount.");
-        if (paymentDate.Date > DateTime.UtcNow.Date.AddDays(1))
+        if (paymentDate.Date > BangladeshTime.Today.AddDays(1))
             return ManualPaymentPostingResult.Failure("The payment date cannot be in the future.");
         if (method is not ("Cash" or "BankTransfer" or "Cheque"))
             return ManualPaymentPostingResult.Failure("Select Cash, Bank Transfer, or Cheque.");
@@ -394,7 +394,7 @@ public sealed class ManualPaymentPostingService
                 RequestId = request.RequestId,
                 ActorUserId = actorId,
                 PostedUtc = now,
-                BusinessDate = now.Date,
+                BusinessDate = BangladeshTime.Today,
                 CorrelationId = Guid.NewGuid()
             };
             _db.Postings.Add(posting);

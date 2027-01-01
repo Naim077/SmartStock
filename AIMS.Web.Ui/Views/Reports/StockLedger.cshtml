@@ -58,7 +58,7 @@
             @if (!Model.Rows.Any()) { <tr><td colspan="7">No stock movements were found for the selected filters.</td></tr> }
             @foreach (var row in Model.Rows)
             {
-                <tr><td>@row.BusinessDate.ToLocalTime().ToString("dd MMM yyyy")</td><td>@row.ProductSku — @row.ProductName</td><td>@row.WarehouseName</td><td>@row.BatchNumber / @row.Bucket</td><td>@row.MovementKind <small>#@row.StockMovementId</small></td><td class="text-right tnum">@row.QuantityDelta.ToString("N2")</td><td class="text-right tnum">@row.ValueDelta.ToString("N2")</td></tr>
+                <tr><td>@row.BusinessDate.ToBangladeshTime().ToString("dd MMM yyyy")</td><td>@row.ProductSku — @row.ProductName</td><td>@row.WarehouseName</td><td>@row.BatchNumber / @row.Bucket</td><td>@row.MovementKind <small>#@row.StockMovementId</small></td><td class="text-right tnum">@row.QuantityDelta.ToString("N2")</td><td class="text-right tnum">@row.ValueDelta.ToString("N2")</td></tr>
             }
             </tbody>
         </table></div>

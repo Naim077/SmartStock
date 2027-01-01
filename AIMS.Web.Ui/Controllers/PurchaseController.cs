@@ -150,7 +150,7 @@ public class PurchaseController : Controller
         if (supplierId <= 0)
             ModelState.AddModelError(nameof(supplierId), "Please select a supplier.");
 
-        if (expectedDate.HasValue && expectedDate.Value.Date < DateTime.Today)
+        if (expectedDate.HasValue && expectedDate.Value.Date < BangladeshTime.Today)
             ModelState.AddModelError(nameof(expectedDate), "Expected delivery date cannot be in the past.");
 
         if (productIds == null || quantities == null || unitCosts == null ||

@@ -259,7 +259,7 @@ public sealed class AiAssistantService : IAiAssistantService
 
         var businessName = string.IsNullOrWhiteSpace(settings?.BusinessName) ? "SmartStock" : settings.BusinessName.Trim();
         var currencyCode = string.IsNullOrWhiteSpace(settings?.CurrencyCode) ? "BDT" : settings.CurrencyCode.Trim().ToUpperInvariant();
-        var timeZoneId = string.IsNullOrWhiteSpace(settings?.TimeZoneId) ? "UTC" : settings.TimeZoneId.Trim();
+        var timeZoneId = string.IsNullOrWhiteSpace(settings?.TimeZoneId) ? BangladeshTime.TimeZoneId : settings.TimeZoneId.Trim();
         var expiryDays = settings?.ExpiryWarningDays > 0 ? settings.ExpiryWarningDays : 30;
         var systemPrompt = BuildSystemPrompt(
             businessName,

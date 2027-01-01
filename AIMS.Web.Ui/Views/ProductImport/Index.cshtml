@@ -76,8 +76,8 @@
                         <td>#@batch.ImportBatchId</td>
                         <td>@batch.SourceName</td>
                         <td>@batch.SourceRowCount</td>
-                        <td>@batch.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy HH:mm")</td>
-                        <td>@(batch.ConfirmedUtc?.ToLocalTime().ToString("dd MMM yyyy HH:mm") ?? "—")</td>
+                        <td>@batch.CreatedUtc.ToBangladeshTime().ToString("dd MMM yyyy HH:mm")</td>
+                        <td>@(batch.ConfirmedUtc?.ToBangladeshTime().ToString("dd MMM yyyy HH:mm") ?? "—")</td>
                         <td><span class="status">@batch.ValidationStatus</span></td>
                         <td><a asp-action="PreviewBatch" asp-route-id="@batch.ImportBatchId" class="button button-secondary button-sm">Review</a></td>
                     </tr>

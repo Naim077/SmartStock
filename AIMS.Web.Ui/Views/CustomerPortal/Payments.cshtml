@@ -24,7 +24,7 @@
                     <tbody>
                     @foreach (var payment in Model)
                     {
-                        <tr><td>@payment.Reference</td><td>@payment.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy")</td><td>@payment.Method</td><td><span class="status @(payment.Status.Equals("Paid",StringComparison.OrdinalIgnoreCase) ? "status-success" : "status-neutral")">@payment.Status</span></td><td class="text-right tnum">@payment.CurrencyCode @payment.Amount.ToString("N2")</td></tr>
+                        <tr><td>@payment.Reference</td><td>@payment.CreatedUtc.ToBangladeshTime().ToString("dd MMM yyyy")</td><td>@payment.Method</td><td><span class="status @(payment.Status.Equals("Paid",StringComparison.OrdinalIgnoreCase) ? "status-success" : "status-neutral")">@payment.Status</span></td><td class="text-right tnum">@payment.CurrencyCode @payment.Amount.ToString("N2")</td></tr>
                     }
                     </tbody>
                 </table>

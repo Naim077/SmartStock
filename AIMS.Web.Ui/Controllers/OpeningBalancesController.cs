@@ -377,7 +377,7 @@ public sealed class OpeningBalancesController : Controller
                     RequestId = request.RequestId,
                     ActorUserId = actor,
                     PostedUtc = now,
-                    BusinessDate = now.Date,
+                    BusinessDate = BangladeshTime.Today,
                     CorrelationId = Guid.NewGuid()
                 };
                 _db.Postings.Add(posting);
