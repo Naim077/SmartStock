@@ -1074,7 +1074,9 @@ public class StockController : Controller
 
             // Never trust a browser-computed delta. Calculate it from the current
             // server-side ledger quantity and the physical count entered by staff.
-            line.QuantityDelta = line.CountedQuantity.Value - expectedQuantity;
+            line.QuantityDelta = AIMS.Web.Ui.Validation.StockAdjustmentRules.CalculatePhysicalCountVariance(
+                expectedQuantity,
+                line.CountedQuantity.Value);
             if (line.QuantityDelta != 0m)
                 varianceLines.Add(line);
         }
