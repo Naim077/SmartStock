@@ -34,4 +34,10 @@ public static class BangladeshTime
 
     public static DateTime? ToBangladeshTime(this DateTime? utcDateTime) =>
         utcDateTime.HasValue ? utcDateTime.Value.ToBangladeshTime() : null;
+
+    public static DateTimeOffset ToBangladeshTime(this DateTimeOffset utcDateTime) =>
+        utcDateTime.ToOffset(UtcOffset);
+
+    public static DateTimeOffset? ToBangladeshTime(this DateTimeOffset? utcDateTime) =>
+        utcDateTime.HasValue ? utcDateTime.Value.ToBangladeshTime() : null;
 }
