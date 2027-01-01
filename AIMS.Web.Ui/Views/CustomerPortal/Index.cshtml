@@ -82,7 +82,7 @@
                     {
                         <tr>
                             <td><strong class="cell-title">@invoice.InvoiceNumber</strong></td>
-                            <td>@invoice.InvoiceUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
+                            <td>@invoice.InvoiceUtc.ToBangladeshTime().ToString("dd MMM yyyy")</td>
                             <td><span class="status status-success">@invoice.Status</span></td>
                             <td class="text-right tnum">@invoice.CurrencyCode @invoice.TotalAmount.ToString("N2")</td>
                             <td>
