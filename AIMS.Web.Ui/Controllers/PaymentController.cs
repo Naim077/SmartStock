@@ -446,7 +446,7 @@ public class PaymentController : Controller
         var model = new ManualPaymentEntryViewModel
         {
             SaleId = saleId,
-            PaymentDate = DateTime.Today
+            PaymentDate = BangladeshTime.Today
         };
         await LoadCustomerReceiptSourcesAsync(model.SaleId);
         return View(model);
@@ -517,7 +517,7 @@ public class PaymentController : Controller
         var model = new ManualPaymentEntryViewModel
         {
             CustomerId = customerId,
-            PaymentDate = DateTime.Today
+            PaymentDate = BangladeshTime.Today
         };
         await LoadCustomerOpeningReceiptSourcesAsync(model.CustomerId);
         return View(model);
@@ -567,7 +567,7 @@ public class PaymentController : Controller
         var model = new ManualPaymentEntryViewModel
         {
             SupplierId = supplierId,
-            PaymentDate = DateTime.Today
+            PaymentDate = BangladeshTime.Today
         };
         await LoadSupplierPaymentSourcesAsync(model.SupplierId);
         return View(model);
@@ -814,7 +814,7 @@ public class PaymentController : Controller
             await AppendSettlementEventAsync(doc, payment, "HeldForReview", validation.ValId,
                 "Legacy supplier-payment gateway attempt requires manual reconciliation.");
             doc.Status = "HeldForReview";
-            payment.ExternalEffectiveDate = DateTime.UtcNow.Date;
+            payment.ExternalEffectiveDate = BangladeshTime.Today;
             await _db.SaveChangesAsync();
             return View("Result", new PaymentResultViewModel
             {
@@ -1055,7 +1055,7 @@ public class PaymentController : Controller
                     await AppendSettlementEventAsync(doc, payment, "HeldForReview", valId,
                         "Legacy supplier-payment gateway attempt requires manual reconciliation.");
                     doc.Status = "HeldForReview";
-                    payment.ExternalEffectiveDate = DateTime.UtcNow.Date;
+                    payment.ExternalEffectiveDate = BangladeshTime.Today;
                     await _db.SaveChangesAsync();
                 }
             }
