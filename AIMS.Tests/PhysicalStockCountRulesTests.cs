@@ -6,10 +6,10 @@ namespace AIMS.Tests;
 public sealed class PhysicalStockCountRulesTests
 {
     [Theory]
-    [InlineData(11m, 6m, -5m)]
-    [InlineData(11m, 11m, 0m)]
-    [InlineData(11m, 16m, 5m)]
-    [InlineData(11m, 0m, -11m)]
+    [InlineData(11, 6, -5)]
+    [InlineData(11, 11, 0)]
+    [InlineData(11, 16, 5)]
+    [InlineData(11, 0, -11)]
     public void CalculatePhysicalCountVariance_UsesCountedMinusExpected(
         decimal expectedQuantity,
         decimal countedQuantity,
