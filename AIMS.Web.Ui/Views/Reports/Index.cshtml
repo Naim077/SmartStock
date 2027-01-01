@@ -1,7 +1,7 @@
 @{
     ViewData["Title"] = "Reports";
     Layout = "_PrivateLayout";
-    var generatedAt = ((DateTime)ViewBag.GeneratedUtc).ToLocalTime();
+    var generatedAt = ((DateTime)ViewBag.GeneratedUtc).ToBangladeshTime();
 }
 <main class="main-content report-page" id="main-content">
     <section class="page-heading report-heading">
