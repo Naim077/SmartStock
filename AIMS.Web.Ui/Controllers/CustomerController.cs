@@ -37,7 +37,13 @@ public class CustomerController : Controller
     public async Task<IActionResult> Index(string? search, string? status, string? type, int page = 1)
     {
         var allCustomers = await _customerFacade.GetCustomersAsync();
-        var customers = allCustomers.AsEnumerable();
+        var customerRoleUserIds = (await _userManager.GetUsersInRoleAsync("Customer"))
+            .Select(x => x.Id)
+            .ToHashSet();
+        var directoryCustomers = allCustomers
+            .Where(customer => CustomerDirectoryRules.ShouldInclude(customer, customerRoleUserIds))
+            .ToList();
+        var customers = directoryCustomers.AsEnumerable();
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -62,9 +68,6 @@ public class CustomerController : Controller
             .Where(x => x.UserId.HasValue)
             .Select(x => x.UserId!.Value)
             .ToArray();
-        var customerRoleUserIds = (await _userManager.GetUsersInRoleAsync("Customer"))
-            .Select(x => x.Id)
-            .ToHashSet();
         var pendingProfiles = await _db.UserProfiles.AsNoTracking()
             .Where(x => linkedUserIds.Contains(x.UserId) && x.MustChangePassword)
             .Select(x => x.UserId)
@@ -82,11 +85,11 @@ public class CustomerController : Controller
         ViewBag.Search = search ?? string.Empty;
         ViewBag.SelectedStatus = status ?? "All";
         ViewBag.SelectedType = type ?? "All";
-        ViewBag.TotalCustomers = allCustomers.Count;
+        ViewBag.TotalCustomers = directoryCustomers.Count;
         ViewBag.FilteredCustomers = totalFiltered;
-        ViewBag.ActiveCustomers = allCustomers.Count(c => c.IsActive);
-        ViewBag.InactiveCustomers = allCustomers.Count(c => !c.IsActive);
-        ViewBag.WalkInCustomers = allCustomers.Count(c => c.IsWalkIn);
+        ViewBag.ActiveCustomers = directoryCustomers.Count(c => c.IsActive);
+        ViewBag.InactiveCustomers = directoryCustomers.Count(c => !c.IsActive);
+        ViewBag.WalkInCustomers = directoryCustomers.Count(c => c.IsWalkIn);
         ViewBag.Pagination = new PaginationViewModel
         {
             Page = page,
