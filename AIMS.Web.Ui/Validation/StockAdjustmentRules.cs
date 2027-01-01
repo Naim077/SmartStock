@@ -37,7 +37,7 @@ public static class StockAdjustmentRules
                 destination.QuantityDelta <= 0m ||
                 Math.Abs(source.QuantityDelta) != destination.QuantityDelta)
             {
-                return "For Damage, reduce Available stock and increase Damaged stock by the same quantity.";
+                return "For Damage, Available must use a negative quantity and Damaged must use the same positive quantity.";
             }
 
             if (source.ApprovedUnitCost.HasValue || destination.ApprovedUnitCost.HasValue)
