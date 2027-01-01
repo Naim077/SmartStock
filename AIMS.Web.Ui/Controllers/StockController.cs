@@ -648,12 +648,11 @@ public class StockController : Controller
             model.ChangeKind?.Trim(), "OpeningStock", StringComparison.OrdinalIgnoreCase);
         var isDamage = string.Equals(
             model.ChangeKind?.Trim(), "Damage", StringComparison.OrdinalIgnoreCase);
+        var isExpiry = string.Equals(
+            model.ChangeKind?.Trim(), "Expiry", StringComparison.OrdinalIgnoreCase);
 
-        if (isDamage &&
-            StockAdjustmentRules.ValidateDamageTransfer(model.Lines) is { } damageTransferError)
-        {
-            ModelState.AddModelError(nameof(model.Lines), damageTransferError);
-        }
+        if (StockAdjustmentRules.ValidateChangeKind(model.ChangeKind, model.Lines) is { } changeKindError)
+            ModelState.AddModelError(nameof(model.Lines), changeKindError);
 
         if (isOpeningStock && !User.IsInRole("Owner"))
             ModelState.AddModelError(nameof(model.ChangeKind), "Only the Owner can prepare opening stock.");
@@ -676,6 +675,24 @@ public class StockController : Controller
         if (lineWarehouseIds.Count > 1 ||
             (lineWarehouseIds.Count == 1 && lineWarehouseIds[0] != model.WarehouseId))
             ModelState.AddModelError(nameof(model.Lines), "Every selected batch must belong to the selected warehouse.");
+
+        if (isExpiry)
+        {
+            var businessDate = DateTime.UtcNow.Date;
+            foreach (var line in model.Lines)
+            {
+                var selectedBatch = batches.FirstOrDefault(x =>
+                    x.ProductBatchId == line.ProductBatchId && x.ProductId == line.ProductId);
+                if (selectedBatch != null &&
+                    (!selectedBatch.ExpiryDate.HasValue || selectedBatch.ExpiryDate.Value.Date >= businessDate))
+                {
+                    ModelState.AddModelError(
+                        nameof(model.Lines),
+                        "Expiry adjustments can only remove stock from a batch with an expiry date before today.");
+                    break;
+                }
+            }
+        }
 
         var duplicateKeys = model.Lines
             .Where(x => x.ProductBatchId > 0 && !string.IsNullOrWhiteSpace(x.Bucket))
