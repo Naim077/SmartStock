@@ -21,7 +21,7 @@
     {
         <section class="card">
             <div class="card-header">
-                <div><h2 class="card-title">Request #@request.RequestId</h2><small>@request.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")</small></div>
+                <div><h2 class="card-title">Request #@request.RequestId</h2><small>@request.CreatedUtc.ToBangladeshTime().ToString("dd MMM yyyy, hh:mm tt")</small></div>
                 <span class="status">@request.Status</span>
             </div>
             <div class="table-wrap"><table class="data-table"><thead><tr><th>Product</th><th>Quantity</th><th>Indicative price</th><th class="text-right">Line total</th></tr></thead><tbody>
