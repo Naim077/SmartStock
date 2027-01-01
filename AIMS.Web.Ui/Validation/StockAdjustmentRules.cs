@@ -8,6 +8,13 @@ namespace AIMS.Web.Ui.Validation;
 public static class StockAdjustmentRules
 {
     /// <summary>
+    /// Calculates the stock variance from the system balance and the quantity
+    /// physically counted by the operator. A zero count is valid.
+    /// </summary>
+    public static decimal CalculatePhysicalCountVariance(decimal expectedQuantity, decimal countedQuantity)
+        => countedQuantity - expectedQuantity;
+
+    /// <summary>
     /// Applies direction rules for adjustment types whose meaning determines
     /// whether stock is added, removed, or reclassified.
     /// </summary>
