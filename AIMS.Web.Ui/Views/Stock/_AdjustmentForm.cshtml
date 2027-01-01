@@ -204,7 +204,7 @@
 
         body.querySelectorAll('.delta-column').forEach(cell => cell.hidden = isCount);
         body.querySelectorAll('.count-column').forEach(cell => cell.hidden = !isCount);
-        body.querySelectorAll('.cost-column').forEach(cell => cell.hidden = isDamage);
+        form?.querySelectorAll('.cost-column').forEach(cell => cell.hidden = isDamage);
         body.querySelectorAll('.delta-input').forEach(input => {
             input.disabled = isCount;
             input.required = !isCount;
