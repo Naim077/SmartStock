@@ -90,7 +90,7 @@
     <section class="card">
         <div class="card-body-padded">
             <p><strong>Evidence:</strong> @(Model.EvidenceReference ?? "Not provided")</p>
-            <p><strong>Created:</strong> @Model.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")</p>
+            <p><strong>Created:</strong> @Model.CreatedUtc.ToBangladeshTime().ToString("dd MMM yyyy, hh:mm tt")</p>
             <p class="page-description">A count draft is not a stock movement. Submission creates an immutable snapshot, and approval rechecks movement versions before posting the count variance.</p>
         </div>
     </section>
