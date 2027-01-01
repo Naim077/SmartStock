@@ -312,7 +312,7 @@ public class SalesController : Controller
                     : $"Quantity must follow the product's configured quantity precision."
             });
 
-        var today = DateTime.UtcNow.Date;
+        var today = BangladeshTime.Today;
         var batches = await _db.ProductBatches.AsNoTracking()
             .Where(x => x.ProductId == productId &&
                         x.WarehouseId == warehouseId &&
@@ -1038,7 +1038,7 @@ public class SalesController : Controller
         if (productIds.Length == 0)
             return;
 
-        var today = DateTime.UtcNow.Date;
+        var today = BangladeshTime.Today;
         var productBatches = await _db.ProductBatches.AsNoTracking()
             .Where(batch => batch.WarehouseId == warehouseId &&
                             productIds.Contains(batch.ProductId))
