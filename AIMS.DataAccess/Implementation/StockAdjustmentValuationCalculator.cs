@@ -64,13 +64,24 @@ public static class StockAdjustmentValuationCalculator
 
         var unitCosts = new decimal[lines.Count];
         var lineValues = new decimal[lines.Count];
+        var isNetZeroReclassification =
+            lines.Sum(x => x.QuantityDelta) == 0m &&
+            lines.Any(x => x.QuantityDelta > 0m) &&
+            lines.Any(x => x.QuantityDelta < 0m);
 
         for (var index = 0; index < lines.Count; index++)
         {
             var line = lines[index];
             var unitCost = line.ApprovedUnitCost ?? weightedAverageCost;
 
-            if (unitCost < 0m || (line.QuantityDelta > 0m && unitCost <= 0m))
+            // A balanced bucket reclassification does not add aggregate stock.
+            // It can therefore preserve a zero carrying value without inventing
+            // a purchase cost merely because its destination line is positive.
+            var requiresPositiveCost =
+                line.QuantityDelta > 0m &&
+                !(isNetZeroReclassification && !line.ApprovedUnitCost.HasValue && unitCost == 0m);
+
+            if (unitCost < 0m || (requiresPositiveCost && unitCost <= 0m))
             {
                 error = "A valid positive unit cost is required when adding stock.";
                 return false;
