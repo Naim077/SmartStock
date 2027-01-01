@@ -646,6 +646,15 @@ public class StockController : Controller
 
         var isOpeningStock = string.Equals(
             model.ChangeKind?.Trim(), "OpeningStock", StringComparison.OrdinalIgnoreCase);
+        var isDamage = string.Equals(
+            model.ChangeKind?.Trim(), "Damage", StringComparison.OrdinalIgnoreCase);
+
+        if (isDamage &&
+            StockAdjustmentRules.ValidateDamageTransfer(model.Lines) is { } damageTransferError)
+        {
+            ModelState.AddModelError(nameof(model.Lines), damageTransferError);
+        }
+
         if (isOpeningStock && !User.IsInRole("Owner"))
             ModelState.AddModelError(nameof(model.ChangeKind), "Only the Owner can prepare opening stock.");
         if (isOpeningStock && isPhysicalCount)
@@ -822,7 +831,10 @@ public class StockController : Controller
                     ModelState.AddModelError(nameof(model.Lines), "A unit cost override is only valid for an adjustment that increases stock.");
             }
 
-            if (effectiveDelta > 0m && productFound)
+            // Damage is a balanced Available -> Damaged reclassification. Its
+            // positive destination line does not introduce new aggregate stock,
+            // so a new unit cost must not be required for that line.
+            if (effectiveDelta > 0m && productFound && !isDamage)
             {
                 var productBalance = productBalancesById.GetValueOrDefault(line.ProductId);
                 var hasWeightedAverageCost = productBalance is not null &&
