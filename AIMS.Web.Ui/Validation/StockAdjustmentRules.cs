@@ -8,6 +8,38 @@ namespace AIMS.Web.Ui.Validation;
 public static class StockAdjustmentRules
 {
     /// <summary>
+    /// Applies direction rules for adjustment types whose meaning determines
+    /// whether stock is added, removed, or reclassified.
+    /// </summary>
+    public static string? ValidateChangeKind(
+        string? changeKind,
+        IReadOnlyCollection<StockAdjustmentLineViewModel>? lines)
+    {
+        var kind = changeKind?.Trim();
+
+        if (string.Equals(kind, "Damage", StringComparison.OrdinalIgnoreCase))
+            return ValidateDamageTransfer(lines);
+
+        if (lines == null || lines.Count == 0)
+            return null;
+
+        if (string.Equals(kind, "Loss", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(kind, "Expiry", StringComparison.OrdinalIgnoreCase))
+        {
+            if (lines.Any(x => x.QuantityDelta >= 0m))
+                return $"{kind} adjustments must use negative quantities to remove stock from the selected bucket.";
+        }
+
+        if (string.Equals(kind, "Found", StringComparison.OrdinalIgnoreCase) &&
+            lines.Any(x => x.QuantityDelta <= 0m))
+        {
+            return "Found stock adjustments must use positive quantities in the bucket that matches the discovered stock.";
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// A Damage adjustment is a reclassification, not a write-off. Each affected
     /// batch must move the same quantity out of Available and into Damaged.
     /// </summary>
