@@ -5,17 +5,38 @@
     Layout = "_PrivateLayout";
     var warehouses = ViewBag.Warehouses as List<Warehouse> ?? new();
 }
+@section Styles {
+    <link rel="stylesheet" href="~/css/report-filters.css" asp-append-version="true" />
+}
 <main class="main-content" id="main-content">
     <section class="page-heading">
         <div><span class="eyebrow">FINANCIAL REPORT</span><h1>Sales and gross margin</h1><p class="page-description">Posted sales grouped by invoice. COGS comes from the sale-line cost captured at posting. Posted sales-return credits and the inventory value restored through those returns are deducted through the report end date.</p></div>
         <div class="page-actions"><a asp-action="ExportSalesCsv" asp-route-fromDate="@Model.FromDate.ToString("yyyy-MM-dd")" asp-route-toDate="@Model.ToDate.ToString("yyyy-MM-dd")" asp-route-warehouseId="@Model.WarehouseId" class="button button-secondary">CSV</a><a asp-action="ExportSalesExcel" asp-route-fromDate="@Model.FromDate.ToString("yyyy-MM-dd")" asp-route-toDate="@Model.ToDate.ToString("yyyy-MM-dd")" asp-route-warehouseId="@Model.WarehouseId" class="button button-secondary">Excel</a><a asp-action="ExportSalesPdf" asp-route-fromDate="@Model.FromDate.ToString("yyyy-MM-dd")" asp-route-toDate="@Model.ToDate.ToString("yyyy-MM-dd")" asp-route-warehouseId="@Model.WarehouseId" class="button button-primary">PDF</a></div>
     </section>
-    <section class="card" style="padding:20px">
-        <form method="get" asp-action="Sales" class="form-grid smart-filter-bar">
-            <label>From <input type="date" name="fromDate" value="@Model.FromDate.ToString("yyyy-MM-dd")" /></label>
-            <label>To <input type="date" name="toDate" value="@Model.ToDate.ToString("yyyy-MM-dd")" /></label>
-            <label>Warehouse <select name="warehouseId"><option value="">All assigned warehouses</option>@foreach (var w in warehouses) { <option value="@w.WarehouseId" selected="@(Model.WarehouseId == w.WarehouseId)">@w.Name</option> }</select></label>
-            <div class="page-actions" style="grid-column:1/-1"><button class="button button-primary" type="submit">Apply filters</button></div>
+    <section class="card report-filter-card" aria-label="Filter sales report">
+        <form method="get" asp-action="Sales" class="report-filter-form report-filter-form--sales">
+            <label class="report-filter-field" for="sales-from-date">
+                From date
+                <input id="sales-from-date" class="report-filter-control" type="date" name="fromDate" value="@Model.FromDate.ToString("yyyy-MM-dd")" />
+            </label>
+            <label class="report-filter-field" for="sales-to-date">
+                To date
+                <input id="sales-to-date" class="report-filter-control" type="date" name="toDate" value="@Model.ToDate.ToString("yyyy-MM-dd")" />
+            </label>
+            <label class="report-filter-field" for="sales-warehouse">
+                Warehouse
+                <select id="sales-warehouse" class="report-filter-control" name="warehouseId">
+                    <option value="">All assigned warehouses</option>
+                    @foreach (var warehouse in warehouses)
+                    {
+                        <option value="@warehouse.WarehouseId" selected="@(Model.WarehouseId == warehouse.WarehouseId)">@warehouse.Name</option>
+                    }
+                </select>
+            </label>
+            <div class="report-filter-actions">
+                <button class="button button-primary" type="submit">Apply filters</button>
+                <a asp-action="Sales" class="button button-secondary">Reset</a>
+            </div>
         </form>
     </section>
     <section class="stats-grid">

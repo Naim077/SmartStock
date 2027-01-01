@@ -6,26 +6,48 @@
     var products = ViewBag.Products as List<Product> ?? new();
     var warehouses = ViewBag.Warehouses as List<Warehouse> ?? new();
 }
+@section Styles {
+    <link rel="stylesheet" href="~/css/report-filters.css" asp-append-version="true" />
+}
 <main class="main-content" id="main-content">
     <section class="page-heading">
         <div><span class="eyebrow">INVENTORY REPORT</span><h1>Stock ledger</h1><p class="page-description">Chronological stock movements with quantity and inventory-value deltas. Maximum 5,000 rows per query.</p></div>
         <div class="page-actions"><a asp-action="ExportStockLedgerCsv" asp-route-fromDate="@Model.FromDate.ToString("yyyy-MM-dd")" asp-route-toDate="@Model.ToDate.ToString("yyyy-MM-dd")" asp-route-productId="@Model.ProductId" asp-route-warehouseId="@Model.WarehouseId" class="button button-secondary">CSV</a><a asp-action="ExportStockLedgerExcel" asp-route-fromDate="@Model.FromDate.ToString("yyyy-MM-dd")" asp-route-toDate="@Model.ToDate.ToString("yyyy-MM-dd")" asp-route-productId="@Model.ProductId" asp-route-warehouseId="@Model.WarehouseId" class="button button-secondary">Excel</a><a asp-action="ExportStockLedgerPdf" asp-route-fromDate="@Model.FromDate.ToString("yyyy-MM-dd")" asp-route-toDate="@Model.ToDate.ToString("yyyy-MM-dd")" asp-route-productId="@Model.ProductId" asp-route-warehouseId="@Model.WarehouseId" class="button button-primary">PDF</a></div>
     </section>
-    <section class="card" style="padding:20px">
-        <form method="get" asp-action="StockLedger" class="form-grid smart-filter-bar">
-            <label>From <input type="date" name="fromDate" value="@Model.FromDate.ToString("yyyy-MM-dd")" /></label>
-            <label>To <input type="date" name="toDate" value="@Model.ToDate.ToString("yyyy-MM-dd")" /></label>
-            <label>Product
-                <select name="productId"><option value="">All products</option>
-                    @foreach (var product in products) { <option value="@product.ProductId" selected="@(Model.ProductId == product.ProductId)">@product.Sku — @product.Name</option> }
+    <section class="card report-filter-card" aria-label="Filter stock ledger">
+        <form method="get" asp-action="StockLedger" class="report-filter-form report-filter-form--ledger">
+            <label class="report-filter-field" for="ledger-from-date">
+                From date
+                <input id="ledger-from-date" class="report-filter-control" type="date" name="fromDate" value="@Model.FromDate.ToString("yyyy-MM-dd")" />
+            </label>
+            <label class="report-filter-field" for="ledger-to-date">
+                To date
+                <input id="ledger-to-date" class="report-filter-control" type="date" name="toDate" value="@Model.ToDate.ToString("yyyy-MM-dd")" />
+            </label>
+            <label class="report-filter-field" for="ledger-product">
+                Product
+                <select id="ledger-product" class="report-filter-control" name="productId">
+                    <option value="">All products</option>
+                    @foreach (var product in products)
+                    {
+                        <option value="@product.ProductId" selected="@(Model.ProductId == product.ProductId)">@product.Sku — @product.Name</option>
+                    }
                 </select>
             </label>
-            <label>Warehouse
-                <select name="warehouseId"><option value="">All assigned warehouses</option>
-                    @foreach (var warehouse in warehouses) { <option value="@warehouse.WarehouseId" selected="@(Model.WarehouseId == warehouse.WarehouseId)">@warehouse.Name</option> }
+            <label class="report-filter-field" for="ledger-warehouse">
+                Warehouse
+                <select id="ledger-warehouse" class="report-filter-control" name="warehouseId">
+                    <option value="">All assigned warehouses</option>
+                    @foreach (var warehouse in warehouses)
+                    {
+                        <option value="@warehouse.WarehouseId" selected="@(Model.WarehouseId == warehouse.WarehouseId)">@warehouse.Name</option>
+                    }
                 </select>
             </label>
-            <div class="page-actions" style="grid-column:1/-1"><button type="submit" class="button button-primary">Apply filters</button></div>
+            <div class="report-filter-actions">
+                <button type="submit" class="button button-primary">Apply filters</button>
+                <a asp-action="StockLedger" class="button button-secondary">Reset</a>
+            </div>
         </form>
     </section>
     <section class="card">
