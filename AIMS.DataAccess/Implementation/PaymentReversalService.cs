@@ -200,7 +200,7 @@ public sealed class PaymentReversalService
                 RequestId = request.RequestId,
                 ActorUserId = actorId,
                 PostedUtc = now,
-                BusinessDate = now.Date,
+                BusinessDate = BangladeshTime.Today,
                 CorrelationId = Guid.NewGuid()
             };
             _db.Postings.Add(posting);
