@@ -867,7 +867,7 @@ public sealed class StockAdjustmentRulesTests
         var error = AIMS.Web.Ui.Validation.StockAdjustmentRules.ValidateDamageTransfer(
             new[] { Available(-3m), Damaged(2m) });
 
-        Assert.Contains("same quantity", error, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("same positive quantity", error, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
