@@ -124,7 +124,7 @@
                     {
                         <tr>
                             <td><strong class="purchase-receipts-document">@receipt.ReceiptNumber</strong></td>
-                            <td class="purchase-receipts-date">@receipt.BusinessDate.ToLocalTime().ToString("dd MMM yyyy")</td>
+                            <td class="purchase-receipts-date">@receipt.BusinessDate.ToBangladeshTime().ToString("dd MMM yyyy")</td>
                             <td class="purchase-receipts-party">@receipt.SupplierName</td>
                             <td class="purchase-receipts-warehouse">@receipt.WarehouseName</td>
                             <td class="text-right tnum">@receipt.ReceivedQuantity.ToString("N2")</td>
