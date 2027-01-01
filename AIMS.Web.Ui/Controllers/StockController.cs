@@ -646,6 +646,14 @@ public class StockController : Controller
 
         var isOpeningStock = string.Equals(
             model.ChangeKind?.Trim(), "OpeningStock", StringComparison.OrdinalIgnoreCase);
+        var isDamage = string.Equals(
+            model.ChangeKind?.Trim(), "Damage", StringComparison.OrdinalIgnoreCase);
+        var isExpiry = string.Equals(
+            model.ChangeKind?.Trim(), "Expiry", StringComparison.OrdinalIgnoreCase);
+
+        if (StockAdjustmentRules.ValidateChangeKind(model.ChangeKind, model.Lines) is { } changeKindError)
+            ModelState.AddModelError(nameof(model.Lines), changeKindError);
+
         if (isOpeningStock && !User.IsInRole("Owner"))
             ModelState.AddModelError(nameof(model.ChangeKind), "Only the Owner can prepare opening stock.");
         if (isOpeningStock && isPhysicalCount)
@@ -667,6 +675,24 @@ public class StockController : Controller
         if (lineWarehouseIds.Count > 1 ||
             (lineWarehouseIds.Count == 1 && lineWarehouseIds[0] != model.WarehouseId))
             ModelState.AddModelError(nameof(model.Lines), "Every selected batch must belong to the selected warehouse.");
+
+        if (isExpiry)
+        {
+            var businessDate = DateTime.UtcNow.Date;
+            foreach (var line in model.Lines)
+            {
+                var selectedBatch = batches.FirstOrDefault(x =>
+                    x.ProductBatchId == line.ProductBatchId && x.ProductId == line.ProductId);
+                if (selectedBatch != null &&
+                    (!selectedBatch.ExpiryDate.HasValue || selectedBatch.ExpiryDate.Value.Date >= businessDate))
+                {
+                    ModelState.AddModelError(
+                        nameof(model.Lines),
+                        "Expiry adjustments can only remove stock from a batch with an expiry date before today.");
+                    break;
+                }
+            }
+        }
 
         var duplicateKeys = model.Lines
             .Where(x => x.ProductBatchId > 0 && !string.IsNullOrWhiteSpace(x.Bucket))
@@ -822,7 +848,10 @@ public class StockController : Controller
                     ModelState.AddModelError(nameof(model.Lines), "A unit cost override is only valid for an adjustment that increases stock.");
             }
 
-            if (effectiveDelta > 0m && productFound)
+            // Damage is a balanced Available -> Damaged reclassification. Its
+            // positive destination line does not introduce new aggregate stock,
+            // so a new unit cost must not be required for that line.
+            if (effectiveDelta > 0m && productFound && !isDamage)
             {
                 var productBalance = productBalancesById.GetValueOrDefault(line.ProductId);
                 var hasWeightedAverageCost = productBalance is not null &&

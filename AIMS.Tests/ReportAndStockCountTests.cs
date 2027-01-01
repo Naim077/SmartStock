@@ -271,6 +271,25 @@ public sealed class StockAdjustmentValuationCalculatorTests
     }
 
     [Fact]
+    public void ZeroCostBucketTransfer_WithNoDefaultCost_PreservesQuantityAndValue()
+    {
+        var lines = new[]
+        {
+            new StockAdjustmentValuationLine(-3m, null, null),
+            new StockAdjustmentValuationLine(3m, null, null)
+        };
+
+        var succeeded = StockAdjustmentValuationCalculator.TryCalculate(
+            3m, 0m, 0m, lines, out var result, out var error);
+
+        Assert.True(succeeded, error);
+        Assert.NotNull(result);
+        Assert.Equal(3m, result!.EndingQuantity);
+        Assert.Equal(0m, result.EndingInventoryValue);
+        Assert.Equal(new[] { 0m, 0m }, result.LineValueDeltas);
+    }
+
+    [Fact]
     public void MultipleBatchLines_UseOneOpeningWeightedAverageCost()
     {
         var lines = new[]
@@ -774,5 +793,102 @@ public sealed class WalkInCheckoutRulesTests
             NamedCustomer(), saleTotal: 125.50m, enteredPaymentAmount: 25m);
 
         Assert.Equal(25m, amount);
+    }
+}
+
+
+public sealed class StockAdjustmentRulesTests
+{
+    private static AIMS.Web.Ui.Models.StockAdjustmentLineViewModel Available(decimal quantity) => new()
+    {
+        ProductId = 12,
+        ProductBatchId = 34,
+        Bucket = "Available",
+        QuantityDelta = quantity
+    };
+
+    private static AIMS.Web.Ui.Models.StockAdjustmentLineViewModel Damaged(decimal quantity) => new()
+    {
+        ProductId = 12,
+        ProductBatchId = 34,
+        Bucket = "Damaged",
+        QuantityDelta = quantity
+    };
+
+    [Theory]
+    [InlineData("Loss", 2)]
+    [InlineData("Loss", 0)]
+    [InlineData("Expiry", 2)]
+    [InlineData("Expiry", 0)]
+    public void LossAndExpiry_RequireNegativeQuantities(string kind, decimal quantity)
+    {
+        var line = Available(quantity);
+
+        var error = AIMS.Web.Ui.Validation.StockAdjustmentRules.ValidateChangeKind(
+            kind, new[] { line });
+
+        Assert.Contains("negative quantities", error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData(-2)]
+    [InlineData(0)]
+    public void FoundStock_RequiresPositiveQuantities(decimal quantity)
+    {
+        var line = Available(quantity);
+
+        var error = AIMS.Web.Ui.Validation.StockAdjustmentRules.ValidateChangeKind(
+            "Found", new[] { line });
+
+        Assert.Contains("positive quantities", error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void DamageTransfer_AcceptsEqualAvailableDecreaseAndDamagedIncrease()
+    {
+        var error = AIMS.Web.Ui.Validation.StockAdjustmentRules.ValidateDamageTransfer(
+            new[] { Available(-3m), Damaged(3m) });
+
+        Assert.Null(error);
+    }
+
+    [Fact]
+    public void DamageTransfer_RejectsMissingDestinationBucketLine()
+    {
+        var error = AIMS.Web.Ui.Validation.StockAdjustmentRules.ValidateDamageTransfer(
+            new[] { Available(-3m) });
+
+        Assert.Contains("two lines", error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void DamageTransfer_RejectsUnequalQuantities()
+    {
+        var error = AIMS.Web.Ui.Validation.StockAdjustmentRules.ValidateDamageTransfer(
+            new[] { Available(-3m), Damaged(2m) });
+
+        Assert.Contains("same positive quantity", error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void DamageTransfer_RejectsIncorrectMovementDirection()
+    {
+        var error = AIMS.Web.Ui.Validation.StockAdjustmentRules.ValidateDamageTransfer(
+            new[] { Available(3m), Damaged(-3m) });
+
+        Assert.Contains("negative quantity", error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void DamageTransfer_RejectsUnitCostOverride()
+    {
+        var available = Available(-3m);
+        var damaged = Damaged(3m);
+        damaged.ApprovedUnitCost = 10m;
+
+        var error = AIMS.Web.Ui.Validation.StockAdjustmentRules.ValidateDamageTransfer(
+            new[] { available, damaged });
+
+        Assert.Contains("unit-cost override", error, StringComparison.OrdinalIgnoreCase);
     }
 }
