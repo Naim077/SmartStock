@@ -49,7 +49,7 @@
             <thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th>Warehouse</th><th class="text-right">Net sales</th><th class="text-right">COGS</th><th class="text-right">Gross margin</th><th class="text-right">Margin %</th></tr></thead>
             <tbody>
             @if (!Model.Rows.Any()) { <tr><td colspan="8">No posted sales were found for this date range.</td></tr> }
-            @foreach (var x in Model.Rows) { <tr><td>@x.InvoiceNumber</td><td>@x.BusinessDate.ToLocalTime().ToString("dd MMM yyyy")</td><td>@x.CustomerName</td><td>@x.WarehouseName</td><td class="text-right tnum">@x.CurrencyCode @x.NetSales.ToString("N2")</td><td class="text-right tnum">@x.CurrencyCode @x.CostOfGoodsSold.ToString("N2")</td><td class="text-right tnum">@x.CurrencyCode @x.GrossMargin.ToString("N2")</td><td class="text-right tnum">@x.MarginPercent.ToString("N2")%</td></tr> }
+            @foreach (var x in Model.Rows) { <tr><td>@x.InvoiceNumber</td><td>@x.BusinessDate.ToBangladeshTime().ToString("dd MMM yyyy")</td><td>@x.CustomerName</td><td>@x.WarehouseName</td><td class="text-right tnum">@x.CurrencyCode @x.NetSales.ToString("N2")</td><td class="text-right tnum">@x.CurrencyCode @x.CostOfGoodsSold.ToString("N2")</td><td class="text-right tnum">@x.CurrencyCode @x.GrossMargin.ToString("N2")</td><td class="text-right tnum">@x.MarginPercent.ToString("N2")%</td></tr> }
             </tbody>
         </table></div>
         @await Html.PartialAsync("_Pagination", (AIMS.Web.Ui.Models.PaginationViewModel)ViewBag.Pagination)
