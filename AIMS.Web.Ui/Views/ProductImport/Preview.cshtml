@@ -10,7 +10,7 @@
         <div>
             <span class="eyebrow">CATALOG IMPORT / VALIDATION</span>
             <h1>Review import batch #@Model.ImportBatchId</h1>
-            <p class="page-description">@Model.SourceName · Uploaded @Model.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy HH:mm")</p>
+            <p class="page-description">@Model.SourceName · Uploaded @Model.CreatedUtc.ToBangladeshTime().ToString("dd MMM yyyy HH:mm")</p>
         </div>
         <div class="page-actions">
             <a asp-action="Index" class="button button-secondary">Back to imports</a>
@@ -46,7 +46,7 @@
         <section class="card">
             <div class="card-body">
                 <div class="notice notice-success">
-                    This import was confirmed on @(Model.ConfirmedUtc?.ToLocalTime().ToString("dd MMM yyyy HH:mm") ?? "the recorded confirmation date"). Existing stock was not changed.
+                    This import was confirmed on @(Model.ConfirmedUtc?.ToBangladeshTime().ToString("dd MMM yyyy HH:mm") ?? "the recorded confirmation date"). Existing stock was not changed.
                 </div>
                 <a asp-controller="Product" asp-action="Index" class="button button-primary">View product catalog</a>
             </div>
