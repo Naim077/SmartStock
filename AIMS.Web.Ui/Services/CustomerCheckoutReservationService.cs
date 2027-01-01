@@ -222,7 +222,7 @@ public sealed class CustomerCheckoutReservationService
                 RequestId = releaseRequest.RequestId,
                 ActorUserId = saleDocument.CreatedByUserId,
                 PostedUtc = now,
-                BusinessDate = now.Date,
+                BusinessDate = BangladeshTime.Today,
                 CorrelationId = new Guid(payloadHash.AsSpan(0, 16))
             };
             _db.Postings.Add(releasePosting);
