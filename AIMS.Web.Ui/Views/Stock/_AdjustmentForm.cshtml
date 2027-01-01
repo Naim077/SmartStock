@@ -69,9 +69,10 @@
         A positive adjustment increases stock only after submission and approval. If the product has no warehouse weighted-average cost or default purchase cost, enter a positive unit cost for each line that adds stock. A physical count records the difference between the counted quantity and the current quantity; it does not add the full counted quantity again.
     </div>
 
-    <div class="notice notice-info" style="margin-bottom:16px">
-        Each batch and bucket can appear only once in an adjustment. Positive quantities add stock to the selected bucket; negative quantities remove stock. The “Recommended for issue” label is a FEFO/FIFO hint only: for a physical count or correction, select the exact lot you inspected. Expired and missing-expiry lots remain visible for corrective adjustments but are never recommended for sales. To receive stock into a new lot, use Goods Receipt and enter the supplier's batch number and expiry date where required.
+    <div class="notice notice-info" id="change-kind-help" role="status" aria-live="polite" style="margin-bottom:16px">
+        Each batch and bucket can appear only once in an adjustment. Positive quantities add stock to the selected bucket; negative quantities remove stock. For Damage, add a matched Available decrease and Damaged increase for the same batch.
     </div>
+    <div id="adjustment-client-validation" class="text-danger" role="alert" hidden style="margin-bottom:16px"></div>
 
     <div class="table-wrap">
         <table class="data-table">
@@ -82,7 +83,7 @@
                     <th style="min-width:140px">Bucket</th>
                     <th class="delta-column" style="min-width:150px">Quantity change (+ / −)</th>
                     <th class="count-column" style="min-width:150px">Physical count</th>
-                    <th style="min-width:170px">Unit cost (optional)</th>
+                    <th class="cost-column" style="min-width:170px">Unit cost (optional)</th>
                     <th style="min-width:240px">Current batch stock</th>
                     <th></th>
                 </tr>
@@ -124,7 +125,7 @@
                                    data-count-touched="@(Model.Lines[i].CountedQuantity.HasValue ? "true" : "false")"
                                    class="form-control count-input" />
                         </td>
-                        <td>
+                        <td class="cost-column">
                             <input name="Lines[@i].ApprovedUnitCost"
                                    value="@(Model.Lines[i].ApprovedUnitCost?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty)"
                                    type="number" min="0.01" step="0.01" class="form-control unit-cost-input"
@@ -167,7 +168,7 @@
                 <input name="Lines[__index__].CountedQuantity" type="number" min="0" step="0.01"
                        data-count-touched="false" class="form-control count-input" />
             </td>
-            <td><input name="Lines[__index__].ApprovedUnitCost" type="number" min="0.01" step="0.01"
+            <td class="cost-column"><input name="Lines[__index__].ApprovedUnitCost" type="number" min="0.01" step="0.01"
                        class="form-control unit-cost-input" placeholder="Use WAC/default" /></td>
             <td><span class="batch-stock-summary page-description">Select a product and batch to view current stock.</span></td>
             <td><button type="button" class="button button-secondary remove-adjustment-line">Remove</button></td>
@@ -192,13 +193,18 @@
     const add = document.getElementById('add-adjustment-line');
     const warehouseSelect = document.getElementById('WarehouseId');
     const changeKind = document.getElementById('ChangeKind');
+    const form = body?.closest('form');
     const batchOptionsUrl = '@Url.Action("GetAdjustmentBatches", "Stock")';
     if (!body || !template || !add || !warehouseSelect || !changeKind) return;
 
     const updateInputMode = () => {
-        const isCount = changeKind.value.toLowerCase() === 'countadjustment';
+        const kind = changeKind.value.toLowerCase();
+        const isCount = kind === 'countadjustment';
+        const isDamage = kind === 'damage';
+
         body.querySelectorAll('.delta-column').forEach(cell => cell.hidden = isCount);
         body.querySelectorAll('.count-column').forEach(cell => cell.hidden = !isCount);
+        body.querySelectorAll('.cost-column').forEach(cell => cell.hidden = isDamage);
         body.querySelectorAll('.delta-input').forEach(input => {
             input.disabled = isCount;
             input.required = !isCount;
@@ -207,6 +213,21 @@
             input.disabled = !isCount;
             input.required = isCount;
         });
+        body.querySelectorAll('.unit-cost-input').forEach(input => {
+            input.disabled = isDamage;
+        });
+
+        const help = document.getElementById('change-kind-help');
+        const helpByKind = {
+            countadjustment: 'Physical stock count: enter the actual counted quantity for the exact batch and bucket inspected. SmartStock calculates the difference from the current balance.',
+            damage: 'Damage is a reclassification, not a write-off. For each affected batch, add exactly two lines: Available with a negative quantity (for example -5) and Damaged with the same positive quantity (for example +5). This reduces sellable stock and increases damaged stock while total on-hand stays unchanged. Unit cost is not required. Use Loss or Expiry when stock must be removed entirely.',
+            loss: 'Loss: enter a negative quantity in the bucket where the missing stock is recorded. Only that selected bucket is reduced.',
+            expiry: 'Expiry: select the expired batch and enter a negative quantity in the bucket containing the expired units. Only that selected bucket is reduced.',
+            found: 'Found stock: enter a positive quantity in the bucket that matches the condition of the discovered products. A unit cost is needed only when no warehouse WAC or default purchase cost exists.',
+            correction: 'Correction: use a positive quantity to increase the selected bucket or a negative quantity to decrease it. Select the exact batch and bucket being corrected.',
+            openingstock: 'Opening stock is Owner-only. Enter a positive quantity in the Available bucket for a product/warehouse with no prior stock or movement history.'
+        };
+        if (help) help.textContent = helpByKind[kind] || 'Choose the exact batch and bucket being adjusted. Positive quantities add to that bucket; negative quantities remove from it.';
     };
 
     const selectedQuantity = (option, bucket) => {
@@ -352,6 +373,49 @@
     });
 
     changeKind.addEventListener('change', updateInputMode);
+
+    if (form) {
+        form.addEventListener('submit', event => {
+            if (changeKind.value.toLowerCase() !== 'damage') return;
+
+            const groups = new Map();
+            for (const row of body.querySelectorAll('tr.adjustment-line')) {
+                const productId = row.querySelector('.product-select')?.value;
+                const batchId = row.querySelector('.batch-select')?.value;
+                const bucket = row.querySelector('.bucket-select')?.value;
+                const quantity = Number(row.querySelector('.delta-input')?.value);
+                if (!productId || !batchId) continue;
+
+                const key = productId + '|' + batchId;
+                if (!groups.has(key)) groups.set(key, []);
+                groups.get(key).push({ bucket, quantity });
+            }
+
+            let validationMessage = '';
+            for (const lines of groups.values()) {
+                const available = lines.filter(line => line.bucket === 'Available');
+                const damaged = lines.filter(line => line.bucket === 'Damaged');
+                const quantitiesMatch = available.length === 1 && damaged.length === 1 &&
+                    available[0].quantity < 0 && damaged[0].quantity > 0 &&
+                    Math.round(Math.abs(available[0].quantity) * 100) === Math.round(damaged[0].quantity * 100);
+
+                if (lines.length !== 2 || !quantitiesMatch) {
+                    validationMessage = 'For Damage, each product/batch needs two matching lines: Available -quantity and Damaged +the same quantity.';
+                    break;
+                }
+            }
+
+            const validation = document.getElementById('adjustment-client-validation');
+            if (validation) {
+                validation.hidden = !validationMessage;
+                validation.textContent = validationMessage;
+            }
+            if (validationMessage) {
+                event.preventDefault();
+                validation?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+        });
+    }
 
     add.addEventListener('click', () => {
         const index = body.querySelectorAll('tr.adjustment-line').length;
