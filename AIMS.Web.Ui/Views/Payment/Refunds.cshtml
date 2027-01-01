@@ -37,7 +37,7 @@
                         <td>@row.CustomerName</td>
                         <td>@row.SourceReference</td>
                         <td>@row.Reason</td>
-                        <td>@row.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
+                        <td>@row.CreatedUtc.ToBangladeshTime().ToString("dd MMM yyyy")</td>
                         <td>@row.Status</td>
                         <td class="text-right">@row.CurrencyCode @row.Amount.ToString("N2")</td>
                         <td>
@@ -53,7 +53,7 @@
                             else
                             {
                                 <span>@(row.ResolutionReference ?? "—")</span>
-                                @if (row.ResolvedUtc.HasValue) { <small>@row.ResolvedUtc.Value.ToLocalTime().ToString("dd MMM yyyy")</small> }
+                                @if (row.ResolvedUtc.HasValue) { <small>@row.ResolvedUtc.Value.ToBangladeshTime().ToString("dd MMM yyyy")</small> }
                             }
                         </td>
                     </tr>
