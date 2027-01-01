@@ -678,7 +678,7 @@ public class StockController : Controller
 
         if (isExpiry)
         {
-            var businessDate = DateTime.UtcNow.Date;
+            var businessDate = BangladeshTime.Today;
             foreach (var line in model.Lines)
             {
                 var selectedBatch = batches.FirstOrDefault(x =>
@@ -924,7 +924,7 @@ public class StockController : Controller
             batch,
             availableByBatch.GetValueOrDefault(batch.ProductBatchId))).ToList();
 
-        var today = DateTime.UtcNow.Date;
+        var today = BangladeshTime.Today;
         var orderedRecommendedBatches = BatchAllocationPlanner.OrderBatches(
                 candidates.Where(candidate =>
                         candidate.AvailableQuantity > 0m &&
