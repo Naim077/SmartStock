@@ -77,12 +77,28 @@
         <span class="badge">Batch traceability</span>
     </div>
 
-    <div class="notice notice-info" style="margin-bottom:16px">
-        A positive adjustment increases stock only after submission and approval. If the product has no warehouse weighted-average cost or default purchase cost, enter a positive unit cost for each line that adds stock. A physical count records the difference between the counted quantity and the current quantity; it does not add the full counted quantity again.
-    </div>
+    @if (isCountMode)
+    {
+        <div class="notice notice-info" style="margin-bottom:16px">
+            Select the exact product, batch and bucket, then enter the quantity you physically counted. The current system balance is shown in the last column for comparison. Enter 0 when no units remain. SmartStock calculates the variance automatically; do not enter a quantity change.
+        </div>
+    }
+    else
+    {
+        <div class="notice notice-info" style="margin-bottom:16px">
+            A positive adjustment increases stock only after submission and approval. If the product has no warehouse weighted-average cost or default purchase cost, enter a positive unit cost for each line that adds stock.
+        </div>
+    }
 
     <div class="notice notice-info" id="change-kind-help" role="status" aria-live="polite" style="margin-bottom:16px">
-        Each batch and bucket can appear only once in an adjustment. Positive quantities add stock to the selected bucket; negative quantities remove stock. For Damage, add a matched Available decrease and Damaged increase for the same batch.
+        @if (isCountMode)
+        {
+            <text>Enter the actual counted quantity for the selected batch and bucket. Leave it blank until the physical count is performed; enter 0 if no units are present. The variance is calculated as counted quantity minus current stock.</text>
+        }
+        else
+        {
+            <text>Each batch and bucket can appear only once in an adjustment. Positive quantities add stock to the selected bucket; negative quantities remove stock. For Damage, add a matched Available decrease and Damaged increase for the same batch.</text>
+        }
     </div>
     <div id="adjustment-client-validation" class="text-danger" role="alert" hidden style="margin-bottom:16px"></div>
 
@@ -256,7 +272,6 @@
         const countInput = row.querySelector('.count-input');
         if (!countInput) return;
         countInput.value = '';
-        countInput.dataset.countTouched = 'false';
     };
 
     const updateBatchSummary = row => {
