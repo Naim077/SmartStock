@@ -49,12 +49,12 @@
                     new { label = "Lines", value = counts.GetValueOrDefault(change.DocumentId).ToString() },
                     new { label = "Line details", value = lineSummaries.GetValueOrDefault(change.DocumentId, "—") },
                     new { label = "Status", value = doc.Status },
-                    new { label = "Created", value = doc.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt") }
+                    new { label = "Created", value = doc.CreatedUtc.ToBangladeshTime().ToString("dd MMM yyyy, hh:mm tt") }
                 });
                 <tr>
                     <td>ADJ-@change.DocumentId</td><td>@(warehouses.TryGetValue(change.DocumentId, out var warehouse) ? warehouse : "—")</td><td>@change.ChangeKind</td><td>@change.Reason</td>
                     <td>@(counts.TryGetValue(change.DocumentId, out var count) ? count : 0)</td><td>@doc.Status</td>
-                    <td>@doc.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
+                    <td>@doc.CreatedUtc.ToBangladeshTime().ToString("dd MMM yyyy")</td>
                     <td>
                         <button type="button" class="icon-button" title="View stock adjustment" aria-label="View adjustment ADJ-@change.DocumentId" data-quick-view data-qv-title="Adjustment ADJ-@change.DocumentId" data-qv-items="@qvPayload">
                             <svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg>
