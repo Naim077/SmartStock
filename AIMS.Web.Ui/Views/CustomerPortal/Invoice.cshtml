@@ -5,7 +5,7 @@
 }
 <main class="main-content" id="main-content">
     <section class="page-heading">
-        <div><span class="eyebrow">MY INVOICE</span><h1>@Model.InvoiceNumber</h1><p class="page-description">Issued @Model.InvoiceUtc.ToLocalTime().ToString("dd MMMM yyyy, HH:mm").</p></div>
+        <div><span class="eyebrow">MY INVOICE</span><h1>@Model.InvoiceNumber</h1><p class="page-description">Issued @Model.InvoiceUtc.ToBangladeshTime().ToString("dd MMMM yyyy, HH:mm").</p></div>
         <div class="page-actions">
             <a asp-action="Invoices" class="button button-secondary">Back to invoices</a>
             @if (!Model.IsReadOnly)
@@ -36,7 +36,7 @@
                 <div class="notice notice-success" role="status">Your order is ready. Please collect it from the pickup branch.</div>
                 @if (Model.PickupReadyUtc.HasValue)
                 {
-                    <p class="form-hint">Ready since @Model.PickupReadyUtc.Value.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt").</p>
+                    <p class="form-hint">Ready since @Model.PickupReadyUtc.Value.ToBangladeshTime().ToString("dd MMM yyyy, hh:mm tt").</p>
                 }
             }
             else if (Model.PickupStatus == "Collected")
@@ -44,7 +44,7 @@
                 <div class="notice notice-success" role="status">Pickup completed. Your order has been handed over.</div>
                 @if (Model.PickupCollectedUtc.HasValue)
                 {
-                    <p class="form-hint">Collected on @Model.PickupCollectedUtc.Value.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt").</p>
+                    <p class="form-hint">Collected on @Model.PickupCollectedUtc.Value.ToBangladeshTime().ToString("dd MMM yyyy, hh:mm tt").</p>
                 }
             }
         </section>
