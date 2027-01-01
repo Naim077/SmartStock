@@ -17,7 +17,7 @@
     var useAsOfDate = Model.ReportKey is "expiry" or "dead-stock";
     var showCost = Model.ReportKey == "gross-margin";
     var filterLayout = useDateRange ? "report-filter-form--sales"
-        : useAsOfDate ? "report-filter-form--sales"
+        : useAsOfDate ? "report-filter-form--as-of"
         : "report-filter-form--warehouse";
 }
 @section Styles {
