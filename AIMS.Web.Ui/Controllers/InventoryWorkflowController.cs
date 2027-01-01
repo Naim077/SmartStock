@@ -465,7 +465,7 @@ public sealed class InventoryWorkflowController : Controller
                         nameof(model.Lines),
                         $"Batch number and expiry date are required for {poLine.ProductNameSnapshot}.");
                 }
-                else if (line.ExpiryDate.Value.Date < DateTime.Today)
+                else if (line.ExpiryDate.Value.Date < BangladeshTime.Today)
                 {
                     ModelState.AddModelError(
                         nameof(model.Lines),
