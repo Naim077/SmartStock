@@ -1381,9 +1381,9 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
 
     private static TimeZoneInfo ResolveTimeZone(string? id)
     {
-        if (string.IsNullOrWhiteSpace(id)) return TimeZoneInfo.Utc;
+        if (string.IsNullOrWhiteSpace(id)) return BangladeshTime.Zone;
         try { return TimeZoneInfo.FindSystemTimeZoneById(id); }
-        catch { return TimeZoneInfo.Utc; }
+        catch { return BangladeshTime.Zone; }
     }
 
     private static JsonElement ParseSchema(string json) => JsonDocument.Parse(json).RootElement.Clone();
