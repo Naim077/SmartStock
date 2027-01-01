@@ -7,6 +7,7 @@ using AIMS.Facade.Interface;
 using AIMS.Web.Ui.Models;
 using AIMS.Web.Ui.Validation;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -25,6 +26,7 @@ public class SalesController : Controller
     private readonly ApplicationDbContext _db;
     private readonly IWarehouseFacade _warehouseFacade;
     private readonly ManualPaymentPostingService _manualPaymentPostingService;
+    private readonly UserManager<IdentityUser<Guid>> _userManager;
 
     public SalesController(
         ISaleFacade saleFacade,
@@ -36,7 +38,8 @@ public class SalesController : Controller
         IBusinessSettingsFacade settingsFacade,
         ApplicationDbContext db,
         IWarehouseFacade warehouseFacade,
-        ManualPaymentPostingService manualPaymentPostingService)
+        ManualPaymentPostingService manualPaymentPostingService,
+        UserManager<IdentityUser<Guid>> userManager)
     {
         _saleFacade = saleFacade;
         _documentFacade = documentFacade;
@@ -48,6 +51,7 @@ public class SalesController : Controller
         _db = db;
         _warehouseFacade = warehouseFacade;
         _manualPaymentPostingService = manualPaymentPostingService;
+        _userManager = userManager;
     }
 
     [HttpGet]
@@ -1168,8 +1172,11 @@ public class SalesController : Controller
     private async Task LoadSaleFormData()
     {
         ViewBag.Warehouses = await GetAccessibleWarehousesAsync();
+        var customerRoleUserIds = (await _userManager.GetUsersInRoleAsync("Customer"))
+            .Select(x => x.Id)
+            .ToHashSet();
         ViewBag.Customers = (await _customerFacade.GetCustomersAsync())
-            .Where(x => x.IsActive)
+            .Where(x => x.IsActive && CustomerDirectoryRules.ShouldInclude(x, customerRoleUserIds))
             .OrderByDescending(x => x.IsWalkIn)
             .ThenBy(x => x.Name)
             .ToList();
