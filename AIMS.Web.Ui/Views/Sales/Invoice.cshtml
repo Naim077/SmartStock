@@ -8,7 +8,7 @@
         <div>
             <span class="eyebrow">POSTED SALES INVOICE</span>
             <h1>@Model.InvoiceNumber</h1>
-            <p class="page-description">Issued @Model.IssuedUtc.ToLocalTime().ToString("dd MMMM yyyy, HH:mm")</p>
+            <p class="page-description">Issued @Model.IssuedUtc.ToBangladeshTime().ToString("dd MMMM yyyy, HH:mm")</p>
         </div>
         <div class="page-actions no-print">
             <a asp-action="Index" class="button button-secondary">Back to sales</a>
@@ -18,7 +18,7 @@
     <section class="card invoice-paper" style="padding:28px">
         <div class="grid grid-2">
             <div><div class="stat-label">Bill to</div><h2>@Model.CustomerName</h2></div>
-            <div><div class="stat-label">Warehouse</div><p>@Model.WarehouseName</p><div class="stat-label">Invoice date</div><p>@Model.IssuedUtc.ToLocalTime().ToString("dd MMM yyyy")</p></div>
+            <div><div class="stat-label">Warehouse</div><p>@Model.WarehouseName</p><div class="stat-label">Invoice date</div><p>@Model.IssuedUtc.ToBangladeshTime().ToString("dd MMM yyyy")</p></div>
         </div>
         <div class="table-wrap" style="margin-top:24px">
             <table class="data-table">
