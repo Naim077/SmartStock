@@ -39,7 +39,7 @@ public sealed class DemandForecastService
         CancellationToken cancellationToken = default)
     {
         var now = DateTime.UtcNow;
-        var forecastStartDate = now.Date;
+        var forecastStartDate = BangladeshTime.Today;
         var lookbackDays = Math.Clamp(_options.HistoryLookbackDays, 28, 365);
         var horizonDays = Math.Clamp(_options.HorizonDays, 1, 7);
         var historyStart = forecastStartDate.AddDays(-lookbackDays);
