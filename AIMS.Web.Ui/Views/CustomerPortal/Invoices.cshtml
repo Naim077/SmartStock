@@ -26,7 +26,7 @@
                     {
                         <tr>
                             <td><strong class="cell-title">@invoice.InvoiceNumber</strong></td>
-                            <td>@invoice.InvoiceUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
+                            <td>@invoice.InvoiceUtc.ToBangladeshTime().ToString("dd MMM yyyy")</td>
                             <td><span class="status status-success">@invoice.Status</span></td>
                             <td>
                                 @if (invoice.PickupStatus == "AwaitingPreparation")
