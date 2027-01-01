@@ -23,7 +23,7 @@
             @if (!Model.Rows.Any()) { <tr><td colspan="6">No outstanding customer invoices were found.</td></tr> }
             @foreach (var row in Model.Rows)
             {
-                <tr><td>@row.CustomerName</td><td>@row.InvoiceNumber</td><td>@row.BusinessDate.ToLocalTime().ToString("dd MMM yyyy")</td><td class="text-right tnum">@row.CurrencyCode @row.InvoiceAmount.ToString("N2")</td><td class="text-right tnum">@row.CurrencyCode @row.AppliedAmount.ToString("N2")</td><td class="text-right tnum">@row.CurrencyCode @row.DueAmount.ToString("N2")</td></tr>
+                <tr><td>@row.CustomerName</td><td>@row.InvoiceNumber</td><td>@row.BusinessDate.ToBangladeshTime().ToString("dd MMM yyyy")</td><td class="text-right tnum">@row.CurrencyCode @row.InvoiceAmount.ToString("N2")</td><td class="text-right tnum">@row.CurrencyCode @row.AppliedAmount.ToString("N2")</td><td class="text-right tnum">@row.CurrencyCode @row.DueAmount.ToString("N2")</td></tr>
             }
             </tbody>
         </table></div>
