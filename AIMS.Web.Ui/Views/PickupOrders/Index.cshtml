@@ -83,7 +83,7 @@
                                 <strong class="cell-title">@order.BranchName</strong>
                                 <span class="cell-subtitle">@order.BranchAddress</span>
                             </td>
-                            <td>@order.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")</td>
+                            <td>@order.CreatedUtc.ToBangladeshTime().ToString("dd MMM yyyy, hh:mm tt")</td>
                             <td>
                                 @if (order.Status == PickupFulfilmentStatuses.AwaitingPreparation)
                                 {
@@ -94,7 +94,7 @@
                                     <span class="status status-info">Ready for pickup</span>
                                     @if (order.ReadyUtc.HasValue)
                                     {
-                                        <span class="cell-subtitle">Ready @order.ReadyUtc.Value.ToLocalTime().ToString("dd MMM, hh:mm tt")</span>
+                                        <span class="cell-subtitle">Ready @order.ReadyUtc.Value.ToBangladeshTime().ToString("dd MMM, hh:mm tt")</span>
                                     }
                                 }
                                 else if (order.Status == PickupFulfilmentStatuses.Collected)
@@ -102,7 +102,7 @@
                                     <span class="status status-success">Collected</span>
                                     @if (order.CollectedUtc.HasValue)
                                     {
-                                        <span class="cell-subtitle">Collected @order.CollectedUtc.Value.ToLocalTime().ToString("dd MMM, hh:mm tt")</span>
+                                        <span class="cell-subtitle">Collected @order.CollectedUtc.Value.ToBangladeshTime().ToString("dd MMM, hh:mm tt")</span>
                                     }
                                 }
                                 else
