@@ -160,7 +160,7 @@ public sealed class InventoryPostingService : IInventoryPostingService
                 RequestId = request.RequestId,
                 ActorUserId = actorId,
                 PostedUtc = DateTime.UtcNow,
-                BusinessDate = DateTime.UtcNow.Date,
+                BusinessDate = BangladeshTime.Today,
                 CorrelationId = Guid.NewGuid()
             };
             _db.Postings.Add(posting);
@@ -744,7 +744,7 @@ public sealed class InventoryPostingService : IInventoryPostingService
                 return "This sale contains a below-cost line and requires Owner approval before fulfilment.";
         }
 
-        var today = DateTime.UtcNow.Date;
+        var today = BangladeshTime.Today;
         var batches = await _db.ProductBatches
             .Where(x => x.WarehouseId == sale.WarehouseId &&
                         productIds.Contains(x.ProductId) &&
@@ -1066,7 +1066,7 @@ public sealed class InventoryPostingService : IInventoryPostingService
             RequestId = checkoutRequest.RequestId,
             ActorUserId = salePosting.ActorUserId,
             PostedUtc = now,
-            BusinessDate = now.Date,
+            BusinessDate = BangladeshTime.Today,
             CorrelationId = salePosting.CorrelationId
         };
         _db.Postings.Add(paymentPosting);
@@ -1215,7 +1215,7 @@ public sealed class InventoryPostingService : IInventoryPostingService
             RequestId = checkoutRequest.RequestId,
             ActorUserId = salePosting.ActorUserId,
             PostedUtc = now,
-            BusinessDate = now.Date,
+            BusinessDate = BangladeshTime.Today,
             CorrelationId = salePosting.CorrelationId
         };
         _db.Postings.Add(paymentPosting);
