@@ -151,7 +151,7 @@ public sealed class CustomerPortalController : Controller
             .ToListAsync();
 
         var productIds = products.Select(x => x.ProductId).ToArray();
-        var today = DateTime.UtcNow.Date;
+        var today = BangladeshTime.Today;
         var availableProductIds = await (
             from batch in _db.ProductBatches.AsNoTracking()
             join balance in _db.StockBalances.AsNoTracking()
@@ -896,7 +896,7 @@ public sealed class CustomerPortalController : Controller
                     RequestId = request.RequestId,
                     ActorUserId = checkoutActorId,
                     PostedUtc = now,
-                    BusinessDate = now.Date,
+                    BusinessDate = BangladeshTime.Today,
                     CorrelationId = checkoutKey
                 };
                 _db.Postings.Add(reservationPosting);
@@ -1065,7 +1065,7 @@ public sealed class CustomerPortalController : Controller
             aggregateQuantities[productId] = aggregate?.Quantity ?? 0m;
         }
 
-        var today = DateTime.UtcNow.Date;
+        var today = BangladeshTime.Today;
         var batches = await _db.ProductBatches
             .Where(x => x.WarehouseId == warehouse.WarehouseId &&
                         productIds.Contains(x.ProductId) &&
