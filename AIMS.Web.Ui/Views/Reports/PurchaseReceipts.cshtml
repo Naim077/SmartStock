@@ -4,32 +4,137 @@
     ViewData["Title"] = "Purchase receipts";
     Layout = "_PrivateLayout";
     var warehouses = ViewBag.Warehouses as List<Warehouse> ?? new();
+    var totalRows = (int?)ViewBag.TotalRows ?? Model.Rows.Count;
 }
-<main class="main-content" id="main-content">
-    <section class="page-heading">
-        <div><span class="eyebrow">PURCHASE REPORT</span><h1>Purchase receipts</h1><p class="page-description">Posted goods receipts, supplier payable and inventory value from received lines.</p></div>
-        <div class="page-actions"><a asp-action="ExportPurchaseReceiptsCsv" asp-route-fromDate="@Model.FromDate.ToString("yyyy-MM-dd")" asp-route-toDate="@Model.ToDate.ToString("yyyy-MM-dd")" asp-route-warehouseId="@Model.WarehouseId" class="button button-secondary">CSV</a><a asp-action="ExportPurchaseReceiptsExcel" asp-route-fromDate="@Model.FromDate.ToString("yyyy-MM-dd")" asp-route-toDate="@Model.ToDate.ToString("yyyy-MM-dd")" asp-route-warehouseId="@Model.WarehouseId" class="button button-secondary">Excel</a><a asp-action="ExportPurchaseReceiptsPdf" asp-route-fromDate="@Model.FromDate.ToString("yyyy-MM-dd")" asp-route-toDate="@Model.ToDate.ToString("yyyy-MM-dd")" asp-route-warehouseId="@Model.WarehouseId" class="button button-primary">PDF</a></div>
+@section Styles {
+    <link rel="stylesheet" href="~/css/purchase-receipts.css" asp-append-version="true" />
+}
+<main class="main-content purchase-receipts-page" id="main-content">
+    <section class="page-heading purchase-receipts-heading">
+        <div class="purchase-receipts-heading-copy">
+            <span class="eyebrow">PURCHASE REPORT</span>
+            <h1>Purchase receipts</h1>
+            <p class="page-description">Posted goods receipts, supplier payable and inventory value from received lines.</p>
+        </div>
+        <div class="page-actions purchase-receipts-export-actions" aria-label="Export purchase receipts report">
+            <a asp-action="ExportPurchaseReceiptsCsv"
+               asp-route-fromDate="@Model.FromDate.ToString("yyyy-MM-dd")"
+               asp-route-toDate="@Model.ToDate.ToString("yyyy-MM-dd")"
+               asp-route-warehouseId="@Model.WarehouseId"
+               class="button button-secondary">CSV</a>
+            <a asp-action="ExportPurchaseReceiptsExcel"
+               asp-route-fromDate="@Model.FromDate.ToString("yyyy-MM-dd")"
+               asp-route-toDate="@Model.ToDate.ToString("yyyy-MM-dd")"
+               asp-route-warehouseId="@Model.WarehouseId"
+               class="button button-secondary">Excel</a>
+            <a asp-action="ExportPurchaseReceiptsPdf"
+               asp-route-fromDate="@Model.FromDate.ToString("yyyy-MM-dd")"
+               asp-route-toDate="@Model.ToDate.ToString("yyyy-MM-dd")"
+               asp-route-warehouseId="@Model.WarehouseId"
+               class="button button-primary">PDF</a>
+        </div>
     </section>
-    <section class="card" style="padding:20px">
-        <form method="get" asp-action="PurchaseReceipts" class="form-grid smart-filter-bar">
-            <label>From <input type="date" name="fromDate" value="@Model.FromDate.ToString("yyyy-MM-dd")" /></label>
-            <label>To <input type="date" name="toDate" value="@Model.ToDate.ToString("yyyy-MM-dd")" /></label>
-            <label>Warehouse <select name="warehouseId"><option value="">All assigned warehouses</option>@foreach (var w in warehouses) { <option value="@w.WarehouseId" selected="@(Model.WarehouseId == w.WarehouseId)">@w.Name</option> }</select></label>
-            <div class="page-actions" style="grid-column:1/-1"><button class="button button-primary" type="submit">Apply filters</button></div>
+
+    <section class="card purchase-receipts-filter-card" aria-label="Filter purchase receipts">
+        <form method="get" asp-action="PurchaseReceipts" class="purchase-receipts-filter-form">
+            <div class="purchase-receipts-filter-field">
+                <label for="purchase-receipts-from">From date</label>
+                <input id="purchase-receipts-from"
+                       class="purchase-receipts-filter-control"
+                       type="date"
+                       name="fromDate"
+                       value="@Model.FromDate.ToString("yyyy-MM-dd")" />
+            </div>
+            <div class="purchase-receipts-filter-field">
+                <label for="purchase-receipts-to">To date</label>
+                <input id="purchase-receipts-to"
+                       class="purchase-receipts-filter-control"
+                       type="date"
+                       name="toDate"
+                       value="@Model.ToDate.ToString("yyyy-MM-dd")" />
+            </div>
+            <div class="purchase-receipts-filter-field">
+                <label for="purchase-receipts-warehouse">Warehouse</label>
+                <select id="purchase-receipts-warehouse"
+                        class="purchase-receipts-filter-control"
+                        name="warehouseId">
+                    <option value="">All assigned warehouses</option>
+                    @foreach (var warehouse in warehouses)
+                    {
+                        <option value="@warehouse.WarehouseId" selected="@(Model.WarehouseId == warehouse.WarehouseId)">
+                            @warehouse.Name
+                        </option>
+                    }
+                </select>
+            </div>
+            <div class="purchase-receipts-filter-actions">
+                <button class="button button-primary" type="submit">Apply filters</button>
+                <a asp-action="PurchaseReceipts" class="button button-secondary">Reset</a>
+            </div>
         </form>
     </section>
-    <section class="stats-grid">
-        <article class="stat-card"><div class="stat-label">Received inventory value</div><div class="stat-value">BDT @Model.TotalInventoryValue.ToString("N2")</div></article>
-        <article class="stat-card"><div class="stat-label">Supplier payable</div><div class="stat-value">BDT @Model.TotalPayable.ToString("N2")</div></article>
+
+    <section class="purchase-receipts-summary" aria-label="Purchase receipt totals">
+        <article class="stat-card purchase-receipts-summary-card">
+            <div class="stat-label">Received inventory value</div>
+            <div class="stat-value">BDT @Model.TotalInventoryValue.ToString("N2")</div>
+            <p class="purchase-receipts-summary-note">Value added to inventory from posted receipt lines.</p>
+        </article>
+        <article class="stat-card purchase-receipts-summary-card">
+            <div class="stat-label">Supplier payable</div>
+            <div class="stat-value">BDT @Model.TotalPayable.ToString("N2")</div>
+            <p class="purchase-receipts-summary-note">Amount recorded as payable for these receipts.</p>
+        </article>
     </section>
-    <section class="card"><div class="card-header"><h2 class="card-title">Posted goods receipts</h2><span class="text-muted">@((int?)ViewBag.TotalRows ?? Model.Rows.Count) row(s), maximum 5,000</span></div>
-        <div class="table-wrap"><table class="data-table">
-            <thead><tr><th>Receipt</th><th>Date</th><th>Supplier</th><th>Warehouse</th><th class="text-right">Quantity</th><th class="text-right">Inventory value</th><th class="text-right">Payable</th></tr></thead>
-            <tbody>
-            @if (!Model.Rows.Any()) { <tr><td colspan="7">No posted goods receipts were found for this date range.</td></tr> }
-            @foreach (var x in Model.Rows) { <tr><td>@x.ReceiptNumber</td><td>@x.BusinessDate.ToLocalTime().ToString("dd MMM yyyy")</td><td>@x.SupplierName</td><td>@x.WarehouseName</td><td class="text-right tnum">@x.ReceivedQuantity.ToString("N2")</td><td class="text-right tnum">@x.CurrencyCode @x.InventoryValue.ToString("N2")</td><td class="text-right tnum">@x.CurrencyCode @x.PayableAmount.ToString("N2")</td></tr> }
-            </tbody>
-        </table></div>
+
+    <section class="card purchase-receipts-table-card" aria-labelledby="purchase-receipts-table-title">
+        <header class="card-header purchase-receipts-table-header">
+            <div>
+                <h2 class="card-title" id="purchase-receipts-table-title">Posted goods receipts</h2>
+                <p class="card-subtitle">Goods received and posted within the selected date range.</p>
+            </div>
+            <span class="purchase-receipts-row-count">@totalRows.ToString("N0") receipt(s)</span>
+        </header>
+        <div class="table-wrap purchase-receipts-table-wrap" role="region" aria-label="Posted goods receipts" tabindex="0">
+            <table class="data-table purchase-receipts-table">
+                <thead>
+                    <tr>
+                        <th scope="col">Receipt</th>
+                        <th scope="col">Date</th>
+                        <th scope="col">Supplier</th>
+                        <th scope="col">Warehouse</th>
+                        <th scope="col" class="text-right">Quantity</th>
+                        <th scope="col" class="text-right">Inventory value</th>
+                        <th scope="col" class="text-right">Payable</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (!Model.Rows.Any())
+                    {
+                        <tr>
+                            <td colspan="7">
+                                <div class="empty-state purchase-receipts-empty-state">
+                                    <strong>No posted goods receipts found</strong>
+                                    <p>Try a wider date range or select another warehouse.</p>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                    @foreach (var receipt in Model.Rows)
+                    {
+                        <tr>
+                            <td><strong class="purchase-receipts-document">@receipt.ReceiptNumber</strong></td>
+                            <td class="purchase-receipts-date">@receipt.BusinessDate.ToLocalTime().ToString("dd MMM yyyy")</td>
+                            <td class="purchase-receipts-party">@receipt.SupplierName</td>
+                            <td class="purchase-receipts-warehouse">@receipt.WarehouseName</td>
+                            <td class="text-right tnum">@receipt.ReceivedQuantity.ToString("N2")</td>
+                            <td class="text-right tnum nowrap">@receipt.CurrencyCode @receipt.InventoryValue.ToString("N2")</td>
+                            <td class="text-right tnum nowrap">@receipt.CurrencyCode @receipt.PayableAmount.ToString("N2")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
         @await Html.PartialAsync("_Pagination", (AIMS.Web.Ui.Models.PaginationViewModel)ViewBag.Pagination)
     </section>
 </main>
