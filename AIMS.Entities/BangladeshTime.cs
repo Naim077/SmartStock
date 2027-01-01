@@ -9,9 +9,10 @@ public static class BangladeshTime
 {
     public const string TimeZoneId = "Asia/Dhaka";
     public static readonly TimeSpan UtcOffset = TimeSpan.FromHours(6);
+    public static readonly TimeZoneInfo Zone = TimeZoneInfo.CreateCustomTimeZone(
+        TimeZoneId, UtcOffset, "Bangladesh Standard Time", "Bangladesh Standard Time");
 
-    public static DateTime Now =>
-        DateTime.SpecifyKind(DateTime.UtcNow.Add(UtcOffset), DateTimeKind.Unspecified);
+    public static DateTime Now => TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, Zone);
 
     public static DateTime Today => Now.Date;
 
