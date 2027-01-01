@@ -409,7 +409,7 @@ public class DashboardController : Controller
     private static TimeZoneInfo ResolveTimeZone(string? id)
     {
         if (string.IsNullOrWhiteSpace(id))
-            return TimeZoneInfo.Utc;
+            return BangladeshTime.Zone;
 
         try
         {
