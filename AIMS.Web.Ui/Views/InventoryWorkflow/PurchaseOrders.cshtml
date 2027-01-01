@@ -51,8 +51,8 @@
                             new { label = "Payment terms", value = $"{po.PaymentTermsDaysSnapshot} days" },
                             new { label = "Status", value = document.Status },
                             new { label = "Close reason", value = po.CloseReason ?? "—" },
-                            new { label = "Closed at", value = po.ClosedOrCancelledUtc?.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt") ?? "—" },
-                            new { label = "Created", value = document.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt") },
+                            new { label = "Closed at", value = po.ClosedOrCancelledUtc?.ToBangladeshTime().ToString("dd MMM yyyy, hh:mm tt") ?? "—" },
+                            new { label = "Created", value = document.CreatedUtc.ToBangladeshTime().ToString("dd MMM yyyy, hh:mm tt") },
                             new { label = "Currency", value = document.CurrencyCode }
                         });
                         <tr>
