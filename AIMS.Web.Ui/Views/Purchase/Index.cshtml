@@ -141,7 +141,7 @@
                                 new { label = "Supplier", value = po.SupplierNameSnapshot },
                                 new { label = "Warehouse", value = whName },
                                 new { label = "Status", value = statusText },
-                                new { label = "Order date", value = document.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy") },
+                                new { label = "Order date", value = document.CreatedUtc.ToBangladeshTime().ToString("dd MMM yyyy") },
                                 new { label = "Expected date", value = po.ExpectedDate?.ToString("dd MMM yyyy") ?? "—" },
                                 new { label = "Line items", value = poLines.Count.ToString() },
                                 new { label = "Items", value = string.Join("; ", poLines.Take(8).Select(line => $"{line.ProductNameSnapshot} × {line.OrderedQuantity:N2} {line.UnitSnapshot}")) + (poLines.Count > 8 ? $"; +{poLines.Count - 8} more item(s)" : string.Empty) },
@@ -158,7 +158,7 @@
                                     }
                                 </td>
                                 <td>@whName</td>
-                                <td class="tnum">@document.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy")</td>
+                                <td class="tnum">@document.CreatedUtc.ToBangladeshTime().ToString("dd MMM yyyy")</td>
                                 <td class="tnum">@(po.ExpectedDate?.ToString("dd MMM yyyy") ?? "—")</td>
                                 <td class="tnum">@poLines.Count</td>
                                 <td><span class="purchase-status @statusClass">@statusText</span></td>
