@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using AIMS.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace AIMS.DataAccess.Implementation;
 
@@ -30,8 +31,15 @@ public sealed class ManualPaymentPostingService
     private const string CurrencyCode = "BDT";
     private const string Operation = "payment.manual-record";
     private readonly ApplicationDbContext _db;
+    private readonly ILogger<ManualPaymentPostingService> _logger;
 
-    public ManualPaymentPostingService(ApplicationDbContext db) => _db = db;
+    public ManualPaymentPostingService(
+        ApplicationDbContext db,
+        ILogger<ManualPaymentPostingService> logger)
+    {
+        _db = db;
+        _logger = logger;
+    }
 
     public async Task<decimal> GetCustomerInvoiceDueAsync(long saleId)
     {
@@ -160,9 +168,11 @@ public sealed class ManualPaymentPostingService
             cashTendered?.ToString("0.00") ?? string.Empty, warehouseScope);
         var payloadHash = SHA256.HashData(Encoding.UTF8.GetBytes(payload));
 
+        var stage = "beginning transaction";
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
         try
         {
+            stage = "checking payment idempotency";
             var existingRequest = await _db.IdempotencyRequests
                 .FromSqlInterpolated($"SELECT * FROM [ss].[IdempotencyRequest] WITH (UPDLOCK, HOLDLOCK) WHERE [ActorUserId] = {actorId} AND [Operation] = {Operation} AND [RequestKey] = {requestKey}")
                 .SingleOrDefaultAsync();
@@ -201,6 +211,7 @@ public sealed class ManualPaymentPostingService
             List<(AccountEntry Entry, DateTime PostedUtc)> supplierPayables = new();
             List<(AccountEntry Entry, DateTime PostedUtc)> customerOpeningReceivables = new();
 
+            stage = "validating source balance";
             if (paymentKind == "CustomerReceipt")
             {
                 if (!saleId.HasValue)
@@ -322,6 +333,7 @@ public sealed class ManualPaymentPostingService
                 CurrentVersionNo = 1,
                 CurrencyCode = CurrencyCode,
                 CreatedByUserId = actorId,
+                CreationRequestId = request.RequestId,
                 CreatedUtc = now
             };
             _db.Documents.Add(document);
@@ -341,7 +353,40 @@ public sealed class ManualPaymentPostingService
                 CashTenderedAmount = method == "Cash" && isCustomerReceipt ? Money(cashTendered!.Value) : null,
                 CashChangeAmount = method == "Cash" && isCustomerReceipt ? Money(cashTendered!.Value - amount) : null
             };
+            // Every Posting must reference an immutable DocumentVersion. Without this
+            // snapshot, the FK to (DocumentId, VersionNo) rejects the payment posting.
+            var paymentSnapshotJson = JsonSerializer.Serialize(new
+            {
+                document.DocumentId,
+                document.DocumentKind,
+                document.DocumentNo,
+                document.Status,
+                document.CurrentVersionNo,
+                document.CurrencyCode,
+                payment.PaymentKind,
+                payment.CustomerId,
+                payment.SupplierId,
+                payment.AppliedToSaleId,
+                payment.Amount,
+                payment.Method,
+                payment.ExternalReference,
+                payment.ExternalEffectiveDate,
+                payment.CashTenderedAmount,
+                payment.CashChangeAmount
+            });
+
             _db.Payments.Add(payment);
+            _db.DocumentVersions.Add(new DocumentVersion
+            {
+                DocumentId = document.DocumentId,
+                VersionNo = document.CurrentVersionNo,
+                PayloadHash = SHA256.HashData(Encoding.UTF8.GetBytes(paymentSnapshotJson)),
+                SnapshotJson = paymentSnapshotJson,
+                CapturedByUserId = actorId,
+                CapturedUtc = now
+            });
+
+            stage = "saving payment, document version, and posting";
             var posting = new Posting
             {
                 DocumentId = document.DocumentId,
@@ -355,6 +400,7 @@ public sealed class ManualPaymentPostingService
             _db.Postings.Add(posting);
             await _db.SaveChangesAsync();
 
+            stage = "saving settlement ledger entry";
             var settlementEntry = new AccountEntry
             {
                 PostingId = posting.PostingId,
@@ -462,6 +508,7 @@ public sealed class ManualPaymentPostingService
                     return await FailAsync(tx, "The payable balance changed while recording this settlement. No payment was saved.");
             }
 
+            stage = "saving payable allocations and settlement event";
             _db.PaymentSettlementEvents.Add(new PaymentSettlementEvent
             {
                 PaymentId = document.DocumentId,
@@ -473,6 +520,7 @@ public sealed class ManualPaymentPostingService
                 RecordedUtc = now
             });
 
+            stage = "committing payment transaction";
             request.RequestStatus = "Completed";
             request.CompletedUtc = now;
             request.ResultJson = JsonSerializer.Serialize(new { PaymentDocumentId = document.DocumentId, PaymentKind = paymentKind, Amount = amount });
@@ -486,11 +534,24 @@ public sealed class ManualPaymentPostingService
                     _ => "Supplier payment recorded and allocated to posted receipts or approved opening payables."
                 });
         }
-        catch
+        catch (Exception ex)
         {
-            await tx.RollbackAsync();
+            _logger.LogError(ex,
+                "Manual payment posting failed during {Stage}. PaymentKind={PaymentKind}, SupplierId={SupplierId}, ActorUserId={ActorUserId}.",
+                stage, paymentKind, supplierId, actorId);
+
+            try
+            {
+                await tx.RollbackAsync();
+            }
+            catch (Exception rollbackException)
+            {
+                _logger.LogError(rollbackException,
+                    "Rollback also failed after manual payment posting failed during {Stage}.", stage);
+            }
+
             _db.ChangeTracker.Clear();
-            return ManualPaymentPostingResult.Failure("The payment could not be recorded. No ledger changes were committed.");
+            return ManualPaymentPostingResult.Failure("The payment could not be recorded. No ledger changes were committed. The failure has been logged for investigation.");
         }
     }
 
