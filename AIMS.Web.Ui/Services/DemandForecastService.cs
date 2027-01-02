@@ -132,7 +132,7 @@ public sealed class DemandForecastService
 
                 var completeDayCount = denseSeries.Count;
                 var nonzeroDayCount = denseSeries.Count(x => x.Qty > 0m);
-                var familyCode = ResolveFamilyCode(product.CategoryId, categories);
+                var (familyCode, usedDefaultFamily) = ResolveFamilyCode(product.CategoryId, categories);
                 var storeNbr = Math.Clamp(_options.DefaultStoreNbr, 1, 54);
 
                 string method = MethodMovingAverage;
@@ -225,7 +225,9 @@ public sealed class DemandForecastService
                     CensoredDayCount = 0,
                     InputHash = inputHash,
                     ParametersAndPostprocessingJson = inputJson,
-                    WarningText = warning
+                    WarningText = usedDefaultFamily
+                        ? string.Join(" ", new[] { warning, "Category is not mapped in DemandForecast:CategoryFamilyMap; used default family code." }.Where(x => !string.IsNullOrWhiteSpace(x)))
+                        : warning
                 };
                 _db.ForecastRuns.Add(run);
                 await _db.SaveChangesAsync(cancellationToken);
@@ -261,8 +263,9 @@ public sealed class DemandForecastService
                     });
                 }
 
-                // Compute simple baseline validation metric (last 7 complete days MA7 residual).
-                var metric = ComputeBaselineMetric(run.ForecastRunId, method, denseSeries);
+                // Compute baseline validation metric explicitly labeled as MovingAverage14_Baseline
+                // (never mislabeled as XGBoost_FastAPI).
+                var metric = ComputeBaselineMetric(run.ForecastRunId, "MovingAverage14_Baseline", denseSeries);
                 _db.ForecastMetrics.Add(metric);
 
                 // Build reorder suggestion using forecasted daily demand + safety stock.
@@ -410,16 +413,16 @@ public sealed class DemandForecastService
         return missingInputs.ToArray();
     }
 
-    private int ResolveFamilyCode(long categoryId, Dictionary<long, string> categories)
+    private (int FamilyCode, bool UsedDefault) ResolveFamilyCode(long categoryId, Dictionary<long, string> categories)
     {
         if (categories.TryGetValue(categoryId, out var name) &&
             !string.IsNullOrWhiteSpace(name) &&
             _options.CategoryFamilyMap.TryGetValue(name.Trim(), out var mapped))
         {
-            return Math.Clamp(mapped, 0, 32);
+            return (Math.Clamp(mapped, 0, 32), false);
         }
 
-        return Math.Clamp(_options.DefaultFamilyCode, 0, 32);
+        return (Math.Clamp(_options.DefaultFamilyCode, 0, 32), true);
     }
 
     private static List<(short Horizon, decimal Qty)> ComputeMovingAverageForecast(

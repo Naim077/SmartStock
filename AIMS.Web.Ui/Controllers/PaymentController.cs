@@ -770,7 +770,7 @@ public class PaymentController : Controller
         var isCustomerPortalPayment = await IsCustomerPortalPaymentAsync(payment, doc);
         var isGuestCheckout = await IsGuestCheckoutPaymentAsync(payment);
         var guestInvoiceNumber = isGuestCheckout
-            ? await GetInvoiceNumberAsync(payment?.AppliedToSaleId)
+            ? await GetInvoiceNumberAsync(payment.AppliedToSaleId)
             : null;
 
         var validation = await _sslCommerz.ValidatePaymentAsync(valId);

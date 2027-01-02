@@ -1447,5 +1447,31 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser<Guid>, Identi
             .HasForeignKey(x => x.WarehouseId)
             .OnDelete(DeleteBehavior.NoAction);
 
+        // Database-level CHECK constraints for core inventory & pricing invariants.
+        modelBuilder.Entity<ProductStockBalance>()
+            .ToTable(t => t.HasCheckConstraint(
+                "CK_ProductStockBalance_Quantity_NonNegative",
+                "[Quantity] >= 0"));
+
+        modelBuilder.Entity<StockBalance>()
+            .ToTable(t => t.HasCheckConstraint(
+                "CK_StockBalance_Quantity_NonNegative",
+                "[Quantity] >= 0"));
+
+        modelBuilder.Entity<Product>()
+            .ToTable(t => t.HasCheckConstraint(
+                "CK_Product_Prices_NonNegative",
+                "[SellingUnitPrice] >= 0 AND [DefaultPurchaseUnitCost] >= 0 AND [ManualReorderPoint] >= 0"));
+
+        modelBuilder.Entity<SaleLine>()
+            .ToTable(t => t.HasCheckConstraint(
+                "CK_SaleLine_Quantity_Positive",
+                "[Quantity] > 0"));
+
+        modelBuilder.Entity<PurchaseOrderLine>()
+            .ToTable(t => t.HasCheckConstraint(
+                "CK_PurchaseOrderLine_OrderedQuantity_Positive",
+                "[OrderedQuantity] > 0"));
+
     }
 }

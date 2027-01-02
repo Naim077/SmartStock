@@ -1665,6 +1665,70 @@ namespace AIMS.DataAccess.Migrations
                     b.ToTable("PermissionGroupMap", "dbo");
                 });
 
+            modelBuilder.Entity("AIMS.Entities.PickupFulfilment", b =>
+                {
+                    b.Property<long>("PickupFulfilmentId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("PickupFulfilmentId"));
+
+                    b.Property<Guid?>("CollectedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("CollectedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CollectionNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("PickupLocationAddressSnapshot")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("PickupLocationNameSnapshot")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<Guid?>("ReadyByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ReadyUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<long>("SaleId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<long>("WarehouseId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("PickupFulfilmentId");
+
+                    b.HasIndex("SaleId")
+                        .IsUnique();
+
+                    b.HasIndex("WarehouseId", "Status");
+
+                    b.ToTable("PickupFulfilment", "ss");
+                });
+
             modelBuilder.Entity("AIMS.Entities.Posting", b =>
                 {
                     b.Property<long>("PostingId")
@@ -1793,7 +1857,10 @@ namespace AIMS.DataAccess.Migrations
 
                     b.HasIndex("PreferredSupplierId");
 
-                    b.ToTable("Product", "ss");
+                    b.ToTable("Product", "ss", t =>
+                        {
+                            t.HasCheckConstraint("CK_Product_Prices_NonNegative", "[SellingUnitPrice] >= 0 AND [DefaultPurchaseUnitCost] >= 0 AND [ManualReorderPoint] >= 0");
+                        });
                 });
 
             modelBuilder.Entity("AIMS.Entities.ProductBatch", b =>
@@ -1872,7 +1939,10 @@ namespace AIMS.DataAccess.Migrations
 
                     b.HasIndex("ProductId");
 
-                    b.ToTable("ProductStockBalance", "ss");
+                    b.ToTable("ProductStockBalance", "ss", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProductStockBalance_Quantity_NonNegative", "[Quantity] >= 0");
+                        });
                 });
 
             modelBuilder.Entity("AIMS.Entities.PurchaseOrder", b =>
@@ -1960,7 +2030,10 @@ namespace AIMS.DataAccess.Migrations
 
                     b.HasIndex("DocumentId");
 
-                    b.ToTable("PurchaseOrderLine", "ss");
+                    b.ToTable("PurchaseOrderLine", "ss", t =>
+                        {
+                            t.HasCheckConstraint("CK_PurchaseOrderLine_OrderedQuantity_Positive", "[OrderedQuantity] > 0");
+                        });
                 });
 
             modelBuilder.Entity("AIMS.Entities.RefundObligation", b =>
@@ -2180,70 +2253,6 @@ namespace AIMS.DataAccess.Migrations
                     b.ToTable("ReorderSuggestion", "ss");
                 });
 
-            modelBuilder.Entity("AIMS.Entities.PickupFulfilment", b =>
-                {
-                    b.Property<long>("PickupFulfilmentId")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("PickupFulfilmentId"));
-
-                    b.Property<string>("CollectionNote")
-                        .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
-
-                    b.Property<DateTime>("CreatedUtc")
-                        .HasColumnType("datetime2");
-
-                    b.Property<Guid?>("CollectedByUserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTime?>("CollectedUtc")
-                        .HasColumnType("datetime2");
-
-                    b.Property<string>("PickupLocationAddressSnapshot")
-                        .IsRequired()
-                        .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
-
-                    b.Property<string>("PickupLocationNameSnapshot")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
-
-                    b.Property<long>("SaleId")
-                        .HasColumnType("bigint");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(40)
-                        .HasColumnType("nvarchar(40)");
-
-                    b.Property<Guid?>("ReadyByUserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTime?>("ReadyUtc")
-                        .HasColumnType("datetime2");
-
-                    b.Property<long>("WarehouseId")
-                        .HasColumnType("bigint");
-
-                    b.Property<byte[]>("RowVersion")
-                        .IsConcurrencyToken()
-                        .IsRequired()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("rowversion");
-
-                    b.HasKey("PickupFulfilmentId");
-
-                    b.HasIndex("SaleId")
-                        .IsUnique();
-
-                    b.HasIndex("WarehouseId", "Status");
-
-                    b.ToTable("PickupFulfilment", "ss");
-                });
-
             modelBuilder.Entity("AIMS.Entities.Sale", b =>
                 {
                     b.Property<long>("DocumentId")
@@ -2368,7 +2377,10 @@ namespace AIMS.DataAccess.Migrations
 
                     b.HasIndex("DocumentId");
 
-                    b.ToTable("SaleLine", "ss");
+                    b.ToTable("SaleLine", "ss", t =>
+                        {
+                            t.HasCheckConstraint("CK_SaleLine_Quantity_Positive", "[Quantity] > 0");
+                        });
                 });
 
             modelBuilder.Entity("AIMS.Entities.SalesReturn", b =>
@@ -2472,7 +2484,10 @@ namespace AIMS.DataAccess.Migrations
 
                     b.HasIndex("ProductBatchId", "ProductId");
 
-                    b.ToTable("StockBalance", "ss");
+                    b.ToTable("StockBalance", "ss", t =>
+                        {
+                            t.HasCheckConstraint("CK_StockBalance_Quantity_NonNegative", "[Quantity] >= 0");
+                        });
                 });
 
             modelBuilder.Entity("AIMS.Entities.StockChange", b =>

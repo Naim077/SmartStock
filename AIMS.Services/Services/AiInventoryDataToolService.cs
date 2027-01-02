@@ -120,15 +120,15 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
                 "get_reorder_suggestions" => await GetReorderSuggestionsAsync(
                     arguments, accessibleWarehouseIds, currencyCode, asOfUtc),
                 "get_suppliers" => await GetSuppliersAsync(
-                    arguments, asOfUtc),
+                    arguments, accessibleWarehouseIds, isOwner, asOfUtc),
                 "get_customers" => await GetCustomersAsync(
-                    arguments, asOfUtc),
+                    arguments, accessibleWarehouseIds, isOwner, asOfUtc),
                 "get_categories" => await GetCategoriesAsync(
-                    asOfUtc),
+                    accessibleWarehouseIds, isOwner, asOfUtc),
                 "get_warehouses" => await GetWarehousesAsync(
                     accessibleWarehouseIds, currencyCode, asOfUtc),
                 "get_payments_summary" => await GetPaymentsSummaryAsync(
-                    arguments, currencyCode, asOfUtc),
+                    arguments, accessibleWarehouseIds, isOwner, currencyCode, asOfUtc),
                 "add_category" => await AddCategoryAsync(arguments, isOwner, asOfUtc),
                 "add_supplier" => await AddSupplierAsync(arguments, isOwner, asOfUtc),
                 "add_warehouse" => await AddWarehouseAsync(arguments, isOwner, asOfUtc),
@@ -706,6 +706,8 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
 
     private async Task<AiToolExecutionResult> GetSuppliersAsync(
         JsonElement arguments,
+        IReadOnlySet<long> accessibleWarehouseIds,
+        bool isOwner,
         DateTime asOfUtc)
     {
         var activeOnly = GetBoolArg(arguments, "active_only", true);
@@ -713,6 +715,16 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
         var limit = Math.Clamp(GetIntArg(arguments, "limit", DefaultMaxRows), 1, 50);
 
         var allSuppliers = (await _supplierFacade.GetSuppliersAsync()).ToList();
+        if (!isOwner)
+        {
+            var scopedPoSuppliers = (await _purchaseOrderFacade.GetPurchaseOrdersAsync())
+                .Where(po => accessibleWarehouseIds.Contains(po.WarehouseId))
+                .Select(po => po.SupplierId)
+                .ToHashSet();
+            allSuppliers = allSuppliers
+                .Where(s => scopedPoSuppliers.Contains(s.SupplierId))
+                .ToList();
+        }
         var filtered = allSuppliers.AsEnumerable();
 
         if (activeOnly)
@@ -760,6 +772,8 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
 
     private async Task<AiToolExecutionResult> GetCustomersAsync(
         JsonElement arguments,
+        IReadOnlySet<long> accessibleWarehouseIds,
+        bool isOwner,
         DateTime asOfUtc)
     {
         var activeOnly = GetBoolArg(arguments, "active_only", true);
@@ -767,6 +781,16 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
         var limit = Math.Clamp(GetIntArg(arguments, "limit", DefaultMaxRows), 1, 50);
 
         var allCustomers = (await _customerFacade.GetCustomersAsync()).ToList();
+        if (!isOwner)
+        {
+            var scopedCustomers = (await _saleFacade.GetSalesAsync())
+                .Where(s => accessibleWarehouseIds.Contains(s.WarehouseId))
+                .Select(s => s.CustomerId)
+                .ToHashSet();
+            allCustomers = allCustomers
+                .Where(c => scopedCustomers.Contains(c.CustomerId))
+                .ToList();
+        }
         var filtered = allCustomers.AsEnumerable();
 
         if (activeOnly)
@@ -805,10 +829,23 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
             rows.Count == 0 ? "NO_DATA" : "OK");
     }
 
-    private async Task<AiToolExecutionResult> GetCategoriesAsync(DateTime asOfUtc)
+    private async Task<AiToolExecutionResult> GetCategoriesAsync(
+        IReadOnlySet<long> accessibleWarehouseIds,
+        bool isOwner,
+        DateTime asOfUtc)
     {
         var categories = (await _categoryFacade.GetCategoriesAsync()).OrderBy(c => c.Name).ToList();
         var activeProducts = (await _productFacade.GetProductsAsync()).Where(p => p.IsActive).ToList();
+        if (!isOwner)
+        {
+            var scopedProductIds = (await _stockBalanceFacade.GetProductStockBalancesAsync())
+                .Where(b => accessibleWarehouseIds.Contains(b.WarehouseId))
+                .Select(b => b.ProductId)
+                .ToHashSet();
+            activeProducts = activeProducts
+                .Where(p => scopedProductIds.Contains(p.ProductId))
+                .ToList();
+        }
         var counts = activeProducts
             .GroupBy(p => p.CategoryId)
             .ToDictionary(g => g.Key, g => g.Count());
@@ -887,6 +924,8 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
 
     private async Task<AiToolExecutionResult> GetPaymentsSummaryAsync(
         JsonElement arguments,
+        IReadOnlySet<long> accessibleWarehouseIds,
+        bool isOwner,
         string currencyCode,
         DateTime asOfUtc)
     {
@@ -901,6 +940,25 @@ public sealed class AiInventoryDataToolService : IAiInventoryDataToolService
         var payments = (await _paymentFacade.GetPaymentsAsync())
             .Where(p => documents.TryGetValue(p.DocumentId, out var doc) && doc.CreatedUtc >= cutoff)
             .ToList();
+
+        if (!isOwner)
+        {
+            var scopedSales = (await _saleFacade.GetSalesAsync())
+                .Where(s => accessibleWarehouseIds.Contains(s.WarehouseId))
+                .Select(s => s.DocumentId)
+                .ToHashSet();
+            var scopedPos = (await _purchaseOrderFacade.GetPurchaseOrdersAsync())
+                .Where(po => accessibleWarehouseIds.Contains(po.WarehouseId))
+                .Select(po => po.DocumentId)
+                .ToHashSet();
+
+            // Fail closed: exclude unlinked payments for partial-warehouse users.
+            payments = payments
+                .Where(p =>
+                    (p.AppliedToSaleId.HasValue && scopedSales.Contains(p.AppliedToSaleId.Value)) ||
+                    (p.PurchaseOrderId.HasValue && scopedPos.Contains(p.PurchaseOrderId.Value)))
+                .ToList();
+        }
 
         if (!string.IsNullOrWhiteSpace(kindFilter) && !kindFilter.Equals("All", StringComparison.OrdinalIgnoreCase))
             payments = payments.Where(p => string.Equals(p.PaymentKind, kindFilter, StringComparison.OrdinalIgnoreCase)).ToList();

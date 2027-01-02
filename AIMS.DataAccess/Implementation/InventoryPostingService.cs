@@ -715,8 +715,11 @@ public sealed class InventoryPostingService : IInventoryPostingService
                 : Money(products[productId].DefaultPurchaseUnitCost);
         }
 
+        var discountApprovalPercent = await _db.BusinessSettingses.AsNoTracking()
+            .Select(x => x.DiscountApprovalPercent)
+            .FirstOrDefaultAsync();
         var pricingAssessment = SalePricingApprovalRules.Assess(
-            sale, document.CurrentVersionNo, lines, unitCosts);
+            sale, document.CurrentVersionNo, lines, unitCosts, discountApprovalPercent);
         if (pricingAssessment.RequiresApproval)
         {
             var approvedSnapshot = await _db.DocumentVersions.AsNoTracking()

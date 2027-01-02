@@ -27,11 +27,14 @@ public static class SalePricingApprovalRules
         Sale sale,
         int versionNo,
         IReadOnlyCollection<SaleLine> lines,
-        IReadOnlyDictionary<long, decimal> unitCosts)
+        IReadOnlyDictionary<long, decimal> unitCosts,
+        decimal discountApprovalPercent = 0m)
     {
         ArgumentNullException.ThrowIfNull(sale);
         ArgumentNullException.ThrowIfNull(lines);
         ArgumentNullException.ThrowIfNull(unitCosts);
+
+        var clampedThreshold = Math.Clamp(discountApprovalPercent, 0m, 100m);
 
         var snapshots = lines
             .OrderBy(line => line.LineId)
@@ -58,7 +61,11 @@ public static class SalePricingApprovalRules
             })
             .ToList();
 
-        var hasDiscount = snapshots.Any(line => line.DiscountAmount > 0m);
+        var hasDiscount = clampedThreshold <= 0m
+            ? snapshots.Any(line => line.DiscountAmount > 0m)
+            : snapshots.Any(line =>
+                line.DiscountAmount > 0m &&
+                (line.GrossAmount <= 0m || (line.DiscountAmount / line.GrossAmount * 100m) > clampedThreshold));
         var hasBelowCost = snapshots.Any(line => line.IsBelowCost);
 
         var payload = new SalePricingApprovalSnapshot(

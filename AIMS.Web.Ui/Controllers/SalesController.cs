@@ -187,6 +187,9 @@ public class SalesController : Controller
             var owner = User.IsInRole("Owner");
             var manager = User.IsInRole("Manager");
             var actor = CurrentUserId();
+            var discountApprovalPercent = await _db.BusinessSettingses.AsNoTracking()
+                .Select(x => x.DiscountApprovalPercent)
+                .FirstOrDefaultAsync();
 
             foreach (var draft in draftSales)
             {
@@ -208,7 +211,7 @@ public class SalesController : Controller
                         return Money(pair.Value.DefaultPurchaseUnitCost);
                     });
                 var assessment = SalePricingApprovalRules.Assess(
-                    draft, documents[draft.DocumentId].CurrentVersionNo, currentLines, costs);
+                    draft, documents[draft.DocumentId].CurrentVersionNo, currentLines, costs, discountApprovalPercent);
 
                 if (!assessment.RequiresApproval)
                 {
@@ -516,8 +519,11 @@ public class SalesController : Controller
             }
 
             var unitCosts = await GetCurrentUnitCostsAsync(sale.WarehouseId, lines);
+            var discountApprovalPercent = await _db.BusinessSettingses.AsNoTracking()
+                .Select(x => x.DiscountApprovalPercent)
+                .FirstOrDefaultAsync();
             var assessment = SalePricingApprovalRules.Assess(
-                sale, document.CurrentVersionNo, lines, unitCosts);
+                sale, document.CurrentVersionNo, lines, unitCosts, discountApprovalPercent);
 
             if (!assessment.RequiresApproval)
             {
@@ -545,7 +551,7 @@ public class SalesController : Controller
                 document.CurrentVersionNo++;
                 await _db.SaveChangesAsync();
                 assessment = SalePricingApprovalRules.Assess(
-                    sale, document.CurrentVersionNo, lines, unitCosts);
+                    sale, document.CurrentVersionNo, lines, unitCosts, discountApprovalPercent);
                 snapshot = null;
             }
 
